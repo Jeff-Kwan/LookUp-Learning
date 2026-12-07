@@ -1,7 +1,7 @@
 """Topologically ordered Boolean programs and stateless forward execution."""
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 
 from .bitvectors import _require_int, _validate_signal, batch_mask
 from .lut import _eval_lut, _validate_table
@@ -82,3 +82,21 @@ def select_outputs(program: Program, signals: Sequence[int]) -> tuple[int, ...]:
     if len(signals) != program.n_inputs + len(program.cells):
         raise ValueError("expected the complete signal sequence for this program")
     return tuple(signals[index] for index in program.outputs)
+
+
+def _cell_offset(program: Program, signal_index: int) -> int:
+    _require_int(signal_index, "cell signal index")
+    offset = signal_index - program.n_inputs
+    if not 0 <= offset < len(program.cells):
+        raise ValueError(f"signal index {signal_index} must name a cell output")
+    return offset
+
+
+
+def replace_tables(program: Program, tables: Mapping[int, int]) -> Program:
+    """Return a program with selected LUTs replaced, indexed by cell signal."""
+    cells = list(program.cells)
+    for signal_index, table in tables.items():
+        offset = _cell_offset(program, signal_index)
+        cells[offset] = replace(cells[offset], table=table)
+    return replace(program, cells=tuple(cells))

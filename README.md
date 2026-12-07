@@ -1,23 +1,19 @@
 # Lookup–Routing–Popcount
 
-Boolean Learning is a Python reference implementation for deterministic Boolean
-programs. Cells compute Boolean functions by lookup, routing connects their
-signals, and popcount measures mismatch and supplies counts for local fitting.
-
-## Repository map
+Boolean Learning implements fixed-routing programs built from three-input
+Boolean lookup tables. It includes packed execution, consensus credit, integer
+inertia, and a one-epoch MNIST experiment driver.
 
 | Path | Contents |
 | --- | --- |
-| [`lrp/`](lrp/README.md) | Reference implementation, public API, and bit conventions |
-| [`tests/`](tests/README.md) | Correctness and validation tests |
-| [`examples/`](examples/README.md) | Runnable demonstration and benchmark scripts |
-| [`experiments/`](experiments/README.md) | Research runners and structured outputs |
-| [`docs/`](docs/README.md) | Investigation briefs and reports |
+| [`lrp/`](lrp/README.md) | Execution, learning, data encoding, and model files |
+| [`tests/`](tests/README.md) | Correctness checks and the historical replay fixture |
+| [`examples/`](examples/README.md) | Small executable programs, local fitting, and packed execution benchmarks |
+| [`experiments/`](experiments/README.md) | MNIST command-line drivers and machine-readable outputs |
+| [`docs/`](docs/README.md) | Research synthesis and step report index |
 | [`pyproject.toml`](pyproject.toml) | Package metadata and build configuration |
-| [`.gitignore`](.gitignore) | Local Python and build artifacts excluded from version control |
-
-## Use the package
 
 Use Python 3.11 or newer. From the repository root, import `lrp` directly or
-install the package with `python -m pip install .`. The runtime uses the Python
-standard library.
+install it with `python -m pip install .`. See the [experiment inventory](experiments/README.md)
+for MNIST commands and the [report index](docs/reports/README.md) for historical
+checkouts.

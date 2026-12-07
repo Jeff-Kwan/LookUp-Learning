@@ -1,241 +1,104 @@
-"""Exact individual credit and nearest inverse targets for Boolean programs."""
+"""Packed consensus credit for feedforward Boolean programs."""
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from random import Random
+from collections.abc import Iterator, Sequence
 
-from .bitvectors import _require_int, _validate_signal, batch_mask
+from .bitvectors import _validate_signal, batch_mask
 from .loss import _observed_bits
 from .lut import _eval_lut
-from .program import Program, forward
+from .program import Program
 
 
-@dataclass(frozen=True)
-class Credit:
-    """Observed error masks when forcing a cell to zero or one."""
-
-    error_zero: int
-    error_one: int
-
-    @property
-    def wants_zero(self) -> int:
-        return self.error_one & ~self.error_zero
-
-    @property
-    def wants_one(self) -> int:
-        return self.error_zero & ~self.error_one
+ObservationMask = int | Sequence[int] | None
 
 
-@dataclass(frozen=True)
-class InverseCredit:
-    """Label masks by cell, and counts of ambiguous and impossible inverse requests."""
-
-    targets: dict[int, tuple[int, int]]
-    ambiguous: int
-    impossible: int
-    patterns: int = 0
-
-
-def _single_output(program: Program) -> int:
-    if len(program.outputs) != 1:
-        raise ValueError("credit assignment requires exactly one output")
-    return program.outputs[0]
-
-
-def _cell_signal(program: Program, signal: int) -> None:
-    _require_int(signal, "cell signal index")
-    if not program.n_inputs <= signal < program.n_inputs + len(program.cells):
-        raise ValueError(f"signal {signal} must refer to a cell output")
-
-
-def _credit_masks(target: int, batch_size: int, observation_mask: int | None) -> tuple[int, int]:
+def _supervision(
+    program: Program,
+    targets: Sequence[int],
+    batch_size: int,
+    observation_mask: ObservationMask,
+) -> tuple[int, tuple[int, ...], tuple[int, ...]]:
     full_mask = batch_mask(batch_size)
-    _validate_signal(target, full_mask, "target")
-    return full_mask, _observed_bits(observation_mask, full_mask)
+    desired = tuple(targets)
+    if len(desired) != len(program.outputs):
+        raise ValueError("targets must contain one packed signal per output")
+    for target in desired:
+        _validate_signal(target, full_mask, "target")
+    if observation_mask is None or isinstance(observation_mask, int):
+        observed = (_observed_bits(observation_mask, full_mask),) * len(desired)
+    else:
+        masks = tuple(observation_mask)
+        if len(masks) != len(desired):
+            raise ValueError("observation masks must contain one mask per output")
+        for mask in masks:
+            _validate_signal(mask, full_mask, "observation mask")
+        observed = masks
+    return full_mask, desired, observed
 
 
-def intervention_forward(
+def _check_trace(program: Program, trace: Sequence[int], full_mask: int) -> None:
+    if len(trace) != program.n_inputs + len(program.cells):
+        raise ValueError("trace must contain all external and cell signals")
+    for value in trace:
+        _validate_signal(value, full_mask, "trace signal")
+
+
+def _sensitivities(
+    table: int,
+    sources: tuple[int, int, int],
+    trace: Sequence[int],
+    full_mask: int,
+) -> Iterator[tuple[int, int, int]]:
+    """Yield each distinct source and its negative and positive masks."""
+    for source in dict.fromkeys(sources):
+        a, b, c = (trace[slot] if slot != source else 0 for slot in sources)
+        zero = _eval_lut(table, a, b, c, full_mask)
+        a, b, c = (trace[slot] if slot != source else full_mask for slot in sources)
+        one = _eval_lut(table, a, b, c, full_mask)
+        changed = zero ^ one
+        yield source, changed & zero, changed & one
+
+
+def _positions(mask: int) -> Iterator[int]:
+    while mask:
+        bit = mask & -mask
+        yield bit.bit_length() - 1
+        mask ^= bit
+
+
+def _consensus(zero: int, one: int) -> tuple[int, int]:
+    both = zero & one
+    return zero ^ both, one ^ both
+
+
+def consensus_credit(
     program: Program,
-    packed_inputs: Sequence[int],
+    trace: Sequence[int],
+    targets: Sequence[int],
     batch_size: int,
-    overrides: Mapping[int, int],
-) -> tuple[int, ...]:
-    """Execute from inputs, overriding selected cell outputs by absolute signal index."""
-    full_mask = batch_mask(batch_size)
-    signals = list(packed_inputs)
-    if len(signals) != program.n_inputs:
-        raise ValueError(f"expected {program.n_inputs} input signals, got {len(signals)}")
-    for index, signal in enumerate(signals):
-        _validate_signal(signal, full_mask, f"input signal {index}")
-    for index, value in overrides.items():
-        _cell_signal(program, index)
-        _validate_signal(value, full_mask, f"intervention on signal {index}")
-    for index, cell in enumerate(program.cells, program.n_inputs):
-        if index in overrides:
-            signals.append(overrides[index])
-        else:
-            a, b, c = cell.sources
-            signals.append(_eval_lut(cell.table, signals[a], signals[b], signals[c], full_mask))
-    return tuple(signals)
+    observation_mask: ObservationMask = None,
+) -> tuple[tuple[int, int], ...]:
+    """Return disjoint zero and one request masks for every trace signal."""
+    full_mask, desired, observed = _supervision(program, targets, batch_size, observation_mask)
+    _check_trace(program, trace, full_mask)
+    requests = [(0, 0)] * len(trace)
+    for signal, target, mask in zip(program.outputs, desired, observed, strict=True):
+        zero, one = requests[signal]
+        wants_one = target & mask
+        requests[signal] = zero | (mask ^ wants_one), one | wants_one
 
-
-def individual_credit(
-    program: Program,
-    packed_inputs: Sequence[int],
-    target: int,
-    batch_size: int,
-    observation_mask: int | None = None,
-    *,
-    cells: Sequence[int] | None = None,
-) -> dict[int, Credit]:
-    """Re-execute twice per selected cell to obtain exact individual activation costs."""
-    output = _single_output(program)
-    full_mask, observed = _credit_masks(target, batch_size, observation_mask)
-    indices = tuple(cells) if cells is not None else tuple(
-        range(program.n_inputs, program.n_inputs + len(program.cells))
-    )
-    if not indices:
-        intervention_forward(program, packed_inputs, batch_size, {})
-    credits = {}
-    for index in indices:
-        prediction_zero = intervention_forward(program, packed_inputs, batch_size, {index: 0})[output]
-        prediction_one = intervention_forward(program, packed_inputs, batch_size, {index: full_mask})[output]
-        credits[index] = Credit(
-            (prediction_zero ^ target) & observed, (prediction_one ^ target) & observed
-        )
-    return credits
-
-
-def _tree_inputs(program: Program) -> dict[int, tuple[int, ...]]:
-    """Map active cells to unique sources in reverse topological order."""
-    output = _single_output(program)
-    if output < program.n_inputs:
-        return {}
-    active = {output}
-    inputs = {}
-    for index in range(output, program.n_inputs - 1, -1):
-        if index not in active:
+    for index in range(len(program.cells) - 1, -1, -1):
+        signal_index = index + program.n_inputs
+        zero, one = _consensus(*requests[signal_index])
+        requests[signal_index] = zero, one
+        if not (zero or one):
             continue
-        sources = tuple(dict.fromkeys(program.cells[index - program.n_inputs].sources))
-        inputs[index] = sources
-        for source in sources:
-            if source < program.n_inputs:
-                continue
-            if source in active:
-                raise ValueError(f"active topology is not a tree: cell signal {source} has distinct consumers")
-            active.add(source)
-    return inputs
-
-
-def reverse_credit(
-    program: Program,
-    packed_inputs: Sequence[int],
-    target: int,
-    batch_size: int,
-    observation_mask: int | None = None,
-) -> dict[int, Credit]:
-    """Propagate exact costs to active cells on a tree, handling repeated slots jointly."""
-    inputs = _tree_inputs(program)
-    full_mask, observed = _credit_masks(target, batch_size, observation_mask)
-    signals = forward(program, packed_inputs, batch_size)
-    if not inputs:
-        return {}
-
-    costs = {program.outputs[0]: Credit(target & observed, (full_mask ^ target) & observed)}
-    for index, sources in inputs.items():
-        cell = program.cells[index - program.n_inputs]
-        downstream = costs[index]
-        for source in sources:
-            if source < program.n_inputs:
-                continue
-            error_masks = []
-            for forced in (0, full_mask):
-                a, b, c = (forced if slot == source else signals[slot] for slot in cell.sources)
-                selector = _eval_lut(cell.table, a, b, c, full_mask)
-                error_masks.append(
-                    (selector & downstream.error_one)
-                    | ((full_mask ^ selector) & downstream.error_zero)
-                )
-            costs[source] = Credit(*error_masks)
-    return costs
-
-
-def _inverse_patterns(
-    table: int, slots: tuple[int, int, int], pattern: int, desired: int, n_inputs: int
-) -> list[int]:
-    """Find equally near compatible patterns, counting distinct source changes."""
-    current = {source: (pattern >> slot) & 1 for slot, source in enumerate(slots)}
-    nearest = []
-    best_distance = len(current) + 1
-    for candidate in range(8):
-        if (table >> candidate) & 1 != desired:
-            continue
-        values = {source: (candidate >> slot) & 1 for slot, source in enumerate(slots)}
-        if any(values[source] != (candidate >> slot) & 1 for slot, source in enumerate(slots)):
-            continue
-        if any(values[source] != current[source] for source in current if source < n_inputs):
-            continue
-        distance = sum(values[source] != current[source] for source in current)
-        if distance < best_distance:
-            nearest = []
-            best_distance = distance
-        if distance == best_distance:
-            nearest.append(candidate)
-    return nearest
-
-
-def inverse_credit(
-    program: Program,
-    packed_inputs: Sequence[int],
-    target: int,
-    batch_size: int,
-    observation_mask: int | None = None,
-    *,
-    seed: int | None = None,
-) -> InverseCredit:
-    """Propagate one nearest compatible target per observed row through an active tree."""
-    inputs = _tree_inputs(program)
-    full_mask, observed = _credit_masks(target, batch_size, observation_mask)
-    signals = forward(program, packed_inputs, batch_size)
-    if not inputs:
-        return InverseCredit({}, 0, 0)
-    rng = Random(seed) if seed is not None else None
-    pending = {program.outputs[0]: (observed ^ (target & observed), target & observed)}
-    ambiguous = impossible = patterns = 0
-    for index, sources in inputs.items():
-        if index not in pending:
-            continue
-        cell = program.cells[index - program.n_inputs]
-        children = {source: [0, 0] for source in sources if source >= program.n_inputs}
-        for pattern in range(8):
-            matches = full_mask
-            for slot, source in enumerate(cell.sources):
-                signal = signals[source]
-                matches &= signal if (pattern >> slot) & 1 else full_mask ^ signal
-            for desired, labeled in enumerate(pending[index]):
-                rows = matches & labeled
-                if not rows:
-                    continue
-                patterns += 8
-                nearest = _inverse_patterns(cell.table, cell.sources, pattern, desired, program.n_inputs)
-                if not nearest:
-                    impossible += rows.bit_count()
-                    continue
-                if len(nearest) > 1:
-                    ambiguous += rows.bit_count()
-                selections = {nearest[0]: rows}
-                if rng is not None and len(nearest) > 1:
-                    selections = {}
-                    while rows:
-                        row = rows & -rows
-                        choice = rng.choice(nearest)
-                        selections[choice] = selections.get(choice, 0) | row
-                        rows ^= row
-                for choice, selected_rows in selections.items():
-                    for source, labels in children.items():
-                        value = (choice >> cell.sources.index(source)) & 1
-                        labels[value] |= selected_rows
-        for source, (zero, one) in children.items():
-            if zero or one:
-                pending[source] = (zero, one)
-    return InverseCredit(pending, ambiguous, impossible, patterns)
+        cell = program.cells[index]
+        sensitivities = _sensitivities(cell.table, cell.sources, trace, full_mask)
+        for signal, negative, positive in sensitivities:
+            incoming_zero = (positive & zero) | (negative & one)
+            incoming_one = (positive & one) | (negative & zero)
+            old_zero, old_one = requests[signal]
+            requests[signal] = old_zero | incoming_zero, old_one | incoming_one
+    for index in range(program.n_inputs):
+        requests[index] = _consensus(*requests[index])
+    return tuple(requests)

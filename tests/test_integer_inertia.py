@@ -2,7 +2,7 @@ from random import Random
 import unittest
 
 from lrp import Cell, Program, batch_mask, fit_lut, forward
-from lrp.optimization import accept_update, entry_evidence, initialize_state, propose_update
+from lrp.optimization import entry_evidence, initialize_state, propose_update
 
 
 def evidence(*values):
@@ -65,17 +65,6 @@ class IntegerInertiaTests(unittest.TestCase):
         state = propose_update(state, self.trainable, evidence(-9, 0), 4)
         self.assertEqual(state.pressures, evidence(0, 1))
         self.assertIs(state.program, self.program)
-
-    def test_transactional_rejection_and_unconditional_commit(self):
-        first = propose_update(self.initial, self.trainable, evidence(2, 2), 4)
-        self.assertIs(first.program, self.initial.program)
-        self.assertEqual(accept_update(self.initial, first, 6, 6), (first, True))
-        candidate = propose_update(first, self.trainable, evidence(2, 1), 4)
-        self.assertEqual(candidate.program.cells[0].table, 1)
-        self.assertEqual(candidate.pressures, evidence(0, 3))
-        self.assertEqual(accept_update(first, candidate, 6, 7), (first, False))
-        self.assertEqual(accept_update(first, candidate, 6, 7, unconditional=True), (candidate, True))
-        self.assertEqual(first.pressures, evidence(2, 2))
 
     def test_fingerprint_distinguishes_pressure_only_updates_and_recognizes_cycle(self):
         state = self.initial

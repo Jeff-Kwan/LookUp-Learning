@@ -3,10 +3,30 @@
 Keep a separate report for each major investigation step. Include its methods,
 reproduction commands, observations, and limitations in the step report.
 
+## Quest 1
+
 - [Step 1 Lookup, Routing, and Popcount](step01-lookup-routing-popcount.md)
 - [Step 2 Global Credit Assignment](step02-global-credit-assignment.md)
 - [Step 3 General DAG Learning](step03-general-dag-learning.md)
 - [Step 4 Overparameterization and Discrete Effective Smoothness](step04-overparameterization.md)
 - [Step 5 Native Discrete Optimization](step05-native-discrete-optimization.md)
+
+## Quest 2
+
+- [Step 5.5 Consolidation and MNIST Migration](step05-5-consolidation-mnist.md)
+
+## Historical checkout
+
+The sources and runners behind Steps 1–5 are available at the
+`step05-research` Git tag. Create a historical checkout from the repository root.
+
+```sh
+git clone . /tmp/lrp-steps-1-5
+git -C /tmp/lrp-steps-1-5 checkout --detach step05-research
+```
+
+For Steps 1–5, use the source links and commands inside that checkout. The
+[experiment archives](../../experiments/results/README.md) contain their saved
+outputs.
 
 Return to the [documentation index](../README.md).

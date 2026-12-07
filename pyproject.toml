@@ -5,9 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lookup-routing-popcount"
 version = "0.1.0"
-description = "Reference implementation of packed Boolean LUT programs"
+description = "Packed Boolean LUT execution and discrete learning"
 readme = "README.md"
 requires-python = ">=3.11"
+
+[project.optional-dependencies]
+mnist = ["numpy"]
 
 [tool.setuptools]
 packages = ["lrp"]

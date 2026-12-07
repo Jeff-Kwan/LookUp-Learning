@@ -4,10 +4,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .bitvectors import _require_int, _validate_signal, batch_mask
-from .dag_credit import CreditWork, _check_trace
-from .learning import _cell_offset, replace_tables
+from .credit import _check_trace
 from .lut import _pattern_masks
-from .program import Program
+from .program import Program, _cell_offset, replace_tables
 
 
 @dataclass(frozen=True)
@@ -41,8 +40,6 @@ def entry_evidence(
     preferences: Sequence[tuple[int, int]],
     trainable: Sequence[int],
     batch_size: int,
-    *,
-    work: CreditWork | None = None,
 ) -> tuple[tuple[int, ...], ...]:
     """Compute signed wants-one minus wants-zero counts from one frozen trace."""
     mask = batch_mask(batch_size)
@@ -51,7 +48,6 @@ def entry_evidence(
         raise ValueError("preferences must contain a mask pair for every signal")
     offsets = _offsets(program, trainable)
     result = []
-    computed = 0
     for signal, offset in zip(trainable, offsets, strict=True):
         zero, one = preferences[signal]
         _validate_signal(zero, mask, "zero preference")
@@ -66,11 +62,6 @@ def entry_evidence(
             (pattern & one).bit_count() - (pattern & zero).bit_count()
             for pattern in _pattern_masks(a, b, c, mask)
         ))
-        computed += 1
-    if work is not None:
-        work.popcounts += 16 * computed
-        work.integer_credit_operations += 8 * computed
-        work.packed_boolean_operations += 35 * computed
     return tuple(result)
 
 
@@ -120,16 +111,3 @@ def propose_update(
         return state
     candidate = replace_tables(program, replacements) if replacements else program
     return OptimizerState(candidate, next_pressures)
-
-
-def accept_update(
-    state: OptimizerState,
-    candidate: OptimizerState,
-    current_loss: int,
-    candidate_loss: int,
-    *,
-    unconditional: bool = False,
-) -> tuple[OptimizerState, bool]:
-    """Commit or reject both pressures and executable parameters together."""
-    accepted = unconditional or candidate_loss <= current_loss
-    return (candidate if accepted else state), accepted

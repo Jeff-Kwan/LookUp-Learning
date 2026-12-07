@@ -1,5 +1,16 @@
 # Experiment output files
 
+## MNIST
+
+- [`step05_5-mnist.json`](step05_5-mnist.json) contains the principal comparisons.
+- [`step05_5-mnist-repeats.json`](step05_5-mnist-repeats.json) contains two additional paired circuit seeds.
+- [`step05_5-mnist-width.json`](step05_5-mnist-width.json) contains the wider-network run.
+- [`step05_5-official-selection.json`](step05_5-official-selection.json) records the selection and executable digest.
+- [`step05_5-selected-model.json`](step05_5-selected-model.json) stores the selected executable.
+- [`step05_5-mnist-official-test.json`](step05_5-mnist-official-test.json) contains the official split evaluation.
+
+## Historical outputs from Steps 2–5
+
 - [`step02-credit.json`](step02-credit.json) contains credit diagnostics, scaling
   measurements, and bounded parameter checks.
 
