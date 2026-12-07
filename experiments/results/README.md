@@ -1,0 +1,33 @@
+# Experiment output files
+
+- [`step02-credit.json`](step02-credit.json) contains credit diagnostics, scaling
+  measurements, and bounded parameter checks.
+
+See the [experiment inventory](../README.md) for producers and the
+[reports index](../../docs/reports/README.md) for run configurations.
+
+- [`step02-learning-pilot.json.gz`](step02-learning-pilot.json.gz) contains the pilot task configurations and trial records.
+- [`step02-learning.json.gz`](step02-learning.json.gz) contains the primary paired comparisons and initial-cut diagnostics.
+- [`step02-learning-alternative.json.gz`](step02-learning-alternative.json.gz) contains the second nine-input teacher comparison.
+
+- [`step03-diagnostics.json`](step03-diagnostics.json) contains DAG credit comparisons, update diagnostics, and backward timing.
+- [`step03-learning-pilot.json.gz`](step03-learning-pilot.json.gz) contains the DAG training pilot.
+- [`step03-learning.json.gz`](step03-learning.json.gz) contains the primary paired DAG training runs.
+- [`step03-learning-long.json.gz`](step03-learning-long.json.gz) contains the longer-budget probe.
+
+- [`step04-learning-pilot.json.gz`](step04-learning-pilot.json.gz) contains the initial capacity pilot.
+- [`step04-learning.json.gz`](step04-learning.json.gz) contains the primary replication, aggregation, schedule, and search comparisons.
+- [`step04-learning-extended.json.gz`](step04-learning-extended.json.gz) contains the larger-capacity and longer-CPU probe.
+- [`step04-controls.json`](step04-controls.json) contains embedding, connectivity, readout, ensemble, and unconditional-update controls.
+- [`step04-perturbations.json.gz`](step04-perturbations.json.gz) contains snapshot perturbations, pair interactions, utilization, and proposal replay.
+
+- [`step05-learning-pilot.json.gz`](step05-learning-pilot.json.gz) contains the objective and policy pilot.
+- [`step05-learning-a.json.gz`](step05-learning-a.json.gz) contains the immediate-fit objective and acceptance comparison.
+- [`step05-learning-b.json.gz`](step05-learning-b.json.gz) contains the integer inertia development sweep.
+- [`step05-learning-c.json.gz`](step05-learning-c.json.gz) contains the independent teacher and search comparisons.
+- [`step05-learning-capacity.json.gz`](step05-learning-capacity.json.gz) contains the fixed-target capacity sweep.
+- [`step05-learning-narrow.json.gz`](step05-learning-narrow.json.gz) contains narrow ensemble-member trajectories.
+- [`step05-learning-long.json.gz`](step05-learning-long.json.gz) contains the longer-budget probe.
+- [`step05-ensembles.json`](step05-ensembles.json) contains flat ensemble outputs and CPU accounting.
+- [`step05-cross-scoring.json.gz`](step05-cross-scoring.json.gz) contains proposals and cross-objective scores on frozen Step 4 states.
+- [`step05-landscape-b.json.gz`](step05-landscape-b.json.gz) and [`step05-landscape-capacity.json.gz`](step05-landscape-capacity.json.gz) contain perturbation and utilization measurements.
