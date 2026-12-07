@@ -1,6 +1,14 @@
 # Experiment output files
 
-## MNIST
+## Step 6 MNIST
+
+- [`step06-sparse.json.gz`](step06-sparse.json.gz) contains the equal-cell and equal-parameter arity comparisons.
+- [`step06-direct.json.gz`](step06-direct.json.gz) contains the direct dense grouping comparisons.
+- [`step06-hidden.json.gz`](step06-hidden.json.gz) contains the one-block encodings and matched sparse control.
+- [`step06-composed.json.gz`](step06-composed.json.gz) contains the two-block architectures.
+- [`step06-confirmation.json.gz`](step06-confirmation.json.gz) contains the additional circuit seeds.
+
+## Step 5.5 MNIST
 
 - [`step05_5-mnist.json`](step05_5-mnist.json) contains the principal comparisons.
 - [`step05_5-mnist-repeats.json`](step05_5-mnist-repeats.json) contains two additional paired circuit seeds.

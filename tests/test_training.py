@@ -8,6 +8,7 @@ from experiments.mnist import Condition, Prepared
 from experiments.run_sweep import run_sweep
 from lrp.architecture import build_network
 from lrp.credit import consensus_credit
+from lrp.mixing import build_hidden_dense
 from lrp.objectives import classification_credit, classification_scores
 from lrp.optimization import entry_evidence, initialize_state, propose_update
 from lrp.program import forward, replace_tables
@@ -69,6 +70,22 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(actual.evidence, evidence)
         self.assertEqual(actual.state, expected)
 
+    def test_study_diagnostics_leave_mixed_learning_trajectory_unchanged(self):
+        model = build_hidden_dense(4, (2, 1), 2, 3, 11, arity=1, thresholds=2, placement="central")
+        train = (
+            ((0b10, 0b01, 0b11, 0b00), bytes((0, 1))),
+            ((0b01, 0b11, 0b10, 0b00), bytes((1, 0))),
+        )
+        plain, plain_metrics = train_one_epoch(model, train, train, threshold=2)
+        studied, studied_metrics = train_one_epoch(model, train, train, threshold=2, study_diagnostics=True)
+        self.assertEqual(plain, studied)
+        self.assertEqual(plain_metrics["batches"], studied_metrics["batches"])
+        snapshot = studied_metrics["frozen_study"][-1]
+        self.assertEqual(snapshot["evidence"]["batches"], 2)
+        self.assertIn("fraction_pivotal_for_any_threshold", snapshot["representation"]["layers"]["mix_2_thresholds"])
+        self.assertEqual(len(snapshot["sampled_pixel_influence"]), 4)
+        self.assertEqual(len(studied_metrics["final_validation"]["class_conditional_score_means"]), 2)
+
     @unittest.skipIf((os.cpu_count() or 1) < 2, "requires at least two worker slots")
     def test_process_sweep_matches_serial_and_reports_failures(self):
         batch = ((0,) * 784, bytes((0, 1)))
@@ -76,6 +93,8 @@ class TrainingTests(unittest.TestCase):
         conditions = (
             Condition("direct", hidden_widths=(3,), votes_per_class=2, model_seed=11),
             Condition("ova", "one_vs_all", hidden_widths=(3,), votes_per_class=2, model_seed=11),
+            Condition("mixed", family="hidden", hidden_widths=(2,), votes_per_class=2,
+                      thresholds=2, placement="central", model_seed=11, study_diagnostics=True),
         )
         serial = run_sweep(conditions, data, 1, None)
         parallel = run_sweep(conditions, data, 2, None)

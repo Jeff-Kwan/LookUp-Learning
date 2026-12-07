@@ -14,6 +14,7 @@ reproduction commands, observations, and limitations in the step report.
 ## Quest 2
 
 - [Step 5.5 Consolidation and MNIST Migration](step05-5-consolidation-mnist.md)
+- [Step 6 Dense Programmable Mixing](step06-dense-programmable-mixing.md)
 
 ## Historical checkout
 
@@ -25,7 +26,14 @@ git clone . /tmp/lrp-steps-1-5
 git -C /tmp/lrp-steps-1-5 checkout --detach step05-research
 ```
 
-For Steps 1–5, use the source links and commands inside that checkout. The
+For Step 5.5, use the tag `step05-5-research`.
+
+```sh
+git clone . /tmp/lrp-step05-5
+git -C /tmp/lrp-step05-5 checkout --detach step05-5-research
+```
+
+Use the source links and commands inside the matching checkout. The
 [experiment archives](../../experiments/results/README.md) contain their saved
 outputs.
 

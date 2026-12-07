@@ -1,8 +1,8 @@
 # Lookup–Routing–Popcount
 
-Boolean Learning implements fixed-routing programs built from three-input
-Boolean lookup tables. It includes packed execution, consensus credit, integer
-inertia, and a one-epoch MNIST experiment driver.
+Boolean Learning implements fixed-routing programs with variable-arity
+Boolean lookup tables and fixed count encoders. It includes packed execution,
+consensus credit, integer inertia, and one-epoch MNIST experiment drivers.
 
 | Path | Contents |
 | --- | --- |

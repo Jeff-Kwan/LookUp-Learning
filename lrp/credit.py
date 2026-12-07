@@ -2,10 +2,11 @@
 
 from collections.abc import Iterator, Sequence
 
+from .aggregation import pivotal_mask, threshold_boundary
 from .bitvectors import _validate_signal, batch_mask
 from .loss import _observed_bits
-from .lut import _eval_lut
-from .program import Program
+from .lut import _eval_lut, _eval_lut_variable
+from .program import AggregationCache, Program, Threshold, _population_planes
 
 
 ObservationMask = int | Sequence[int] | None
@@ -44,18 +45,27 @@ def _check_trace(program: Program, trace: Sequence[int], full_mask: int) -> None
 
 def _sensitivities(
     table: int,
-    sources: tuple[int, int, int],
+    sources: tuple[int, ...],
     trace: Sequence[int],
+    output: int,
     full_mask: int,
 ) -> Iterator[tuple[int, int, int]]:
     """Yield each distinct source and its negative and positive masks."""
+    if not table or table.bit_count() == 1 << len(sources):
+        return
     for source in dict.fromkeys(sources):
-        a, b, c = (trace[slot] if slot != source else 0 for slot in sources)
-        zero = _eval_lut(table, a, b, c, full_mask)
-        a, b, c = (trace[slot] if slot != source else full_mask for slot in sources)
-        one = _eval_lut(table, a, b, c, full_mask)
-        changed = zero ^ one
-        yield source, changed & zero, changed & one
+        # Compare with the opposite input value on each example. Every slot
+        # that names the same signal changes together.
+        opposite = tuple(
+            trace[slot] ^ full_mask if slot == source else trace[slot] for slot in sources
+        )
+        if len(sources) == 3:
+            other_output = _eval_lut(table, *opposite, full_mask)
+        else:
+            other_output = _eval_lut_variable(table, opposite, full_mask)
+        changed = output ^ other_output
+        negative = changed & (trace[source] ^ output)
+        yield source, negative, changed ^ negative
 
 
 def _positions(mask: int) -> Iterator[int]:
@@ -76,10 +86,13 @@ def consensus_credit(
     targets: Sequence[int],
     batch_size: int,
     observation_mask: ObservationMask = None,
+    *,
+    aggregation_cache: AggregationCache | None = None,
 ) -> tuple[tuple[int, int], ...]:
-    """Return disjoint zero and one request masks for every trace signal."""
+    """Return disjoint requests using a frozen forward trace and its optional population cache."""
     full_mask, desired, observed = _supervision(program, targets, batch_size, observation_mask)
     _check_trace(program, trace, full_mask)
+    cache = {} if aggregation_cache is None else aggregation_cache
     requests = [(0, 0)] * len(trace)
     for signal, target, mask in zip(program.outputs, desired, observed, strict=True):
         zero, one = requests[signal]
@@ -93,7 +106,16 @@ def consensus_credit(
         if not (zero or one):
             continue
         cell = program.cells[index]
-        sensitivities = _sensitivities(cell.table, cell.sources, trace, full_mask)
+        if isinstance(cell, Threshold):
+            planes = _population_planes(cell.sources, trace, cache)
+            boundary = threshold_boundary(planes, cell.threshold, full_mask)
+            sensitivities = (
+                (signal, 0, pivotal_mask(trace[signal], boundary)) for signal in cell.sources
+            )
+        else:
+            sensitivities = _sensitivities(
+                cell.table, cell.sources, trace, trace[signal_index], full_mask
+            )
         for signal, negative, positive in sensitivities:
             incoming_zero = (positive & zero) | (negative & one)
             incoming_one = (positive & one) | (negative & zero)

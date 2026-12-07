@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from .bitvectors import _require_int, _validate_signal, batch_mask
 from .credit import _check_trace
-from .lut import _pattern_masks
+from .lut import _pattern_masks_variable
 from .program import Program, _cell_offset, replace_tables
 
 
@@ -18,7 +18,9 @@ class OptimizerState:
 
     def fingerprint(self) -> tuple[tuple[int, ...], tuple[tuple[int, ...], ...]]:
         """Give the complete deterministic state within fixed routing."""
-        return tuple(cell.table for cell in self.program.cells), self.pressures
+        tables = tuple(self.program.cells[index - self.program.n_inputs].table
+                       for index in self.program.trainable_signals)
+        return tables, self.pressures
 
 
 def _offsets(program: Program, trainable: Sequence[int]) -> tuple[int, ...]:
@@ -31,7 +33,7 @@ def _offsets(program: Program, trainable: Sequence[int]) -> tuple[int, ...]:
 def initialize_state(program: Program, trainable: Sequence[int]) -> OptimizerState:
     """Attach zero pressures in the supplied order of trainable LUT signals."""
     offsets = _offsets(program, trainable)
-    return OptimizerState(program, ((0,) * 8,) * len(offsets))
+    return OptimizerState(program, tuple((0,) * program.cells[index].parameter_bits for index in offsets))
 
 
 def entry_evidence(
@@ -54,13 +56,14 @@ def entry_evidence(
         _validate_signal(one, mask, "one preference")
         if zero & one:
             raise ValueError("preference masks must be disjoint")
+        cell = program.cells[offset]
         if not (zero or one):
-            result.append((0,) * 8)
+            result.append((0,) * cell.parameter_bits)
             continue
-        a, b, c = (trace[index] for index in program.cells[offset].sources)
+        inputs = tuple(trace[index] for index in cell.sources)
         result.append(tuple(
             (pattern & one).bit_count() - (pattern & zero).bit_count()
-            for pattern in _pattern_masks(a, b, c, mask)
+            for pattern in _pattern_masks_variable(inputs, mask)
         ))
     return tuple(result)
 
@@ -85,9 +88,11 @@ def propose_update(
     for index, offset, votes, old_pressures in zip(
         trainable, offsets, evidence, state.pressures, strict=True
     ):
-        if len(votes) != 8 or len(old_pressures) != 8:
-            raise ValueError("each trainable LUT needs eight evidence and pressure values")
-        table = program.cells[offset].table
+        cell = program.cells[offset]
+        count = cell.parameter_bits
+        if len(votes) != count or len(old_pressures) != count:
+            raise ValueError(f"each {count}-entry LUT needs {count} evidence and pressure values")
+        table = cell.table
         flip = 0
         next_pressures = []
         for entry, (value, pressure) in enumerate(zip(votes, old_pressures, strict=True)):

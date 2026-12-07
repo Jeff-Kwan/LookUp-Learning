@@ -86,7 +86,7 @@ class IntegerInertiaTests(unittest.TestCase):
             initialize_state(self.program, (0,))
         with self.assertRaisesRegex(ValueError, "threshold"):
             propose_update(self.initial, self.trainable, evidence(1), 0)
-        with self.assertRaisesRegex(ValueError, "eight"):
+        with self.assertRaisesRegex(ValueError, "8 evidence"):
             propose_update(self.initial, self.trainable, ((1,),), 1)
         with self.assertRaisesRegex(ValueError, "disjoint"):
             entry_evidence(self.program, (0, 0), ((0, 0), (1, 1)), self.trainable, 1)

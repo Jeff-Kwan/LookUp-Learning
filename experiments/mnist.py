@@ -3,12 +3,14 @@
 import argparse
 from collections import Counter
 from dataclasses import asdict, dataclass
+import gzip
 import json
 from pathlib import Path
 from random import Random
 from time import perf_counter, process_time
 
-from lrp.architecture import build_network, load_model, save_model
+from lrp.architecture import architecture_summary, build_network, load_model, save_model
+from lrp.mixing import build_direct_dense, build_hidden_dense
 from lrp.mnist import iter_batches, load_mnist, stratified_split
 from lrp.training import evaluate, train_one_epoch
 
@@ -23,6 +25,12 @@ class Condition:
     hidden_widths: tuple[int, ...] = (512, 512)
     votes_per_class: int = 128
     model_seed: int = 42
+    family: str = "sparse"
+    arity: int = 3
+    head_arity: int = 3
+    thresholds: int = 1
+    placement: str = "midpoint"
+    study_diagnostics: bool = False
 
 
 @dataclass(frozen=True)
@@ -88,33 +96,36 @@ def run_condition(condition: Condition, data: Prepared, model_path: Path | None 
     """Train one independently initialized model and optionally save its executable state."""
     cpu, wall = process_time(), perf_counter()
     setup_started = process_time()
-    model = build_network(
-        784, condition.hidden_widths, 10, condition.votes_per_class, condition.model_seed,
-    )
+    if condition.family == "direct":
+        model = build_direct_dense(784, 10, condition.arity, condition.model_seed)
+    elif condition.family == "hidden":
+        model = build_hidden_dense(
+            784, condition.hidden_widths, 10, condition.votes_per_class, condition.model_seed,
+            arity=condition.arity, thresholds=condition.thresholds, placement=condition.placement,
+            head_arity=condition.head_arity,
+        )
+    elif condition.family == "sparse":
+        model = build_network(
+            784, condition.hidden_widths, 10, condition.votes_per_class, condition.model_seed,
+            arity=condition.arity, head_arity=condition.head_arity,
+        )
+    else:
+        raise ValueError(f"unknown architecture family {condition.family!r}")
     setup_cpu = process_time() - setup_started
     nominal = data.metadata["nominal_batch_size"]
     threshold = condition.threshold if condition.threshold is not None else max(1, (nominal + 15) // 16)
     trained, report = train_one_epoch(
         model, data.train, data.validation, threshold=threshold, objective=condition.objective,
+        study_diagnostics=condition.study_diagnostics,
     )
     if model_path is not None:
         model_path.parent.mkdir(parents=True, exist_ok=True)
         save_model(trained, model_path)
-    cells = len(model.program.cells)
+    architecture = architecture_summary(model)
+    configuration = asdict(condition) | {"threshold": threshold, "votes_per_class": model.votes_per_class}
     return {
-        "configuration": asdict(condition) | {"threshold": threshold},
-        "architecture": {
-            "input_bits": model.program.n_inputs,
-            "hidden_widths": model.hidden_widths,
-            "classes": model.classes,
-            "votes_per_class": model.votes_per_class,
-            "trainable_luts": cells,
-            "parameter_bits": 8 * cells,
-            "structurally_active_cells": model.structurally_active_cells,
-            "disconnected_inputs": list(model.disconnected_inputs),
-            "routing_indices": 3 * cells,
-            "routing_bits_fixed_width": 3 * cells * (model.program.n_inputs + cells - 1).bit_length(),
-        },
+        "configuration": configuration,
+        "architecture": architecture,
         "model_path": str(model_path) if model_path is not None else None,
         "model_json_bytes": model_path.stat().st_size if model_path is not None else None,
         "configuration_cpu_seconds": setup_cpu,
@@ -127,7 +138,11 @@ def run_condition(condition: Condition, data: Prepared, model_path: Path | None 
 def write_report(path: Path, data: dict) -> None:
     """Write a JSON report only after the run completes."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    if path.suffix == ".gz":
+        with gzip.open(path, "wt", encoding="utf-8") as stream:
+            json.dump(data, stream, separators=(",", ":"))
+    else:
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 def add_data_arguments(parser: argparse.ArgumentParser) -> None:

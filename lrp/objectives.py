@@ -3,47 +3,11 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from .aggregation import count_planes, decode_counts
 from .architecture import Model
 from .bitvectors import _require_int, _validate_signal, batch_mask
 from .credit import _positions
 from .loss import _observed_bits
-
-
-# Spread the bits of an input byte into eight byte lanes. For populations
-# with up to 255 votes, the lanes hold eight example counts at once.
-_SPREAD = tuple(
-    sum(((byte >> index) & 1) << (8 * index) for index in range(8))
-    for byte in range(256)
-)
-
-
-def _population_count(signals: Sequence[int], batch_size: int) -> tuple[int, ...]:
-    planes: list[int] = []
-    for carry in signals:
-        place = 0
-        # Carry propagates only on examples where both bits are currently set.
-        while carry and place < len(planes):
-            carry, planes[place] = carry & planes[place], carry ^ planes[place]
-            place += 1
-        if carry:
-            planes.append(carry)
-
-    byte_count = (batch_size + 7) // 8
-    decoded = [0] * batch_size
-    for first in range(0, len(planes), 8):
-        blocks = [bits.to_bytes(byte_count, "little") for bits in planes[first:first + 8]]
-        values = bytearray()
-        for block in zip(*blocks):
-            lanes = 0
-            for shift, byte in enumerate(block):
-                lanes |= _SPREAD[byte] << shift
-            values.extend(lanes.to_bytes(8, "little"))
-        if first == 0:
-            decoded = list(values[:batch_size])
-        else:
-            for row, value in enumerate(values[:batch_size]):
-                decoded[row] |= value << first
-    return tuple(decoded)
 
 
 def classification_scores(
@@ -59,7 +23,7 @@ def classification_scores(
         votes = tuple(trace[index] for index in population)
         for signal in votes:
             _validate_signal(signal, full_mask, "output vote")
-        result.append(_population_count(votes, batch_size))
+        result.append(decode_counts(count_planes(votes), batch_size))
     return tuple(result)
 
 

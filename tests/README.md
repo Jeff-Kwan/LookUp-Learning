@@ -6,6 +6,7 @@
 | [`test_credit.py`](test_credit.py), [`test_integer_inertia.py`](test_integer_inertia.py) | Scalar consensus reference, LUT evidence, and integer pressure and flips |
 | [`test_architecture.py`](test_architecture.py), [`test_objectives.py`](test_objectives.py) | Balanced routing, model round trip, integer scoring, ties, masks, and scalar vote interventions |
 | [`test_mnist.py`](test_mnist.py), [`test_training.py`](test_training.py) | IDX checks, encoding and split, epoch coverage, pressure persistence, and independent processes |
+| [`test_variable_lut.py`](test_variable_lut.py), [`test_aggregation.py`](test_aggregation.py), [`test_mixing.py`](test_mixing.py) | Variable-arity reference execution, exact threshold credit, dense coverage, and mixed-model serialization |
 | [`test_step05_replay.py`](test_step05_replay.py), [`step05_replay.json`](step05_replay.json) | Historical fixture for checking the full Boolean and optimizer trajectory |
 
 Run the suite from the repository root with `python -m unittest discover -s tests -v`.

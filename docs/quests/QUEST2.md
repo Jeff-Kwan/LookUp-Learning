@@ -12,7 +12,7 @@ On the three paired MNIST starts, multiclass with weak inertia finished ahead of
 
 A single wider model reached 25.62% validation after the epoch. It drew a new graph and initialization at that width and the seed-42 result supplies a starting point for a controlled architecture study. The teacher experiments' question about the advantage of redundancy at equal compute remains open. [Step 5.5 report](../reports/step05-5-consolidation-mnist.md)
 
-## Where we are consolidating
+### Decisions at Step 5.5
 
 | Decision | Role in the next experiments |
 | --- | --- |
@@ -20,3 +20,21 @@ A single wider model reached 25.62% validation after the epoch. It drew a new gr
 | **Learning rule** | Use one frozen trace per minibatch, packed consensus and simultaneous entry updates. Compare weak inertia with threshold-one immediate fitting. Compare direct multiclass against robust one-vs-all on paired starts. |
 | **Evaluation** | Start from the untrained model and a majority-class baseline. Record validation accuracy, margins, ties, and credit and flip dynamics across the epoch. Freeze a validation-based selection before opening the official test split. |
 | **Research archive** | Use the Step 1–5 Git checkpoint for the activation oracles, guarded and layer-wise schedules, search baselines, and teacher replication experiments. |
+
+## Step 6 — Separate local expressivity from dense information mixing
+
+Step 5.5 left a structural question. A single output vote could see at most 27 input pixels, even when its class combined 128 votes. We compared two ways of expanding what a unit could use. The first increased the arity of sparse hidden LUTs while keeping the classification head fixed. The second partitioned the full input to a unit across many small programmable contributions and summed their votes. Both kept packed consensus, popcount evidence, and unconditional integer inertia at H=32.
+
+### Larger sparse LUTs changed both representation and learning dynamics
+
+At 18,432 executable bits, the seed-42 arity-5 model reached **84.98% validation** and arity 6 reached **77.28%**, compared with **18.98%** for the arity-3 model. The three paired starts averaged **85.12% for arity 5** and **17.24% for arity 3**. The equal-bit comparison used fewer hidden cells at higher arities. The separate equal-cell experiment improved as well, with arity 5 reaching **89.68%** on one seed at 43,008 bits. Individual votes covered more pixels, while the budget arity-5 model used fewer distinct pixels at the class level. Total coverage alone cannot explain the gain.
+
+At the same bit budget, arity 5 flipped about a tenth as many entries per update as arity 3. Its layers became more diverse, it predicted every validation class, and 12 of 13 sampled simultaneous updates lowered the loss on their own minibatches. Frozen evidence signs agreed less often across minibatches. In this experiment, useful learning coincided with smaller per-entry evidence and fewer rewrites, even with weaker sign agreement. Holding the pressure threshold fixed leaves arity free to change how quickly individual entries reach it.
+
+### A dense count worked better as a class readout than as a hidden encoding
+
+Direct ternary mixing reached **67.62% validation** at seed 42. Each class drew from all 784 pixels, and each contribution learned with the same integer rule. Unary and pairwise mixing had the same executable bit count as each other and reached 34.40% and 29.98% on that seed. Across three seeds, ternary averaged 62.21% and led unary every time. Pairwise beat ternary on the third seed. Ternary uses more bits and changes the number of votes and the integer margin. That comparison leaves open how much of the gain comes from nonlinear grouping alone.
+
+Encoding a dense score for another learned layer introduced a different bottleneck. Four or eight central cutoffs initially distinguished every example in a 512-image probe. By the end, the four-cut model had 62 constant encoded bits out of 64 and only three distinct embeddings, even though its integer scores still varied across images. With two eight-cut blocks, 499 distinct first-block embeddings narrowed to two at the second block. For almost every contribution and example, flipping that vote could not move a threshold across its cutoff. The measured loss of pivotal credit connects the representation collapse to the learning path.
+
+The strongest result is the sparse arity improvement under a fixed executable bit budget. Direct ternary mixing establishes that small learned contributions can also support a useful global class count. The experiments leave the composition of those counts unresolved, with concrete evidence that fixed threshold encodings can erase the variation and backward credit the next layer needs. [Step 6 report](../reports/step06-dense-programmable-mixing.md)

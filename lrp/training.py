@@ -8,10 +8,10 @@ from time import perf_counter, process_time
 from .architecture import Model
 from .bitvectors import batch_mask
 from .credit import consensus_credit
-from .lut import _pattern_masks
+from .lut import _pattern_masks_variable
 from .objectives import classification_credit, classification_scores, evaluate_predictions
 from .optimization import OptimizerState, entry_evidence, initialize_state, propose_update
-from .program import Program, forward
+from .program import Cell, forward
 
 Batch = tuple[Sequence[int], Sequence[int]]
 
@@ -25,10 +25,7 @@ class BatchUpdate:
     evidence: tuple[tuple[int, ...], ...]
     preferences: tuple[tuple[int, int], ...]
     cpu_seconds: dict[str, float]
-
-
-def _trainable(program: Program) -> range:
-    return range(program.n_inputs, program.n_inputs + len(program.cells))
+    aggregation_cache: dict[tuple[int, ...], tuple[int, ...]]
 
 
 def train_batch(
@@ -44,16 +41,19 @@ def train_batch(
     """Produce one unconditional update, scoring and fitting the same frozen program."""
     program = state.program
     size = len(labels)
-    trainable = _trainable(program)
+    trainable = program.trainable_signals
     started = process_time()
-    trace = forward(program, packed_inputs, size)
+    aggregation_cache: dict[tuple[int, ...], tuple[int, ...]] = {}
+    trace = forward(program, packed_inputs, size, aggregation_cache=aggregation_cache)
     after_forward = process_time()
     scores = classification_scores(model, trace, size)
     targets, masks = classification_credit(
         model, trace, labels, size, objective=objective, margin=margin, scores=scores,
     )
     after_output = process_time()
-    preferences = consensus_credit(program, trace, targets, size, masks)
+    preferences = consensus_credit(
+        program, trace, targets, size, masks, aggregation_cache=aggregation_cache,
+    )
     after_backward = process_time()
     evidence = entry_evidence(program, trace, preferences, trainable, size)
     after_evidence = process_time()
@@ -67,6 +67,7 @@ def train_batch(
             "entry_evidence": after_evidence - after_backward,
             "optimizer": process_time() - after_evidence,
         },
+        aggregation_cache,
     )
 
 
@@ -76,6 +77,7 @@ def evaluate(
     *,
     objective: str = "multiclass",
     margin: int | None = None,
+    class_diagnostics: bool = False,
 ) -> dict:
     """Score a fixed executable model without access to pressure or an update path."""
     started, wall = process_time(), perf_counter()
@@ -85,6 +87,7 @@ def evaluate(
     competitor_scores: Counter = Counter()
     score_margins: Counter = Counter()
     class_score_sums = [0] * model.classes
+    conditional_sums = [[0] * model.classes for _ in range(model.classes)]
     for inputs, labels in batches:
         size = len(labels)
         trace = forward(model.program, inputs, size)
@@ -102,11 +105,18 @@ def evaluate(
         score_margins.update(result.margins)
         for index, column in enumerate(scores):
             class_score_sums[index] += sum(column)
+        if class_diagnostics:
+            for label, row_scores in zip(labels, zip(*scores, strict=True), strict=True):
+                sums = conditional_sums[label]
+                for pred_class, score in enumerate(row_scores):
+                    sums[pred_class] += score
         for index, row in enumerate(result.confusion):
             for pred, count in enumerate(row):
                 confusion[index][pred] += count
     if not examples:
         raise ValueError("evaluation requires at least one labeled example")
+    predictions = [sum(column) for column in zip(*confusion, strict=True)]
+    support = list(map(sum, confusion))
     return {
         "examples": examples,
         "correct": correct,
@@ -114,7 +124,16 @@ def evaluate(
         "mean_optimized_loss": loss / examples,
         "mean_correct_minus_competitor": sum(value * count for value, count in score_margins.items()) / examples,
         "tie_rate": ties / examples,
-        "predicted_class_counts": [sum(column) for column in zip(*confusion)],
+        "predicted_class_counts": predictions,
+        **({
+            "classes_never_predicted": [label for label, count in enumerate(predictions) if count == 0],
+            "precision_by_class": [confusion[i][i] / count if count else None for i, count in enumerate(predictions)],
+            "recall_by_class": [confusion[i][i] / count if count else None for i, count in enumerate(support)],
+            "class_conditional_score_means": [
+                [score / count for score in conditional_sums[i]] if count else None
+                for i, count in enumerate(support)
+            ],
+        } if class_diagnostics else {}),
         "confusion": confusion,
         "correct_class_score_histogram": dict(sorted(target_scores.items())),
         "competitor_score_histogram": dict(sorted(competitor_scores.items())),
@@ -126,38 +145,56 @@ def evaluate(
 
 
 def _batch_diagnostics(
-    model: Model, old: OptimizerState, update: BatchUpdate, size: int, seen_flips: list[int]
+    model: Model,
+    old: OptimizerState,
+    update: BatchUpdate,
+    size: int,
+    seen_flips: list[int],
+    previous_flips: list[int],
+    repeated_flips: list[int],
+    parameter_bits: int,
 ) -> dict:
     trace, evidence, preferences = update.trace, update.evidence, update.preferences
     full_mask = batch_mask(size)
-    flipped = prior_flips = nonzero = evidence_total = 0
-    pressure_sum = 0
-    pressure_entries = 0
+    flipped = prior_flips = consecutive = nonzero = evidence_total = 0
+    pressure_sum = pressure_entries = 0
     layers = []
-    start = 0
-    widths = (*model.hidden_widths, model.classes * model.votes_per_class)
+    start = lut_index = 0
     n_inputs = model.program.n_inputs
-    for width in widths:
+    for name, width in zip(model.layer_names, model.layer_widths, strict=True):
         stop = start + width
         layer_trace = trace[n_inputs + start:n_inputs + stop]
-        informed = visited = layer_nonzero = 0
+        informed = visited = layer_nonzero = luts = layer_bits = 0
         for offset in range(start, stop):
-            before, after = old.program.cells[offset], update.state.program.cells[offset]
-            changes = before.table ^ after.table
-            flipped += changes.bit_count()
-            prior_flips += (changes & seen_flips[offset]).bit_count()
-            seen_flips[offset] |= changes
+            before = old.program.cells[offset]
             zero, one = preferences[n_inputs + offset]
             informed += bool(zero or one)
-            layer_nonzero += sum(value != 0 for value in evidence[offset])
-            evidence_total += sum(map(abs, evidence[offset]))
-            pressure_sum += sum(update.state.pressures[offset])
-            pressure_entries += sum(value > 0 for value in update.state.pressures[offset])
+            if not isinstance(before, Cell):
+                continue
+            changes = before.table ^ update.state.program.cells[offset].table
+            flipped += changes.bit_count()
+            repeated_flips[lut_index] |= changes & seen_flips[lut_index]
+            prior_flips += (changes & seen_flips[lut_index]).bit_count()
+            consecutive += (changes & previous_flips[lut_index]).bit_count()
+            previous_flips[lut_index] = changes
+            seen_flips[lut_index] |= changes
+            votes = evidence[lut_index]
+            pressures = update.state.pressures[lut_index]
+            layer_nonzero += sum(value != 0 for value in votes)
+            evidence_total += sum(map(abs, votes))
+            pressure_sum += sum(pressures)
+            pressure_entries += sum(value > 0 for value in pressures)
             inputs = tuple(trace[index] for index in before.sources)
-            visited += sum(bool(pattern) for pattern in _pattern_masks(*inputs, full_mask))
+            visited += sum(map(bool, _pattern_masks_variable(inputs, full_mask)))
+            luts += 1
+            layer_bits += before.parameter_bits
+            lut_index += 1
         nonzero += layer_nonzero
         layers.append({
+            "name": name,
             "cells": width,
+            "trainable_luts": luts,
+            "parameter_bits": layer_bits,
             "informative_cells": informed,
             "nonzero_evidence_entries": layer_nonzero,
             "visited_patterns": visited,
@@ -169,10 +206,11 @@ def _batch_diagnostics(
     return {
         "flipped_entries": flipped,
         "reversals": prior_flips,
+        "consecutive_reversals": consecutive,
         "pressure_only": flipped == 0 and old.pressures != update.state.pressures,
         "pressure_entries": pressure_entries,
-        "mean_pressure": pressure_sum / (8 * len(old.program.cells)),
-        "mean_abs_entry_evidence": evidence_total / (8 * len(old.program.cells)),
+        "mean_pressure": pressure_sum / parameter_bits,
+        "mean_abs_entry_evidence": evidence_total / parameter_bits,
         "nonzero_evidence_entries": nonzero,
         "layers": layers,
     }
@@ -186,6 +224,7 @@ def train_one_epoch(
     threshold: int,
     objective: str = "multiclass",
     margin: int | None = None,
+    study_diagnostics: bool = False,
 ) -> tuple[Model, dict]:
     """Consume all supplied training batches once and retain optimizer pressure across them."""
     started_wall = perf_counter()
@@ -194,9 +233,10 @@ def train_one_epoch(
     examples = sum(len(labels) for _, labels in train_batches)
     if not examples:
         raise ValueError("training requires at least one example")
-    trainable = _trainable(model.program)
-    if not trainable or sum(model.hidden_widths) + model.classes * model.votes_per_class != len(trainable):
-        raise ValueError("epoch diagnostics require the model's layer widths")
+    trainable = model.program.trainable_signals
+    if not trainable or sum(model.layer_widths) != len(model.program.cells):
+        raise ValueError("epoch diagnostics require the model's layer widths and trainable cells")
+    parameter_bits = sum(model.program.cells[i - model.program.n_inputs].parameter_bits for i in trainable)
     checkpoints: list[dict] = []
     completed = 0
     batches = []
@@ -204,17 +244,39 @@ def train_one_epoch(
     boundary = next(reached)
     training_cpu = training_wall = 0.0
     stage_cpu: Counter = Counter()
-    seen_flips = [0] * len(model.program.cells)
+    seen_flips = [0] * len(trainable)
+    previous_flips = seen_flips.copy()
+    repeated_flips = seen_flips.copy()
+    study_checkpoints: list[dict] = []
+    objective_changes: list[dict] = []
+    study_cpu = study_wall = 0.0
+
+    if study_diagnostics:
+        from .diagnostics import frozen_snapshot, update_loss_change
+
+    def study_snapshot(current: Model) -> None:
+        nonlocal study_cpu, study_wall
+        cpu_started, wall_started = process_time(), perf_counter()
+        sample = frozen_snapshot(
+            current, train_batches[:4], objective=objective, margin=margin, probe_input=completed == examples,
+        )
+        study_checkpoints.append({"updates": len(batches), **sample})
+        study_cpu += process_time() - cpu_started
+        study_wall += perf_counter() - wall_started
 
     def record_checkpoint(current: Model) -> None:
         checkpoints.append({
             "examples_seen": completed,
             "updates": len(batches),
             "fraction": completed / examples,
-            "validation": evaluate(current, validation_batches, objective=objective, margin=margin),
+            "validation": evaluate(
+                current, validation_batches, objective=objective, margin=margin, class_diagnostics=study_diagnostics,
+            ),
         })
 
     record_checkpoint(model)
+    if study_diagnostics:
+        study_snapshot(model)
     state = initialize_state(model.program, trainable)
     for inputs, labels in train_batches:
         started_cpu, batch_wall = process_time(), perf_counter()
@@ -222,20 +284,36 @@ def train_one_epoch(
         update = train_batch(model, state, inputs, labels, threshold=threshold, objective=objective, margin=margin)
         stage_cpu.update(update.cpu_seconds)
         diagnostics_started = process_time()
-        diagnostics = _batch_diagnostics(model, state, update, size, seen_flips)
+        diagnostics = _batch_diagnostics(
+            model, state, update, size, seen_flips, previous_flips, repeated_flips, parameter_bits,
+        )
         stage_cpu["diagnostics"] += process_time() - diagnostics_started
         completed += size
         state = update.state
         batches.append({"examples": size, "examples_seen": completed, **diagnostics})
         training_cpu += process_time() - started_cpu
         training_wall += perf_counter() - batch_wall
+        if study_diagnostics and (len(batches) == 1 or len(batches) % 9 == 0 or completed == examples):
+            cpu_started, wall_started = process_time(), perf_counter()
+            current = replace(model, program=state.program)
+            objective_changes.append({
+                "updates": len(batches),
+                **update_loss_change(model, current, update.trace, inputs, labels, objective, margin),
+            })
+            study_cpu += process_time() - cpu_started
+            study_wall += perf_counter() - wall_started
         if completed >= boundary:
-            record_checkpoint(replace(model, program=state.program))
+            current = replace(model, program=state.program)
+            record_checkpoint(current)
+            if study_diagnostics and (len(checkpoints) == 3 or completed == examples):
+                study_snapshot(current)
             while completed >= boundary:
                 boundary = next(reached, examples + 1)
 
     trained = replace(model, program=state.program)
-    final_train = evaluate(trained, train_batches, objective=objective, margin=margin)
+    final_train = evaluate(
+        trained, train_batches, objective=objective, margin=margin, class_diagnostics=study_diagnostics,
+    )
     return trained, {
         "checkpoints": checkpoints,
         "final_train": final_train,
@@ -243,7 +321,8 @@ def train_one_epoch(
         "examples_seen": completed,
         "optimizer_updates": len(batches),
         "batches": batches,
-        "parameter_fraction_changed": sum(value.bit_count() for value in seen_flips) / (8 * len(seen_flips)),
+        "parameter_fraction_changed": sum(value.bit_count() for value in seen_flips) / parameter_bits,
+        "parameter_fraction_flipped_repeatedly": sum(value.bit_count() for value in repeated_flips) / parameter_bits,
         "threshold": threshold,
         "objective": objective,
         "margin": margin if margin is not None else (
@@ -256,4 +335,10 @@ def train_one_epoch(
         "evaluation_cpu_seconds": final_train["cpu_seconds"] + sum(row["validation"]["cpu_seconds"] for row in checkpoints),
         "evaluation_wall_seconds": final_train["wall_seconds"] + sum(row["validation"]["wall_seconds"] for row in checkpoints),
         "epoch_wall_seconds": perf_counter() - started_wall,
+        **({
+            "frozen_study": study_checkpoints,
+            "sampled_update_objectives": objective_changes,
+            "study_cpu_seconds": study_cpu,
+            "study_wall_seconds": study_wall,
+        } if study_diagnostics else {}),
     }

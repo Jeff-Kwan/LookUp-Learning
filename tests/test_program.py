@@ -115,7 +115,7 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(select_outputs(program, ()), ())
 
     def test_invalid_cells(self):
-        for table, sources in ((-1, (0, 0, 0)), (256, (0, 0, 0)), (0, (0, 0)), (0, (0, 0, 0, 0))):
+        for table, sources in ((-1, (0, 0, 0)), (256, (0, 0, 0)), (0, ()), (0, (0,) * 7)):
             with self.subTest(table=table, sources=sources):
                 with self.assertRaises(ValueError):
                     Program(1, (Cell(table, sources),), (1,))
