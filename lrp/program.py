@@ -3,8 +3,9 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
+from time import process_time
 
-from .aggregation import count_planes, threshold_mask
+from .aggregation import count_bit, count_planes, threshold_mask
 from .bitvectors import _require_int, _validate_signal, batch_mask
 from .lut import _eval_lut, _eval_lut_variable, _validate_arity, _validate_table
 
@@ -53,7 +54,41 @@ class Threshold:
         object.__setattr__(self, "sources", sources)
 
 
+@dataclass(frozen=True)
+class Xor:
+    """A fixed exclusive-or of distinct signals, with an empty XOR equal to zero."""
+
+    sources: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        sources = _sources_tuple(self.sources)
+        if len(set(sources)) != len(sources):
+            raise ValueError("XOR sources must be distinct")
+        object.__setattr__(self, "sources", sources)
+
+
+@dataclass(frozen=True)
+class CountBit:
+    """One fixed binary or Gray coordinate of a population count."""
+
+    sources: tuple[int, ...]
+    bit: int
+    encoding: str = "binary"
+
+    def __post_init__(self) -> None:
+        sources = _sources_tuple(self.sources)
+        if not sources or len(set(sources)) != len(sources):
+            raise ValueError("count bits need a nonempty population of distinct vote signals")
+        _require_int(self.bit, "count bit")
+        if not 0 <= self.bit < len(sources).bit_length():
+            raise ValueError("count bit must be within the population's encoded width")
+        if self.encoding not in ("binary", "gray"):
+            raise ValueError("count bit encoding must be binary or gray")
+        object.__setattr__(self, "sources", sources)
+
+
 AggregationCache = dict[tuple[int, ...], tuple[int, ...]]
+Node = Cell | Threshold | CountBit | Xor
 
 
 def _population_planes(
@@ -69,7 +104,7 @@ class Program:
     """External inputs, topologically ordered cells, and output signal indices."""
 
     n_inputs: int
-    cells: tuple[Cell | Threshold, ...]
+    cells: tuple[Node, ...]
     outputs: tuple[int, ...]
 
     def __post_init__(self) -> None:
@@ -79,8 +114,8 @@ class Program:
 
         cells = tuple(self.cells)
         for cell_index, cell in enumerate(cells):
-            if not isinstance(cell, (Cell, Threshold)):
-                raise TypeError(f"cell {cell_index} must be a Cell or Threshold")
+            if not isinstance(cell, (Cell, Threshold, CountBit, Xor)):
+                raise TypeError(f"cell {cell_index} must be a LUT or fixed operation")
             available = self.n_inputs + cell_index
             for source in cell.sources:
                 if source >= available:
@@ -109,8 +144,9 @@ class Program:
 def forward(
     program: Program, packed_inputs: Sequence[int], batch_size: int,
     *, aggregation_cache: AggregationCache | None = None,
+    fixed_cpu: list[float] | None = None,
 ) -> tuple[int, ...]:
-    """Return all signals, optionally filling a reusable per-trace population cache."""
+    """Return all signals with optional count caching and fixed-operation CPU timing."""
     full_mask = batch_mask(batch_size)
     signals = list(packed_inputs)
     if len(signals) != program.n_inputs:
@@ -121,9 +157,18 @@ def forward(
     cache = {} if aggregation_cache is None else aggregation_cache
     cache.clear()
     for cell in program.cells:
+        timed = fixed_cpu is not None and not isinstance(cell, Cell)
+        started = process_time() if timed else 0.0
         if isinstance(cell, Threshold):
             planes = _population_planes(cell.sources, signals, cache)
             output = threshold_mask(planes, cell.threshold, full_mask)
+        elif isinstance(cell, CountBit):
+            planes = _population_planes(cell.sources, signals, cache)
+            output = count_bit(planes, cell.bit, cell.encoding)
+        elif isinstance(cell, Xor):
+            output = 0
+            for source in cell.sources:
+                output ^= signals[source]
         elif len(cell.sources) == 3:
             a, b, c = cell.sources
             output = _eval_lut(cell.table, signals[a], signals[b], signals[c], full_mask)
@@ -131,6 +176,8 @@ def forward(
             inputs = tuple(signals[index] for index in cell.sources)
             output = _eval_lut_variable(cell.table, inputs, full_mask)
         signals.append(output)
+        if timed:
+            fixed_cpu[0] += process_time() - started
     return tuple(signals)
 
 

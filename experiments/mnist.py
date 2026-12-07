@@ -31,6 +31,15 @@ class Condition:
     thresholds: int = 1
     placement: str = "midpoint"
     study_diagnostics: bool = False
+    encoding: str = "threshold"
+    radices: tuple[int, ...] = ()
+    stages: int = 1
+    topology: str = "independent"
+    reversible: bool = False
+    initialization: str = "random"
+    retain: bool = False
+    shuffle_inputs: bool = False
+    communication_diagnostics: bool = False
 
 
 @dataclass(frozen=True)
@@ -99,10 +108,20 @@ def run_condition(condition: Condition, data: Prepared, model_path: Path | None 
     if condition.family == "direct":
         model = build_direct_dense(784, 10, condition.arity, condition.model_seed)
     elif condition.family == "hidden":
+        encoding = {"encoding": condition.encoding} if condition.encoding != "threshold" else {}
         model = build_hidden_dense(
             784, condition.hidden_widths, 10, condition.votes_per_class, condition.model_seed,
             arity=condition.arity, thresholds=condition.thresholds, placement=condition.placement,
-            head_arity=condition.head_arity,
+            head_arity=condition.head_arity, **encoding,
+        )
+    elif condition.family == "communication":
+        from lrp.communication import build_communication
+
+        placement = {"shuffle_inputs": True} if condition.shuffle_inputs else {}
+        model = build_communication(
+            784, condition.radices, condition.stages, 10, condition.votes_per_class, condition.model_seed,
+            topology=condition.topology, reversible=condition.reversible, initialization=condition.initialization,
+            retain=condition.retain, head_arity=condition.head_arity, **placement,
         )
     elif condition.family == "sparse":
         model = build_network(
@@ -117,11 +136,16 @@ def run_condition(condition: Condition, data: Prepared, model_path: Path | None 
     trained, report = train_one_epoch(
         model, data.train, data.validation, threshold=threshold, objective=condition.objective,
         study_diagnostics=condition.study_diagnostics,
+        communication_diagnostics=condition.communication_diagnostics,
     )
     if model_path is not None:
         model_path.parent.mkdir(parents=True, exist_ok=True)
         save_model(trained, model_path)
     architecture = architecture_summary(model)
+    if condition.family == "communication":
+        from lrp.communication import communication_summary
+
+        architecture["communication"] = communication_summary(model)
     configuration = asdict(condition) | {"threshold": threshold, "votes_per_class": model.votes_per_class}
     return {
         "configuration": configuration,

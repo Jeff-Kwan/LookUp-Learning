@@ -6,7 +6,7 @@ from random import Random
 
 from .architecture import Model, _balanced_routes, _check_arity, _check_dimensions
 from .bitvectors import _require_int
-from .program import Cell, Program, Threshold
+from .program import Cell, CountBit, Program, Threshold, Xor
 
 
 def _contributions(inputs: range, arity: int, rng: Random) -> list[Cell]:
@@ -76,13 +76,14 @@ def build_hidden_dense(
     arity: int | Sequence[int] = 3,
     thresholds: int | Sequence[int] = 1,
     placement: str | Sequence[str] = "midpoint",
+    encoding: str | Sequence[str] = "threshold",
     head_arity: int = 3,
 ) -> Model:
-    """Compose partitioned LUT sums and fixed threshold bits with a sparse LUT head.
+    """Compose partitioned LUT votes and fixed encoders with a sparse LUT head.
 
-    Threshold placement consumes no random numbers. At the same seed and
-    first-block width and arity, the initial contributions are paired even
-    when the number of threshold bits changes the subsequent wiring.
+    Threshold count and placement apply to threshold blocks. Binary and Gray
+    use all count bits, and XOR uses one bit. Encoding consumes no random
+    numbers, so first-block contributions stay paired across encodings.
     """
     _check_dimensions(input_bits, classes, votes_per_class, seed)
     _check_arity(head_arity)
@@ -95,28 +96,37 @@ def build_hidden_dense(
             raise ValueError("dense block widths must be positive")
 
     rng = Random(seed)
-    cells: list[Cell | Threshold] = []
+    cells: list[Cell | Threshold | CountBit | Xor] = []
     hidden_widths = []
     labels = []
     inputs = range(input_bits)
-    for index, (width, k, q, scheme) in enumerate(zip(
+    for index, (width, k, q, scheme, kind) in enumerate(zip(
         widths, _per_block(arity, widths, "arity"),
         _per_block(thresholds, widths, "threshold count"),
-        _per_block(placement, widths, "placement"), strict=True,
+        _per_block(placement, widths, "placement"),
+        _per_block(encoding, widths, "encoding"), strict=True,
     ), 1):
         _check_arity(k)
         votes = (len(inputs) + k - 1) // k
-        cuts = _thresholds(votes, q, scheme)
+        if kind not in ("threshold", "binary", "gray", "xor"):
+            raise ValueError("encoding must be threshold, binary, gray, or xor")
+        cuts = _thresholds(votes, q, scheme) if kind == "threshold" else ()
         vote_start = input_bits + len(cells)
         for _ in range(width):
             cells.extend(_contributions(inputs, k, rng))
         encoded_start = input_bits + len(cells)
         for start in range(vote_start, encoded_start, votes):
             group = tuple(range(start, start + votes))
-            cells.extend(Threshold(group, cut) for cut in cuts)
+            if kind == "threshold":
+                cells.extend(Threshold(group, cut) for cut in cuts)
+            elif kind == "xor":
+                cells.append(Xor(group))
+            else:
+                cells.extend(CountBit(group, bit, kind) for bit in range(votes.bit_length()))
         inputs = range(encoded_start, input_bits + len(cells))
         hidden_widths.extend((width * votes, len(inputs)))
-        labels.extend((f"mix_{index}_votes", f"mix_{index}_thresholds"))
+        suffix = "thresholds" if kind == "threshold" else kind
+        labels.extend((f"mix_{index}_votes", f"mix_{index}_{suffix}"))
 
     for sources in _balanced_routes(inputs, classes * votes_per_class, rng, head_arity):
         cells.append(Cell(rng.randrange(1 << (1 << head_arity)), sources))

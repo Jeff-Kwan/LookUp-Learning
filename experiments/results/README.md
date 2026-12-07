@@ -1,5 +1,15 @@
 # Experiment output files
 
+## Step 7 MNIST
+
+- [`step07-granularity.json.gz`](step07-granularity.json.gz) contains the arity–inertia comparisons.
+- [`step07-topology.json.gz`](step07-topology.json.gz) contains the independent, random-grouped, and butterfly comparisons.
+- [`step07-preservation.json.gz`](step07-preservation.json.gz) contains reversible, identity-initialized, and anchored conditions.
+- [`step07-encoding.json.gz`](step07-encoding.json.gz) contains the count encoders and the XOR control.
+- [`step07-scaling.json.gz`](step07-scaling.json.gz) contains the input permutation, depth, and width controls.
+- [`step07-confirmation.json.gz`](step07-confirmation.json.gz) contains additional paired circuit seeds.
+- [`step07-models/`](step07-models/README.md) indexes representative executable models.
+
 ## Step 6 MNIST
 
 - [`step06-sparse.json.gz`](step06-sparse.json.gz) contains the equal-cell and equal-parameter arity comparisons.

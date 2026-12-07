@@ -1,4 +1,4 @@
-"""Packed vote counts, fixed threshold comparisons, and local sensitivity."""
+"""Packed vote counts, fixed encodings, and local sensitivity."""
 
 from collections.abc import Iterable, Sequence
 
@@ -84,3 +84,33 @@ def pivotal_mask(vote: int, boundary: tuple[int, int]) -> int:
     """Return rows where the threshold outputs under vote zero and one differ."""
     below, at = boundary
     return (below & ~vote) | (at & vote)
+
+
+def count_bit(planes: Sequence[int], bit: int, encoding: str) -> int:
+    """Return one packed binary or reflected Gray coordinate of a count."""
+    value = planes[bit] if bit < len(planes) else 0
+    if encoding == "gray" and bit + 1 < len(planes):
+        value ^= planes[bit + 1]
+    return value
+
+
+def count_bit_pivots(
+    planes: Sequence[int], bit: int, encoding: str, full_mask: int,
+) -> tuple[int, int]:
+    """Return the rows that change this bit when forcing a vote to its opposite.
+
+    The two masks apply to votes with frozen values zero and one, respectively.
+    Increment reaches this bit when all lower binary bits are one. Decrement
+    reaches it when they are all zero. A Gray bit toggles only if the next
+    binary bit does not toggle along with it.
+    """
+    increment = decrement = full_mask
+    for lower in range(bit):
+        plane = planes[lower] if lower < len(planes) else 0
+        increment &= plane
+        decrement &= ~plane
+    if encoding == "gray":
+        plane = planes[bit] if bit < len(planes) else 0
+        increment &= ~plane
+        decrement &= plane
+    return increment, decrement

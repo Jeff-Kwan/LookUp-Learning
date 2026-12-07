@@ -38,3 +38,61 @@ Direct ternary mixing reached **67.62% validation** at seed 42. Each class drew 
 Encoding a dense score for another learned layer introduced a different bottleneck. Four or eight central cutoffs initially distinguished every example in a 512-image probe. By the end, the four-cut model had 62 constant encoded bits out of 64 and only three distinct embeddings, even though its integer scores still varied across images. With two eight-cut blocks, 499 distinct first-block embeddings narrowed to two at the second block. For almost every contribution and example, flipping that vote could not move a threshold across its cutoff. The measured loss of pivotal credit connects the representation collapse to the learning path.
 
 The strongest result is the sparse arity improvement under a fixed executable bit budget. Direct ternary mixing establishes that small learned contributions can also support a useful global class count. The experiments leave the composition of those counts unresolved, with concrete evidence that fixed threshold encodings can erase the variation and backward credit the next layer needs. [Step 6 report](../reports/step06-dense-programmable-mixing.md)
+
+## Step 7 — Separate communication geometry, preservation, and learning
+
+### The apparent arity advantage included an optimizer effect
+
+Step 6 kept H fixed while changing LUT arity. Step 7 tested whether fewer
+examples per table entry made the larger LUTs behave as if they had
+stronger inertia. At the same 18,432-bit budget, raising H from 32 to
+128 moved the seed-42 LUT-3 model from 18.98% to **80.64% validation**.
+LUT-4 at H=64 reached **84.00%**, close to LUT-5 at H=32 with **84.98%**. Across three paired circuit seeds,
+the tuned LUT-3 reached **81.99%** and LUT-5 reached **85.12%**.
+LUT-5 failed at H=8, and LUT-6 failed at H=16 despite the simple
+uniform-visitation formula suggesting that setting. The earlier
+expressivity result survives as a useful configuration choice. A
+substantial part of the originally observed gap also depends on how
+quickly evidence can rewrite a bit.
+
+### Which bits meet early mattered more than global reach
+
+At two stages and the same 61,440 bits, equally wide independent and
+random-grouped bodies reached **90.60%** and **90.30%** on seed 42.
+A mixed-radix butterfly with row-major pixels reached **32.94%**. Moving
+only the pixel aliases through a fixed permutation raised it to
+**89.50%**. Across three seeds the independent, grouped and shuffled
+butterfly bodies averaged 90.65%, 90.30%, and 89.81%. The shuffled and
+row-major butterfly fields covered the same numbers of pixels. The full
+butterfly eventually reached every pixel
+through a unique path to each body coordinate, yet its accuracy was
+11.60%. All five-stage ordinary bodies still distinguished the full
+sample of input rows. Structural reach and preserved distinctions
+were both compatible with poor statistical learning.
+
+### Preserving a state and making it usable were separate outcomes
+
+Every reversible arm reconstructed every probe image from its learned
+state at initialization, halfway and completion. Its strongest seed-42
+arm reached 57.06%. The identity-initialized ordinary grouping control
+reached 90.26%, which demonstrates that learning from an identity start
+was possible under this protocol. Input anchoring exposed the original
+coordinates directly and finished at 54.06%. The measured advantage
+came from shallow random mixing rather than from a preservation guarantee.
+
+Binary and Gray encoders carried all 512 distinct count vectors in the
+frozen probe, where nine thresholds collapsed them to one representation.
+Gray also avoided the conflicts that binary could create among encoded
+bits. The two repairs finished around 14% on seed 42. Across three seeds,
+Gray averaged 18.31% and binary 11.24%. XOR supplied exact local sensitivity for every contribution, but the
+head issued conflicting wishes on nearly every XOR-coordinate and
+example position. Those contradictions removed almost all learning
+credit before it reached the mixing tables. The experiment separates
+four properties that can fail independently: information in the
+representation, sensitivity of an operation, an informative downstream
+wish, and executable changes that improve classification.
+
+The narrow sparse LUT-5 model remains the efficient reference. Shallow
+random wiring and random grouping remain useful higher-budget cases.
+The depth trials leave open whether longer programmable stages can
+be made trainable under the same global update rule. [Step 7 report](../reports/step07-programmable-communication.md)

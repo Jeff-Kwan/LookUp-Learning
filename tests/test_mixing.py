@@ -58,7 +58,7 @@ class MixingTests(unittest.TestCase):
         self.assertEqual(summary["fixed_thresholds"], 32)
         self.assertEqual(summary["parameter_bits"], 404)
         self.assertEqual(summary["class_receptive_fields"], [17, 17])
-        self.assertEqual(summary["vote_receptive_fields"], {"min": 17, "mean": 17.0, "max": 17})
+        self.assertEqual(summary["vote_receptive_fields"], {"min": 17, "median": 17.0, "mean": 17.0, "max": 17})
         self.assertEqual([block["encoded_dimensions"] for block in summary["dense_blocks"]], [20, 12])
         self.assertEqual([block["input_dimensions"] for block in summary["dense_blocks"]], [17, 20])
 

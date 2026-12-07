@@ -1,7 +1,7 @@
 # Lookup–Routing–Popcount
 
 Boolean Learning implements fixed-routing programs with variable-arity
-Boolean lookup tables and fixed count encoders. It includes packed execution,
+Boolean lookup tables, fixed count encoders, and XOR operations. It includes packed execution,
 consensus credit, integer inertia, and one-epoch MNIST experiment drivers.
 
 | Path | Contents |

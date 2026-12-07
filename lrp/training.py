@@ -26,6 +26,7 @@ class BatchUpdate:
     preferences: tuple[tuple[int, int], ...]
     cpu_seconds: dict[str, float]
     aggregation_cache: dict[tuple[int, ...], tuple[int, ...]]
+    conflicts: list[int] | None = None
 
 
 def train_batch(
@@ -37,6 +38,7 @@ def train_batch(
     threshold: int,
     objective: str = "multiclass",
     margin: int | None = None,
+    measure_conflicts: bool = False,
 ) -> BatchUpdate:
     """Produce one unconditional update, scoring and fitting the same frozen program."""
     program = state.program
@@ -51,8 +53,9 @@ def train_batch(
         model, trace, labels, size, objective=objective, margin=margin, scores=scores,
     )
     after_output = process_time()
+    conflicts = [] if measure_conflicts else None
     preferences = consensus_credit(
-        program, trace, targets, size, masks, aggregation_cache=aggregation_cache,
+        program, trace, targets, size, masks, aggregation_cache=aggregation_cache, conflicts=conflicts,
     )
     after_backward = process_time()
     evidence = entry_evidence(program, trace, preferences, trainable, size)
@@ -68,6 +71,7 @@ def train_batch(
             "optimizer": process_time() - after_evidence,
         },
         aggregation_cache,
+        conflicts,
     )
 
 
@@ -190,8 +194,19 @@ def _batch_diagnostics(
             layer_bits += before.parameter_bits
             lut_index += 1
         nonzero += layer_nonzero
+        signal_start, signal_stop = n_inputs + start, n_inputs + stop
+        extra = {}
+        if update.conflicts is not None:
+            layer_preferences = preferences[signal_start:signal_stop]
+            extra = {
+                "zero_credit_positions": sum(zero.bit_count() for zero, _ in layer_preferences),
+                "one_credit_positions": sum(one.bit_count() for _, one in layer_preferences),
+                "conflict_positions": sum(mask.bit_count() for mask in update.conflicts[signal_start:signal_stop]),
+                "signal_example_positions": width * size,
+            }
         layers.append({
             "name": name,
+            **extra,
             "cells": width,
             "trainable_luts": luts,
             "parameter_bits": layer_bits,
@@ -225,6 +240,7 @@ def train_one_epoch(
     objective: str = "multiclass",
     margin: int | None = None,
     study_diagnostics: bool = False,
+    communication_diagnostics: bool = False,
 ) -> tuple[Model, dict]:
     """Consume all supplied training batches once and retain optimizer pressure across them."""
     started_wall = perf_counter()
@@ -258,7 +274,9 @@ def train_one_epoch(
         nonlocal study_cpu, study_wall
         cpu_started, wall_started = process_time(), perf_counter()
         sample = frozen_snapshot(
-            current, train_batches[:4], objective=objective, margin=margin, probe_input=completed == examples,
+            current, train_batches[:4], objective=objective, margin=margin,
+            probe_input=completed == examples, communication=communication_diagnostics,
+            probe_perturbation=communication_diagnostics and completed in (0, examples),
         )
         study_checkpoints.append({"updates": len(batches), **sample})
         study_cpu += process_time() - cpu_started
@@ -281,7 +299,10 @@ def train_one_epoch(
     for inputs, labels in train_batches:
         started_cpu, batch_wall = process_time(), perf_counter()
         size = len(labels)
-        update = train_batch(model, state, inputs, labels, threshold=threshold, objective=objective, margin=margin)
+        update = train_batch(
+            model, state, inputs, labels, threshold=threshold, objective=objective, margin=margin,
+            measure_conflicts=communication_diagnostics,
+        )
         stage_cpu.update(update.cpu_seconds)
         diagnostics_started = process_time()
         diagnostics = _batch_diagnostics(
@@ -298,7 +319,10 @@ def train_one_epoch(
             current = replace(model, program=state.program)
             objective_changes.append({
                 "updates": len(batches),
-                **update_loss_change(model, current, update.trace, inputs, labels, objective, margin),
+                **update_loss_change(
+                    model, current, update.trace, inputs, labels, objective, margin,
+                    communication=communication_diagnostics,
+                ),
             })
             study_cpu += process_time() - cpu_started
             study_wall += perf_counter() - wall_started

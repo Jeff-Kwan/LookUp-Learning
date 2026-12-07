@@ -95,6 +95,11 @@ class TrainingTests(unittest.TestCase):
             Condition("ova", "one_vs_all", hidden_widths=(3,), votes_per_class=2, model_seed=11),
             Condition("mixed", family="hidden", hidden_widths=(2,), votes_per_class=2,
                       thresholds=2, placement="central", model_seed=11, study_diagnostics=True),
+            Condition("gray", family="hidden", hidden_widths=(2,), votes_per_class=2,
+                      encoding="gray", model_seed=11, study_diagnostics=True, communication_diagnostics=True),
+            Condition("reversible", family="communication", radices=(5, 5, 4, 4, 2), stages=1,
+                      topology="butterfly", reversible=True, votes_per_class=2, model_seed=11,
+                      study_diagnostics=True, communication_diagnostics=True),
         )
         serial = run_sweep(conditions, data, 1, None)
         parallel = run_sweep(conditions, data, 2, None)

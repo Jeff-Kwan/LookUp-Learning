@@ -1,15 +1,38 @@
 """Generic fixed-routing classifiers and executable model serialization."""
 
 from collections import Counter
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from itertools import combinations
 import json
 from pathlib import Path
 from random import Random
+from statistics import median
+from types import MappingProxyType
 
 from .bitvectors import _require_int
-from .program import Cell, Program, Threshold
+from .program import Cell, CountBit, Node, Program, Threshold, Xor
+
+
+def _freeze_metadata(value):
+    """Snapshot JSON-compatible metadata as immutable mappings and tuples."""
+    if isinstance(value, MappingProxyType):
+        return value
+    if isinstance(value, Mapping) and all(isinstance(key, str) for key in value):
+        return MappingProxyType({key: _freeze_metadata(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(map(_freeze_metadata, value))
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    raise TypeError("model metadata must contain string keys and scalar or sequence values")
+
+
+def _json_metadata(value):
+    if isinstance(value, Mapping):
+        return {key: _json_metadata(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return tuple(map(_json_metadata, value))
+    return value
 
 
 @dataclass(frozen=True)
@@ -22,6 +45,7 @@ class Model:
     hidden_widths: tuple[int, ...] = ()
     pixel_threshold: int = 128
     layer_labels: tuple[str, ...] = ()
+    metadata: Mapping | None = field(default=None, hash=False)
 
     def __post_init__(self) -> None:
         for name in ("classes", "votes_per_class", "pixel_threshold"):
@@ -44,6 +68,10 @@ class Model:
         ):
             raise ValueError("layer labels must name each layer once")
         object.__setattr__(self, "layer_labels", labels)
+        if self.metadata is not None:
+            if not isinstance(self.metadata, Mapping):
+                raise TypeError("model metadata must be a mapping")
+            object.__setattr__(self, "metadata", _freeze_metadata(self.metadata))
         outputs = self.program.outputs
         if len(outputs) != self.classes * self.votes_per_class:
             raise ValueError("program outputs must supply one population per class")
@@ -198,7 +226,9 @@ def _input_field(fields: list[int], sources: Sequence[int]) -> int:
 
 
 def _distribution(values: Sequence[int]) -> dict:
-    return {"min": min(values), "mean": sum(values) / len(values), "max": max(values)} if values else {}
+    if not values:
+        return {}
+    return {"min": min(values), "median": median(values), "mean": sum(values) / len(values), "max": max(values)}
 
 
 def _group_statistics(program: Program, groups: Sequence[tuple[int, ...]]) -> dict:
@@ -238,9 +268,56 @@ def architecture_summary(model: Model) -> dict:
     connected = model._connected_signals()
     lut_nodes = [cell for cell in program.cells if isinstance(cell, Cell)]
     threshold_nodes = [cell for cell in program.cells if isinstance(cell, Threshold)]
+    count_nodes = [cell for cell in program.cells if isinstance(cell, CountBit)]
+    xor_nodes = [cell for cell in program.cells if isinstance(cell, Xor)]
     fields = [1 << index for index in range(program.n_inputs)]
+    input_paths = [1] * program.n_inputs
+    depth = [0] * program.n_inputs
+    lut_depth = [0] * program.n_inputs
+    reconvergent = [False] * program.n_inputs
+    fanout = [0] * (program.n_inputs + len(program.cells))
     for cell in program.cells:
-        fields.append(_input_field(fields, cell.sources))
+        parents = tuple(dict.fromkeys(cell.sources))
+        combined = 0
+        converges = False
+        for source in parents:
+            converges |= bool(combined & fields[source])
+            combined |= fields[source]
+            fanout[source] += 1
+        fields.append(combined)
+        reconvergent.append(converges)
+        input_paths.append(sum(input_paths[source] for source in parents))
+        depth.append(1 + max(depth[source] for source in parents) if parents else 0)
+        lut_depth.append(max((lut_depth[source] for source in parents), default=0) + isinstance(cell, Cell))
+
+    def signal_summary(signals: Sequence[int]) -> dict:
+        receptive_fields = [fields[signal].bit_count() for signal in signals]
+        overlap = []
+        for left, right in zip(signals, signals[len(signals) // 2:]):
+            if left == right:
+                continue
+            union = (fields[left] | fields[right]).bit_count()
+            if union:
+                overlap.append((fields[left] & fields[right]).bit_count() / union)
+        return {
+            "width": len(signals),
+            "structurally_active": sum(signal in connected for signal in signals),
+            "receptive_fields": _distribution(receptive_fields),
+            "mean_original_input_coverage": (
+                sum(receptive_fields) / (len(signals) * program.n_inputs)
+                if signals and program.n_inputs else 0.0
+            ),
+            "mean_paired_receptive_field_jaccard": sum(overlap) / len(overlap) if overlap else None,
+            "fanout": _distribution([fanout[signal] for signal in signals]),
+            "reconvergent_signals": sum(reconvergent[signal] for signal in signals),
+            "structural_input_paths": _distribution([input_paths[signal] for signal in signals]),
+            "signals_with_multiple_paths": sum(
+                input_paths[signal] > extent for signal, extent in zip(signals, receptive_fields, strict=True)
+            ),
+            "max_sequential_depth": max((depth[signal] for signal in signals), default=0),
+            "max_sequential_lut_depth": max((lut_depth[signal] for signal in signals), default=0),
+        }
+
     layers = []
     blocks = []
     start = program.n_inputs
@@ -252,29 +329,44 @@ def architecture_summary(model: Model) -> dict:
         signals = range(start, start + width)
         layers.append({
             "name": name,
-            "width": width,
-            "structurally_active": sum(signal in connected for signal in signals),
-            "receptive_fields": _distribution([fields[signal].bit_count() for signal in signals]),
+            **signal_summary(signals),
         })
-        encodings: dict[tuple[int, ...], list[int]] = {}
+        encodings: dict[tuple[int, ...], list[Threshold | CountBit | Xor]] = {}
         for signal in signals:
             cell = program.cells[signal - program.n_inputs]
-            if isinstance(cell, Threshold):
-                encodings.setdefault(cell.sources, []).append(cell.threshold)
+            if isinstance(cell, (Threshold, CountBit)) or (
+                isinstance(cell, Xor) and name.startswith("mix_") and name.endswith("_xor")
+            ):
+                encodings.setdefault(cell.sources, []).append(cell)
         if encodings:
-            blocks.append({
+            block = {
                 "stage": name,
                 **_group_statistics(program, tuple(encodings)),
                 "encoded_dimensions": sum(map(len, encodings.values())),
-                "threshold_sets": sorted({tuple(values) for values in encodings.values()}),
-            })
+            }
+            threshold_sets = {
+                tuple(cell.threshold for cell in nodes if isinstance(cell, Threshold))
+                for nodes in encodings.values()
+            } - {()}
+            if threshold_sets:
+                block["threshold_sets"] = sorted(threshold_sets)
+            count_encodings = {
+                (cell.encoding, cell.bit) for nodes in encodings.values()
+                for cell in nodes if isinstance(cell, CountBit)
+            }
+            if count_encodings:
+                block["count_encodings"] = sorted(count_encodings)
+            blocks.append(block)
         start += width
     if model.layer_names == ("direct_votes",):
         blocks.append({"stage": "direct_votes", **_group_statistics(program, model.populations)})
 
     lut_routes = sum(len(cell.sources) for cell in lut_nodes)
     threshold_routes = sum(len(cell.sources) for cell in threshold_nodes)
-    routing_indices = lut_routes + threshold_routes
+    count_routes = sum(len(cell.sources) for cell in count_nodes)
+    xor_routes = sum(len(cell.sources) for cell in xor_nodes)
+    routing_indices = lut_routes + threshold_routes + count_routes + xor_routes
+    states = model.metadata.get("state_signals", ()) if model.metadata is not None else ()
     return {
         "input_bits": program.n_inputs,
         "hidden_widths": model.hidden_widths,
@@ -283,8 +375,12 @@ def architecture_summary(model: Model) -> dict:
         "trainable_luts": len(lut_nodes),
         "lut_arities": dict(sorted(Counter(len(cell.sources) for cell in lut_nodes).items())),
         "parameter_bits": sum(cell.parameter_bits for cell in lut_nodes),
-        "fixed_aggregate_groups": len({cell.sources for cell in threshold_nodes}),
+        "fixed_aggregate_groups": len({cell.sources for cell in (*threshold_nodes, *count_nodes)}),
+        "fixed_operations": len(threshold_nodes) + len(count_nodes) + len(xor_nodes),
         "fixed_thresholds": len(threshold_nodes),
+        "fixed_count_bits": len(count_nodes),
+        "fixed_xors": sum(bool(cell.sources) for cell in xor_nodes),
+        "fixed_zeros": sum(not cell.sources for cell in xor_nodes),
         "class_aggregates": model.classes,
         "intermediate_signals": len(program.cells) - sum(signal >= program.n_inputs for signal in program.outputs),
         "structurally_active_cells": len(connected.intersection(program.trainable_signals)),
@@ -295,9 +391,15 @@ def architecture_summary(model: Model) -> dict:
         "disconnected_inputs": [index for index in range(program.n_inputs) if index not in connected],
         "lut_routing_indices": lut_routes,
         "threshold_routing_indices": threshold_routes,
+        "count_bit_routing_indices": count_routes,
+        "xor_routing_indices": xor_routes,
         "routing_indices": routing_indices,
         "routing_bits_fixed_width": routing_indices * max(0, len(fields) - 1).bit_length(),
         "layers": layers,
+        "communication_states": [signal_summary(state) for state in states],
+        "computational_depth": max(depth[signal] for signal in program.outputs),
+        "sequential_lut_depth": max(lut_depth[signal] for signal in program.outputs),
+        "reused_signals": sum(consumers > 1 for consumers in fanout),
         "dense_blocks": blocks,
         "vote_receptive_fields": _distribution([fields[signal].bit_count() for signal in program.outputs]),
         "class_receptive_fields": [_input_field(fields, group).bit_count() for group in model.populations],
@@ -307,11 +409,12 @@ def architecture_summary(model: Model) -> dict:
 def save_model(model: Model, path: str | Path) -> None:
     """Save the complete executable and encoding metadata as versioned JSON."""
     program = model.program
-    legacy = not model.layer_labels and all(
+    latest = model.metadata is not None or any(isinstance(cell, (Xor, CountBit)) for cell in program.cells)
+    legacy = not latest and not model.layer_labels and all(
         isinstance(cell, Cell) and len(cell.sources) == 3 for cell in program.cells
     )
     payload = {
-        "format": "lrp-classifier-v1" if legacy else "lrp-classifier-v2",
+        "format": "lrp-classifier-v1" if legacy else "lrp-classifier-v3" if latest else "lrp-classifier-v2",
         "input_bits": program.n_inputs,
         "input_encoding": {"kind": "uint8_threshold", "order": "row_major", "threshold": model.pixel_threshold},
         "hidden_widths": model.hidden_widths,
@@ -319,24 +422,45 @@ def save_model(model: Model, path: str | Path) -> None:
         "votes_per_class": model.votes_per_class,
         "cells": (
             [[cell.table, *cell.sources] for cell in program.cells] if legacy
-            else [
-                ["lut", cell.table, *cell.sources] if isinstance(cell, Cell)
-                else ["threshold", cell.threshold, *cell.sources]
-                for cell in program.cells
-            ]
+            else [_encode_node(cell) for cell in program.cells]
         ),
         "outputs": program.outputs,
     }
     if not legacy:
         payload["layer_labels"] = model.layer_labels
+    if model.metadata is not None:
+        payload["metadata"] = _json_metadata(model.metadata)
     Path(path).write_text(json.dumps(payload, separators=(",", ":")) + "\n", encoding="utf-8")
 
 
+def _encode_node(cell: Node) -> list:
+    if isinstance(cell, Cell):
+        return ["lut", cell.table, *cell.sources]
+    if isinstance(cell, Threshold):
+        return ["threshold", cell.threshold, *cell.sources]
+    if isinstance(cell, CountBit):
+        return ["count", cell.encoding, cell.bit, *cell.sources]
+    return ["xor", *cell.sources]
+
+
+def _decode_node(row: list, *, latest: bool) -> Node:
+    kind, *args = row
+    if kind == "lut":
+        return Cell(args[0], tuple(args[1:]))
+    if kind == "threshold":
+        return Threshold(tuple(args[1:]), args[0])
+    if latest and kind == "count":
+        return CountBit(tuple(args[2:]), args[1], args[0])
+    if latest and kind == "xor":
+        return Xor(tuple(args))
+    raise ValueError(f"unsupported cell kind {kind!r}")
+
+
 def load_model(path: str | Path) -> Model:
-    """Restore a version-one LUT-3 or version-two mixed executable."""
+    """Restore a versioned executable, including legacy LUT or threshold models."""
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
     version = payload["format"]
-    if version not in {"lrp-classifier-v1", "lrp-classifier-v2"}:
+    if version not in {"lrp-classifier-v1", "lrp-classifier-v2", "lrp-classifier-v3"}:
         raise ValueError("unsupported model format")
     encoding = payload["input_encoding"]
     if encoding["kind"] != "uint8_threshold" or encoding["order"] != "row_major":
@@ -344,17 +468,10 @@ def load_model(path: str | Path) -> Model:
     if version == "lrp-classifier-v1":
         cells = tuple(Cell(table, tuple(sources)) for table, *sources in payload["cells"])
     else:
-        nodes = []
-        for kind, value, *sources in payload["cells"]:
-            if kind == "lut":
-                nodes.append(Cell(value, tuple(sources)))
-            elif kind == "threshold":
-                nodes.append(Threshold(tuple(sources), value))
-            else:
-                raise ValueError(f"unsupported cell kind {kind!r}")
-        cells = tuple(nodes)
+        cells = tuple(_decode_node(row, latest=(version == "lrp-classifier-v3")) for row in payload["cells"])
     program = Program(payload["input_bits"], cells, tuple(payload["outputs"]))
     return Model(
         program, payload["classes"], payload["votes_per_class"],
-        tuple(payload["hidden_widths"]), encoding["threshold"], tuple(payload.get("layer_labels", ()))
+        tuple(payload["hidden_widths"]), encoding["threshold"], tuple(payload.get("layer_labels", ())),
+        payload.get("metadata") if version == "lrp-classifier-v3" else None,
     )

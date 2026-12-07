@@ -1,12 +1,13 @@
 """Packed consensus credit for feedforward Boolean programs."""
 
 from collections.abc import Iterator, Sequence
+from time import process_time
 
-from .aggregation import pivotal_mask, threshold_boundary
+from .aggregation import count_bit_pivots, pivotal_mask, threshold_boundary
 from .bitvectors import _validate_signal, batch_mask
 from .loss import _observed_bits
 from .lut import _eval_lut, _eval_lut_variable
-from .program import AggregationCache, Program, Threshold, _population_planes
+from .program import AggregationCache, Cell, CountBit, Program, Threshold, Xor, _population_planes
 
 
 ObservationMask = int | Sequence[int] | None
@@ -80,6 +81,27 @@ def _consensus(zero: int, one: int) -> tuple[int, int]:
     return zero ^ both, one ^ both
 
 
+def _count_bit_sensitivities(
+    cell: CountBit, trace: Sequence[int], output: int, full_mask: int, cache: AggregationCache,
+) -> Iterator[tuple[int, int, int]]:
+    planes = _population_planes(cell.sources, trace, cache)
+    boundary = count_bit_pivots(planes, cell.bit, cell.encoding, full_mask)
+    for source in cell.sources:
+        vote = trace[source]
+        changed = pivotal_mask(vote, boundary)
+        negative = changed & (vote ^ output)
+        yield source, negative, changed ^ negative
+
+
+def _xor_sensitivities(
+    cell: Xor, trace: Sequence[int], output: int, full_mask: int,
+) -> Iterator[tuple[int, int, int]]:
+    for source in cell.sources:
+        # The parity of the other inputs determines whether the influence is positive.
+        negative = output ^ trace[source]
+        yield source, negative, full_mask ^ negative
+
+
 def consensus_credit(
     program: Program,
     trace: Sequence[int],
@@ -88,12 +110,15 @@ def consensus_credit(
     observation_mask: ObservationMask = None,
     *,
     aggregation_cache: AggregationCache | None = None,
+    conflicts: list[int] | None = None,
+    fixed_cpu: list[float] | None = None,
 ) -> tuple[tuple[int, int], ...]:
-    """Return disjoint requests using a frozen forward trace and its optional population cache."""
+    """Return disjoint requests and optionally record canceled wishes at each signal."""
     full_mask, desired, observed = _supervision(program, targets, batch_size, observation_mask)
     _check_trace(program, trace, full_mask)
     cache = {} if aggregation_cache is None else aggregation_cache
     requests = [(0, 0)] * len(trace)
+    canceled = [0] * len(trace) if conflicts is not None else None
     for signal, target, mask in zip(program.outputs, desired, observed, strict=True):
         zero, one = requests[signal]
         wants_one = target & mask
@@ -101,17 +126,26 @@ def consensus_credit(
 
     for index in range(len(program.cells) - 1, -1, -1):
         signal_index = index + program.n_inputs
-        zero, one = _consensus(*requests[signal_index])
+        zero, one = requests[signal_index]
+        if canceled is not None:
+            canceled[signal_index] = zero & one
+        zero, one = _consensus(zero, one)
         requests[signal_index] = zero, one
         if not (zero or one):
             continue
         cell = program.cells[index]
+        timed = fixed_cpu is not None and not isinstance(cell, Cell)
+        started = process_time() if timed else 0.0
         if isinstance(cell, Threshold):
             planes = _population_planes(cell.sources, trace, cache)
             boundary = threshold_boundary(planes, cell.threshold, full_mask)
             sensitivities = (
                 (signal, 0, pivotal_mask(trace[signal], boundary)) for signal in cell.sources
             )
+        elif isinstance(cell, CountBit):
+            sensitivities = _count_bit_sensitivities(cell, trace, trace[signal_index], full_mask, cache)
+        elif isinstance(cell, Xor):
+            sensitivities = _xor_sensitivities(cell, trace, trace[signal_index], full_mask)
         else:
             sensitivities = _sensitivities(
                 cell.table, cell.sources, trace, trace[signal_index], full_mask
@@ -121,6 +155,13 @@ def consensus_credit(
             incoming_one = (positive & one) | (negative & zero)
             old_zero, old_one = requests[signal]
             requests[signal] = old_zero | incoming_zero, old_one | incoming_one
+        if timed:
+            fixed_cpu[0] += process_time() - started
     for index in range(program.n_inputs):
-        requests[index] = _consensus(*requests[index])
+        zero, one = requests[index]
+        if canceled is not None:
+            canceled[index] = zero & one
+        requests[index] = _consensus(zero, one)
+    if conflicts is not None:
+        conflicts[:] = canceled
     return tuple(requests)

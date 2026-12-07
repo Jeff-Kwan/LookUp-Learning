@@ -5,12 +5,14 @@ from .datasets import observation_mask, packed_targets, truth_table_inputs
 from .fitting import fit_lut, fit_lut_target
 from .loss import hamming_loss, total_hamming_loss
 from .lut import eval_lut, eval_lut_scalar, eval_lut_scalar_variable, eval_lut_variable
-from .program import Cell, Program, Threshold, forward, select_outputs
+from .program import Cell, CountBit, Program, Threshold, Xor, forward, select_outputs
 
 __all__ = [
     "Cell",
+    "CountBit",
     "Program",
     "Threshold",
+    "Xor",
     "batch_mask",
     "eval_lut",
     "eval_lut_scalar",

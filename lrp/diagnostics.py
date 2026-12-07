@@ -1,6 +1,10 @@
 """Read-only measurements of representations, frozen evidence, and update loss."""
 
+from bisect import bisect_right
 from collections import Counter
+from dataclasses import replace
+from itertools import accumulate
+from random import Random
 from math import log2
 from statistics import fmean, pvariance
 
@@ -9,7 +13,7 @@ from .bitvectors import batch_mask
 from .credit import consensus_credit
 from .objectives import classification_credit, classification_scores, evaluate_predictions, predict_classes
 from .optimization import entry_evidence
-from .program import Threshold, forward
+from .program import CountBit, Threshold, Xor, forward, replace_tables
 
 
 def _evidence_agreement(vectors):
@@ -108,7 +112,19 @@ def _aggregate_metrics(nodes, signals, trace, planes_by_group, preferences, full
     }
 
 
-def _representation(model, trace, planes, preferences, size):
+def _distinct_rows(signals, size):
+    return len({tuple((signal >> row) & 1 for signal in signals) for row in range(size)})
+
+
+def _agreement(signals, size):
+    half = len(signals) // 2
+    if not half:
+        return None
+    return fmean(1 - (a ^ b).bit_count() / size
+                 for a, b in zip(signals[:min(half, 24)], signals[half:half + min(half, 24)], strict=True))
+
+
+def _representation(model, trace, planes, preferences, size, communication=False):
     full = batch_mask(size)
     offset = 0
     layers = {}
@@ -124,7 +140,21 @@ def _representation(model, trace, planes, preferences, size):
             "duplicate_signals": width - len(set(signals)),
         }
         stage = model.program.cells[offset:offset + width]
-        if all(isinstance(node, Threshold) for node in stage):
+        if communication:
+            layer.update({
+                "distinct_embeddings": _distinct_rows(signals, size),
+                "sampled_pairwise_agreement": _agreement(signals, size),
+            })
+        is_step7_encoder = communication and name.startswith("mix_") and all(
+            isinstance(node, (Threshold, CountBit, Xor)) for node in stage
+        )
+        if is_step7_encoder:
+            from .encoding_diagnostics import encoding_metrics
+
+            layer.update(encoding_metrics(
+                stage, range(start, start + width), trace, planes, preferences, full, size,
+            ))
+        elif all(isinstance(node, Threshold) for node in stage):
             layer.update(_aggregate_metrics(
                 stage, signals, trace, planes, preferences[start:start + width], full, size,
             ))
@@ -133,7 +163,23 @@ def _representation(model, trace, planes, preferences, size):
     return layers
 
 
-def _input_influence(model, inputs, original_scores, size):
+def _trace_changes(model, before, after, size):
+    offset = model.program.n_inputs
+    stages = {}
+    for name, width in zip(model.layer_names, model.layer_widths, strict=True):
+        stop = offset + width
+        stages[name] = sum(
+            (left ^ right).bit_count() for left, right in zip(before[offset:stop], after[offset:stop], strict=True)
+        ) / (width * size)
+        offset = stop
+    metadata = model.metadata
+    if metadata and "state_signals" in metadata:
+        for step, indices in enumerate(metadata["state_signals"][1:], 1):
+            stages[f"state_{step}"] = sum((before[i] ^ after[i]).bit_count() for i in indices) / (len(indices) * size)
+    return stages
+
+
+def _input_influence(model, inputs, original_trace, original_scores, size, communication):
     program = model.program
     full = batch_mask(size)
     # Equally spaced coordinates are chosen before seeing validation labels.
@@ -152,41 +198,98 @@ def _input_influence(model, inputs, original_scores, size):
         details.append({
             "pixel": pixel, "changed_predictions": changed_prediction,
             "mean_absolute_score_change": change / (size * model.classes),
+            **({"changed_signal_fractions": _trace_changes(model, original_trace, trace, size)} if communication else {}),
         })
     return details
 
 
-def frozen_snapshot(model, batches, *, objective="multiclass", margin=None, probe_input=False):
+def _entry_damage(model, inputs, trace, scores, size):
+    program = model.program
+    luts = program.trainable_signals
+    counts = tuple(accumulate(program.cells[i - program.n_inputs].parameter_bits for i in luts))
+    predictions = predict_classes(scores)
+    rng = Random(701)
+    measurements = []
+    for draw in rng.sample(range(counts[-1]), min(8, counts[-1])):
+        index = bisect_right(counts, draw)
+        entry = draw - (counts[index - 1] if index else 0)
+        signal = luts[index]
+        cell = program.cells[signal - program.n_inputs]
+        modified = replace_tables(program, {signal: cell.table ^ (1 << entry)})
+        variant = replace(model, program=modified)
+        other = forward(modified, inputs, size)
+        other_scores = classification_scores(variant, other, size)
+        other_predictions = predict_classes(other_scores)
+        measurements.append({
+            "signal": signal, "entry": entry,
+            "changed_signal_fractions": _trace_changes(model, trace, other, size),
+            "changed_predictions": sum(a != b for a, b in zip(predictions, other_predictions, strict=True)),
+        })
+    return measurements
+
+
+def frozen_snapshot(
+    model, batches, *, objective="multiclass", margin=None, probe_input=False,
+    communication=False, probe_perturbation=False,
+):
     """Compare evidence across fixed batches without an optimizer update."""
     program = model.program
     signals = program.trainable_signals
     vectors = []
-    representation = influence = None
+    representation = influence = damage = None
+    fixed_forward = [0.0] if communication else None
+    fixed_backward = [0.0] if communication else None
     for index, (inputs, labels) in enumerate(batches):
         size = len(labels)
         planes = {}
-        trace = forward(program, inputs, size, aggregation_cache=planes)
+        trace = forward(program, inputs, size, aggregation_cache=planes, fixed_cpu=fixed_forward)
         scores = classification_scores(model, trace, size)
         targets, masks = classification_credit(
             model, trace, labels, size, scores=scores, objective=objective, margin=margin,
         )
-        preferences = consensus_credit(program, trace, targets, size, masks, aggregation_cache=planes)
+        preferences = consensus_credit(
+            program, trace, targets, size, masks, aggregation_cache=planes, fixed_cpu=fixed_backward,
+        )
         evidence = entry_evidence(program, trace, preferences, signals, size)
         vectors.append(tuple(value for cell in evidence for value in cell))
         if index == 0:
             representation = {
-                "examples": size, "layers": _representation(model, trace, planes, preferences, size),
+                "examples": size, "layers": _representation(model, trace, planes, preferences, size, communication),
             }
+            if communication:
+                distinct_inputs = _distinct_rows(inputs, size)
+                representation["distinct_inputs"] = distinct_inputs
+                for layer in representation["layers"].values():
+                    layer["distinct_input_collisions"] = distinct_inputs - layer["distinct_embeddings"]
+                metadata = model.metadata
+                if metadata and "state_signals" in metadata:
+                    states = (tuple(trace[i] for i in indices) for indices in metadata["state_signals"])
+                    state_counts = [_distinct_rows(state, size) for state in states]
+                    representation["embedding_state_distinct"] = state_counts
+                    representation["embedding_state_collisions"] = [distinct_inputs - value for value in state_counts]
+                    if metadata["reversible"]:
+                        from .communication import verify_reconstruction
+
+                        exact = verify_reconstruction(model, inputs, size)
+                        if exact != size:
+                            raise RuntimeError("reversible body failed to reconstruct its input batch")
+                        representation["inverse_reconstruction_correct"] = exact
             if probe_input:
-                influence = _input_influence(model, inputs, scores, size)
-    return {
+                influence = _input_influence(model, inputs, trace, scores, size, communication)
+            if probe_perturbation:
+                damage = _entry_damage(model, inputs, trace, scores, size)
+    result = {
         "representation": representation,
         "evidence": _evidence_agreement(vectors),
         "sampled_pixel_influence": influence,
     }
+    if communication:
+        result["sampled_table_entry_damage"] = damage
+        result["fixed_profile_cpu_seconds"] = {"forward": fixed_forward[0], "backward": fixed_backward[0]}
+    return result
 
 
-def update_loss_change(model, current, previous_trace, inputs, labels, objective, margin):
+def update_loss_change(model, current, previous_trace, inputs, labels, objective, margin, *, communication=False):
     """Score the frozen and installed executables on the same training batch."""
     size = len(labels)
     scores_before = classification_scores(model, previous_trace, size)
@@ -199,4 +302,13 @@ def update_loss_change(model, current, previous_trace, inputs, labels, objective
         for scores in (scores_before, scores_after)
     ]
     before, after = losses
-    return {"examples": size, "before_loss": before, "after_loss": after, "delta": after - before}
+    result = {"examples": size, "before_loss": before, "after_loss": after, "delta": after - before}
+    if communication:
+        from .encoding_diagnostics import encoding_update_metrics
+
+        result["changed_predictions"] = sum(
+            old != new for old, new in zip(predict_classes(scores_before), predict_classes(scores_after), strict=True)
+        )
+        result["changed_signal_fractions"] = _trace_changes(model, previous_trace, current_trace, size)
+        result["encoding_changes"] = encoding_update_metrics(current, previous_trace, current_trace, size)
+    return result
