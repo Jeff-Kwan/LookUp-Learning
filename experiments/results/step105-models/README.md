@@ -4,6 +4,6 @@
 - [Five-epoch models](epoch5/README.md) contain executables saved after five training epochs.
 
 File names identify the condition and circuit seed. Load a JSON executable with
-[`lrp.architecture.load_model`](../../../lrp/architecture.py). Use the
+`lrp.architecture.load_model` at `step105-research`. Use the
 [run archive index](../README.md) for condition records and the
 [checkpoint index](../step105-checkpoints/README.md) for resumable states.

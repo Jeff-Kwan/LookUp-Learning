@@ -143,7 +143,8 @@ def architecture_summary(model: Model) -> dict:
     return {
         "input_bits": program.n_inputs, "classes": model.classes, "count_range": [0, model.votes_per_class],
         "hidden_banks": banks, "output_entries": output_entries,
-        "stored_entries": output_entries + sum(bank["mixer_entries"] + bank["receiving_entries"] for bank in banks),
+        "stored_entries": sum(cell.stored_bits if isinstance(cell, DenseReceiver) else cell.adjustable_bits
+                              for cell in program.cells),
         "adjustable_entries": sum(cell.adjustable_bits for cell in program.cells),
     }
 
@@ -189,7 +190,9 @@ def model_from_payload(payload: Mapping) -> Model:
     cells = tuple(_decode_node(row) for row in payload["cells"])
     model = Model(Program(payload["input_bits"], cells, tuple(payload["outputs"])),
                   payload["classes"], tuple(payload["hidden_widths"]), encoding["threshold"])
-    if payload["votes_per_class"] != model.votes_per_class:
+    width = payload["votes_per_class"]
+    _require_int(width, "stored output width")
+    if width != model.votes_per_class:
         raise ValueError("stored output width differs from the final hidden width")
     return model
 

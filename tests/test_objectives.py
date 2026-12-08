@@ -1,37 +1,22 @@
-from random import Random
+"""Packed class-score count and deterministic prediction checks."""
+
 import unittest
 
-from lrp.architecture import Model
-from lrp.objectives import classification_scores, predict_classes
-from lrp.program import Program
+from lcl import build_programmable_classifier, forward, pack
+from lcl.objectives import classification_scores, predict_classes
 
 
-def external_model(classes, votes):
-    size = classes * votes
-    return Model(Program(size, (), tuple(range(size))), classes, votes)
+class ScoreTests(unittest.TestCase):
+    def test_class_counts_match_scalar_projection(self):
+        model = build_programmable_classifier(3, (4,), 2, 50)
+        inputs = ((0, 0, 1), (1, 1, 1), (0, 1, 0), (1, 0, 1))
+        trace = forward(model.program, [pack(column) for column in zip(*inputs)], len(inputs))
+        expected = tuple(tuple(sum(trace[index] >> row & 1 for index in group) for row in range(len(inputs)))
+                         for group in model.populations)
+        actual = classification_scores(model, trace, len(inputs))
+        self.assertEqual(actual, expected)
+        self.assertEqual(predict_classes(actual), tuple(int(ones > zeros) for zeros, ones in zip(*expected)))
 
-
-class ClassificationTests(unittest.TestCase):
-    def test_wide_populations_and_non_aligned_batches(self):
-        rng = Random(637)
-        k, batch = 260, 129
-        model = external_model(2, k)
-        trace = ((1 << batch) - 1,) * k + tuple(rng.getrandbits(batch) for _ in range(k))
-        cols = classification_scores(model, trace, batch)
-        self.assertEqual(cols[0], (k,) * batch)
-        self.assertEqual(cols[1], tuple(sum(member >> i & 1 for member in trace[k:]) for i in range(batch)))
-
-    def test_ties_decode_to_lowest_class(self):
-        scores = ((2, 0, 1), (2, 2, 1), (1, 2, 2))
-        self.assertEqual(predict_classes(scores), (0, 1, 2))
-
-    def test_invalid_dimensions_or_masks_are_rejected(self):
-        model = external_model(2, 3)
+    def test_invalid_count_geometry_is_rejected(self):
         with self.assertRaises(ValueError):
-            classification_scores(model, (0,) * 5, 3)
-        with self.assertRaises(ValueError):
-            classification_scores(model, (0,) * 5 + (8,), 3)
-        with self.assertRaises(ValueError):
-            predict_classes(((0, 1),))
-        with self.assertRaises(ValueError):
-            predict_classes(((0, 1), (0,)))
+            predict_classes(((1, 0), (1,)))

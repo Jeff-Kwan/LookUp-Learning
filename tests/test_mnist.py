@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from lrp import mnist
+from lcl import mnist
 
 
 def idx_data(pixels, labels):

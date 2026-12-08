@@ -1,22 +1,22 @@
-# Lookup–Routing–Popcount
+# Lookup–Count–Lookup
 
-Boolean Learning implements discrete programs with packed Boolean lookup
-tables, count encoders, thresholds, and XOR. Its NumPy learner trains dense
-unary-lookup/count/LUT banks and a dense unary class projection with bounded
-FP32 finite-intervention credit, ordinary historical pressure, and
-simultaneous executable updates. The inherited LUT-3 readout remains available
-for historical and matched comparisons.
+Lookup–Count–Lookup (LCL) trains discrete Boolean programs. Each hidden
+receiver counts programmable unary LUT contributions and reads a
+programmable LUT at that count. The output projection counts unary
+contributions for each class. Training uses exact counts, FP32
+finite-intervention evidence, and simultaneous executable updates.
 
 | Path | Contents |
 | --- | --- |
-| [`lrp/`](lrp/README.md) | Execution, synthesis, learning, data encoding, and model files |
-| [`tests/`](tests/README.md) | Active correctness checks |
-| [`examples/`](examples/README.md) | Small executable programs, local fitting, and packed execution benchmarks |
-| [`experiments/`](experiments/README.md) | MNIST runners, checkpoint tools, and outputs |
-| [`docs/`](docs/README.md) | Research reports and quest syntheses |
+| [`lcl/`](lcl/README.md) | Exact execution, learning, model files, and data encoding |
+| [`tests/`](tests/README.md) | Packed and array correctness checks |
+| [`experiments/`](experiments/README.md) | Training, checkpointing, and verification tools |
+| [`docs/`](docs/README.md) | Engineering and research reports |
 | [`pyproject.toml`](pyproject.toml) | Package metadata and build configuration |
 
-Use Python 3.11 or newer. Install the package with `python -m pip install .`
-or include NumPy with `python -m pip install '.[mnist]'`. See the
-[experiment inventory](experiments/README.md) for commands and
-the [report index](docs/reports/README.md#historical-checkout) for historical tags.
+Use Python 3.11 or newer. Install the packed runtime with
+`python -m pip install .` or include NumPy with
+`python -m pip install '.[mnist]'`. See the
+[experiment inventory](experiments/README.md) for runnable commands and
+the [historical checkout guide](docs/reports/README.md#historical-checkout)
+for earlier Lookup–Routing–Popcount sources.

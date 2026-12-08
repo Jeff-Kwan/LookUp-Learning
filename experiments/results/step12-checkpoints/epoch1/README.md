@@ -2,5 +2,5 @@
 
 Files use `<condition>-<circuit-seed>.json.gz`. To resume, copy the chosen
 checkpoint to a working directory and pass that directory to the
-[Step 12 runner](../../../step12_learning.py) with its configuration and
+Step 12 runner at `step12-research` with its configuration and
 `--resume`. See the [checkpoint index](../README.md).

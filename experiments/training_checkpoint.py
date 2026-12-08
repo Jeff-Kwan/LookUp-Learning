@@ -1,4 +1,4 @@
-"""Atomic, self-contained checkpoints for continuing deterministic MNIST runs."""
+"""Atomic training state, including optional example-level receiving moments."""
 
 from dataclasses import dataclass
 import gzip
@@ -7,122 +7,118 @@ from math import isfinite
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from lrp.architecture import Model
-from lrp.inertia import OptimizerState
+from lcl.architecture import Model, model_from_payload, model_to_payload
+from lcl.inertia import OptimizerState
+from lcl.learner import INERTIA_THRESHOLD
+from lcl.statistical import StatisticalState
 
-_FORMAT = "lrp-training-checkpoint-float32-v1"
+
+_FORMAT = "lcl-training-raw-count-ce-v1"
 
 
 @dataclass(frozen=True)
 class TrainingCheckpoint:
-    """Executable, optimizer memory, and reports from complete epochs."""
-
     model: Model
     state: OptimizerState
     configuration: dict
     dataset: dict
     history: tuple[dict, ...]
-    optimizer_memory: dict | None = None
+    activation_states: tuple[StatisticalState, ...] | None
 
     @property
-    def completed_epochs(self) -> int:
+    def completed_epochs(self):
         return len(self.history)
 
 
-def _expected_threshold(configuration):
-    threshold = configuration["threshold"]
-    if type(threshold) is not int or threshold < 1:
-        raise ValueError("checkpoint threshold must be a positive integer")
-    if configuration.get("representation") != "float32":
-        raise ValueError("use the archived implementation for non-FP32 training checkpoints")
-    return threshold
-
-
-def _validate_state(model, state, configuration):
-    if state.program != model.program:
-        raise ValueError("optimizer state and executable do not match")
+def _validate_pressure(model, state):
+    if model.program != state.program:
+        raise ValueError("optimizer pressure must describe the saved executable")
     program = model.program
-    adjustable = tuple(
-        program.cells[index - program.n_inputs].adjustable_bits for index in program.trainable_signals
-    )
-    threshold = _expected_threshold(configuration)
-    if len(state.pressures) != len(adjustable) or any(
-        len(row) != count or any(
-            type(value) is not float or not 0 <= value < threshold or not isfinite(value)
-            for value in row
-        )
-        for row, count in zip(state.pressures, adjustable)
+    expected = [program.cells[s - program.n_inputs].adjustable_bits for s in program.trainable_signals]
+    if len(state.pressures) != len(expected) or any(
+        len(row) != length or any(type(value) is not float or not isfinite(value)
+                                  or not 0 <= value < INERTIA_THRESHOLD for value in row)
+        for row, length in zip(state.pressures, expected)
     ):
-        raise ValueError("checkpoint pressures must match the adjustable entries and threshold")
+        raise ValueError("pressure has an invalid shape or value")
 
 
-def _canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+def _validate_moments(model, configuration, states):
+    enabled = configuration.get("statistical_receiving", False)
+    if type(enabled) is not bool or enabled != (states is not None):
+        raise ValueError("checkpoint receiving evidence does not match the configured policy")
+    if states is None:
+        return
+    cursor = 0
+    if len(states) != len(model.hidden_widths):
+        raise ValueError("one receiving moment array pair is required per bank")
+    for state, width in zip(states, model.hidden_widths, strict=True):
+        receiver = model.program.cells[cursor]
+        if not receiver.train_activation or state.signed.shape != (width, len(receiver.sources) + 1):
+            raise ValueError("receiving moment shape does not match its editable bank")
+        cursor += width
 
 
-def _data_identity(dataset, completed_epochs):
+def _data_identity(dataset, epochs):
     identity = {
-        name: value for name, value in dataset.items()
-        if name not in ("data_cpu_seconds", "data_wall_seconds", "order_seeds", "train_order_sha256")
+        key: value for key, value in dataset.items()
+        if key not in ("data_cpu_seconds", "data_wall_seconds", "train_order_sha256", "order_seeds")
     }
     for key in ("order_seeds", "train_order_sha256"):
         if key in dataset:
-            if len(dataset[key]) < completed_epochs:
-                raise ValueError("checkpoint history exceeds its packed data schedule")
-            identity[key] = dataset[key][:completed_epochs]
+            if len(dataset[key]) < epochs:
+                raise ValueError("checkpoint history exceeds its data schedule")
+            identity[key] = dataset[key][:epochs]
     return identity
 
 
-def save_training_checkpoint(path, model, state, *, configuration, dataset, history, optimizer_memory=None):
-    """Write executable and pressure together, replacing any prior complete checkpoint."""
-    from lrp.architecture import model_to_payload
-
-    _validate_state(model, state, configuration)
+def save_training_checkpoint(path, model, state, *, configuration, dataset, history, activation_states=None):
+    """Save a complete epoch using an atomic replacement of the previous checkpoint."""
+    _validate_pressure(model, state)
+    _validate_moments(model, configuration, activation_states)
     history = tuple(history)
     _data_identity(dataset, len(history))
     payload = {
         "format": _FORMAT,
         "model": model_to_payload(model),
-        "pressures": state.pressures,
+        "pressure": state.pressures,
+        "activation_states": [state.to_payload() for state in activation_states] if activation_states else None,
         "configuration": configuration,
         "dataset": dataset,
-        "completed_epochs": len(history),
         "history": history,
     }
-    if optimizer_memory is not None:
-        payload["optimizer_memory"] = optimizer_memory
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, prefix=".training-", delete=False) as handle:
         temporary = Path(handle.name)
     try:
         with gzip.open(temporary, "wt", encoding="utf-8", compresslevel=3) as stream:
-            json.dump(payload, stream, separators=(",", ":"))
+            json.dump(payload, stream, separators=(",", ":"), allow_nan=False)
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
 
 
-def load_training_checkpoint(path, *, configuration=None, dataset=None) -> TrainingCheckpoint:
-    """Restore with optional configuration and completed-data identity checks."""
-    from lrp.architecture import model_from_payload
-
+def load_training_checkpoint(path, *, configuration=None, dataset=None):
+    """Restore LCL with raw-count losses, rejecting historical optimizer units."""
     with gzip.open(path, "rt", encoding="utf-8") as stream:
         payload = json.load(stream)
+    if payload.get("format") != _FORMAT:
+        raise ValueError("Unsupported training checkpoint format. Use the corresponding historical tag.")
+
     saved_config = payload["configuration"]
-    if payload["format"] != _FORMAT:
-        raise ValueError("unsupported training checkpoint format")
     saved_data = payload["dataset"]
     history = tuple(payload["history"])
-    completed_epochs = len(history)
-    if payload["completed_epochs"] != completed_epochs:
-        raise ValueError("checkpoint history and completed epoch count do not match")
-    if configuration is not None and _canonical(saved_config) != _canonical(configuration):
-        raise ValueError("checkpoint configuration does not match the requested run")
-    completed_data = _data_identity(saved_data, completed_epochs)
-    if dataset is not None and _canonical(completed_data) != _canonical(_data_identity(dataset, completed_epochs)):
-        raise ValueError("checkpoint dataset or completed epoch orders do not match the requested run")
+    if configuration is not None and configuration != saved_config:
+        raise ValueError("checkpoint configuration differs from the requested run")
+    identity = _data_identity(saved_data, len(history))
+    if dataset is not None and identity != _data_identity(dataset, len(history)):
+        raise ValueError("checkpoint dataset or completed epoch orders differ from the requested run")
+
     model = model_from_payload(payload["model"])
-    state = OptimizerState(model.program, tuple(tuple(row) for row in payload["pressures"]))
-    _validate_state(model, state, saved_config)
-    return TrainingCheckpoint(model, state, saved_config, saved_data, history, payload.get("optimizer_memory"))
+    state = OptimizerState(model.program, tuple(tuple(row) for row in payload["pressure"]))
+    _validate_pressure(model, state)
+    encoded = payload["activation_states"]
+    states = None if encoded is None else tuple(StatisticalState.from_payload(row) for row in encoded)
+    _validate_moments(model, saved_config, states)
+    return TrainingCheckpoint(model, state, saved_config, saved_data, history, states)

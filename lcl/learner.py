@@ -36,8 +36,6 @@ class ArrayForward:
 class ArrayUpdate:
     forward: ArrayForward
     fitting: tuple
-    numerators: tuple
-    masses: tuple
     evidence: tuple
     dense_results: tuple
     head_result: object
@@ -141,23 +139,11 @@ class ArrayTrainer:
         program = replace(self.model.program, cells=tuple(cells))
         return replace(self.model, program=program), OptimizerState(program, tuple(pressures))
 
-    def head_direct(self, frozen, labels):
-        return self.head.direct(frozen.head, labels)
-
-    def backward_credit(self, frozen, direct, *, terminal=None):
-        numerator, mass = self.head.backward(frozen.head, direct) if terminal is None else terminal
-        numerators, masses, fitting = [], [], []
-        for index in reversed(range(len(frozen.banks))):
-            fitted = fit_credit(numerator, mass)
-            fitting.append(fitted)
-            numerators.append(numerator)
-            masses.append(mass)
-            if index:
-                numerator, mass = dense_backward(frozen.banks[index], fitted)
-        fitting.reverse()
-        numerators.reverse()
-        masses.reverse()
-        return fitting, numerators, masses
+    def backward_credit(self, frozen, terminal):
+        fitting = [terminal]
+        for downstream in reversed(frozen.banks[1:]):
+            fitting.append(fit_credit(*dense_backward(downstream, fitting[-1])))
+        return tuple(reversed(fitting))
 
     def step(self, batch):
         inputs, labels = batch
@@ -165,11 +151,11 @@ class ArrayTrainer:
         start = process_time()
         frozen = self.forward(inputs, timing=timing)
         after_forward = process_time()
-        direct = self.head_direct(frozen, labels)
+        direct = self.head.direct(frozen.head, labels)
         after_direct = process_time()
         terminal = self.head.backward(frozen.head, direct)
         after_terminal = process_time()
-        fitting, numerators, masses = self.backward_credit(frozen, direct, terminal=terminal)
+        fitting = self.backward_credit(frozen, terminal)
         after_backward = process_time()
 
         states = (None,) * len(self.banks) if self.activation_states is None else self.activation_states
@@ -219,8 +205,7 @@ class ArrayTrainer:
             head_entry_evidence=after_evidence - before_head_evidence,
             optimizer=process_time() - after_evidence,
         )
-        return ArrayUpdate(frozen, (*fitting, direct), tuple(numerators), tuple(masses),
-                           (*evidence, g_head), tuple(proposals), head, timing)
+        return ArrayUpdate(frozen, fitting, (*evidence, g_head), tuple(proposals), head, timing)
 
 
 def build_learner(*, input_bits=784, width=128, depth=1, classes=10, seed=42, initialization="random",

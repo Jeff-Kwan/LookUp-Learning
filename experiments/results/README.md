@@ -1,5 +1,12 @@
 # Experiment output files
 
+## Step 12.1 LCL verification
+
+- [Architecture equivalence](step121-equivalence.json) contains signatures from
+  the tagged Step 12 and the architecture-only LCL replay.
+- [Training and resume smoke checks](step121-smoke.json) record short
+  execution, logit-range, and checkpoint measurements.
+
 ## Step 12 MNIST
 
 - [Architecture](step12-architecture.json.gz), [statistical learning](step12-statistics.json.gz),

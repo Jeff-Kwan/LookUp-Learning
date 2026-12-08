@@ -23,12 +23,6 @@ def batch_mask(batch_size: int) -> int:
     return (1 << batch_size) - 1
 
 
-def _validate_full_mask(full_mask: int) -> None:
-    _require_int(full_mask, "full_mask")
-    if full_mask <= 0 or full_mask & (full_mask + 1):
-        raise ValueError("full_mask must contain a positive number of contiguous low bits")
-
-
 def _validate_signal(signal: int, full_mask: int, name: str) -> None:
     _require_int(signal, name)
     if not 0 <= signal <= full_mask:

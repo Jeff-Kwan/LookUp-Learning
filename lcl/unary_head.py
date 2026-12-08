@@ -4,9 +4,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .behavior import BETA, _ce_context, _ce_cases, _DOWN, _UP
+from .behavior import contribution_credit
 from .kernels import unary_counts
 from .program import Cell
+
+_SHIFT = np.expm1(np.arange(-2, 3, dtype=np.float32))
 
 
 @dataclass(frozen=True)
@@ -61,9 +63,7 @@ class UnaryHead:
         return UnaryHeadTrace(current, scores, words)
 
     def direct(self, trace, labels):
-        probabilities, complement, labels = _ce_context(trace.scores, labels)
-        zero, one = _ce_cases(probabilities, complement, labels)
-        return UnaryDirect(probabilities, labels, zero, one)
+        return UnaryDirect(*contribution_credit(trace.scores, labels))
 
     def evidence(self, trace, direct):
         """Aggregate the correct class CE case at every feature entry."""
@@ -77,20 +77,20 @@ class UnaryHead:
         return np.column_stack((entry_zero.ravel(), entry_one.ravel()))
 
     def backward(self, trace, direct):
-        """Return exact raw feature intervention credit and fixed bounding mass."""
+        """Return exact feature interventions including simultaneous changes to all class scores."""
         words = trace.tables.reshape(self.classes, self.width)
         coefficients = (words >> 1).astype(np.int8) - (words & 1).astype(np.int8)
-        probabilities = direct.probabilities
-        # Evaluate the log normalizer change for each full class-score vector
-        # without building a (batch, feature, class) array. The multipliers
-        # for unchanged, incremented, and decremented scores are 1 and exp(±β).
-        positive = probabilities @ (coefficients == 1).astype(np.float32)
-        negative = probabilities @ (coefficients == -1).astype(np.float32)
-        force_one = np.log1p(positive * _UP + negative * _DOWN)
-        force_zero = np.log1p(positive * _DOWN + negative * _UP)
-        raw = coefficients[direct.labels] + np.where(trace.features, force_zero, -force_one) / BETA
-        # A common shift cancels algebraically. Make the zero exact even with
-        # FP32 softmax probabilities whose sum can differ slightly from one.
-        raw[:, np.all(coefficients == coefficients[:1], axis=0)] = 0
-        np.clip(raw, -2, 2, out=raw)
-        return raw, np.full(raw.shape, 2, dtype=np.int8)
+        rivals = direct.probabilities.copy()
+        rivals[np.arange(len(direct.labels)), direct.labels] = 0
+        # Work relative to the true class. Excluding its zero shift prevents
+        # cancellation when it carries nearly all of the probability mass.
+        groups = np.concatenate([coefficients == value for value in (-1, 0, 1)], axis=1).astype(np.float32)
+        masses = (rivals @ groups).reshape(len(direct.labels), 3, self.width)
+        direction = 1 - 2 * trace.features.astype(np.int8)
+        true_coefficient = coefficients[direct.labels]
+        change = np.zeros_like(trace.features, dtype=np.float32)
+        with np.errstate(under="ignore"):
+            for group, value in enumerate((-1, 0, 1)):
+                change += masses[:, group] * _SHIFT[2 + direction * (value - true_coefficient)]
+            signed = -direction * np.log1p(change)
+        return np.clip(signed, -2, 2, out=signed)

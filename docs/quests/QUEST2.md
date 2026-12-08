@@ -792,3 +792,34 @@ where changing count interpretation helps, and which advantages survive
 when the receiving functions are compressed back to simple steps.
 
 [Step 12 report](../reports/step12-programmable-lut-learning.md)
+
+## Step 12.1 — Consolidate the learner as Lookup–Count–Lookup
+
+Step 12 made the classifier a dense unary projection and showed that
+receiving tables and later mixers could learn useful changes. The new
+name reflects the computation itself. Each hidden layer looks up unary
+contributions, counts them exactly, and interprets each count with a
+programmable LUT. The output keeps only the unary lookup and count.
+The active implementation keeps one sequential architecture. The older
+routing, nonlinear readout, and rewrite studies are reproducible at
+their original tags.
+
+The cleanup first established exact equivalence with Step 12 while
+retaining its numerical conventions. Then it put cross-entropy directly
+on the integer counts and gave the exact final-feature intervention to
+the backward pass without another scale adjustment. The mathematical
+credit bound is now two for a final feature. The bounded average carries
+that bound backward. Raw logits exposed FP32 saturation on a small
+verification run, so Step 12's learning comparisons cannot establish
+the effect of the new numerical convention.
+
+The receiving-statistics experiment also changed its meaning. It now
+accumulates individual examples' first and second moments at each
+address. The same frozen evidence stream can be repartitioned without
+a change to the mathematical moments. Commitment can still depend on
+batch boundaries, since the executable changes the later evidence it
+receives. The ordinary learner still provides a reference for those
+future investigations. Step 12.1 verified execution, arithmetic, and
+continuation without starting a new training comparison.
+
+[Step 12.1 engineering report](../reports/step12-1-lcl-consolidation.md)

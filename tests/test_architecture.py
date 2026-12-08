@@ -1,67 +1,63 @@
-from collections import Counter
+"""Serialization and layout checks for the sequential executable."""
+
+from copy import deepcopy
+from itertools import product
 from pathlib import Path
-from random import Random
 from tempfile import TemporaryDirectory
 import unittest
 
-from lrp.architecture import Model, build_network, load_model, save_model
-from lrp.objectives import classification_scores, predict_classes
-from lrp.program import Program, forward
+from lcl import Cell, DenseReceiver, build_programmable_classifier, forward, load_model, pack, save_model
+from lcl.architecture import Model, architecture_summary, model_from_payload, model_to_payload
+from lcl.program import Program
 
 
 class ArchitectureTests(unittest.TestCase):
-    def test_default_mnist_size_has_no_disconnected_cells_or_inputs(self):
-        model = build_network(784, (512, 512), 10, 128, 42)
-        self.assertEqual(len(model.program.cells), 2304)
-        self.assertEqual(model.structurally_active_cells, 2304)
-        self.assertEqual(model.disconnected_inputs, ())
-        self.assertEqual(tuple(map(len, model.populations)), (128,) * 10)
-        self.assertEqual(model, build_network(784, (512, 512), 10, 128, 42))
-        self.assertNotEqual(model, build_network(784, (512, 512), 10, 128, 43))
+    def test_all_shapes_use_programmable_receiving_luts_by_default(self):
+        model = build_programmable_classifier(5, (4, 6), 3, 17)
+        summary = architecture_summary(model)
+        inputs, initial, second = 5, 4, 6
+        self.assertEqual(model.votes_per_class, second)
+        self.assertEqual(summary["output_entries"], 2 * 3 * second)
+        self.assertEqual(summary["stored_entries"], initial * (3 * inputs + 1)
+                         + second * (3 * initial + 1) + summary["output_entries"])
+        self.assertEqual(summary["stored_entries"], summary["adjustable_entries"])
+        for node in model.program.cells[:sum(model.hidden_widths)]:
+            self.assertIsInstance(node, DenseReceiver)
+            self.assertTrue(node.train_mixer)
+            self.assertTrue(node.train_activation)
 
-    def test_routes_use_previous_layer_and_balance_slot_counts(self):
-        for input_size, widths in ((1, (2, 5)), (2, (3, 4)), (7, (17, 5)), (4, ())):
-            with self.subTest(input_size=input_size, hidden_widths=widths):
-                model = build_network(input_size, widths, 3, 4, 915)
-                start = input_size
-                previous = range(input_size)
-                for width in (*widths, 12):
-                    usage = Counter({index: 0 for index in previous})
-                    for signal in range(start, start + width):
-                        cell = model.program.cells[signal - input_size]
-                        self.assertTrue(all(source in previous for source in cell.sources))
-                        self.assertEqual(len(set(cell.sources)), min(3, len(previous)))
-                        usage.update(cell.sources)
-                    self.assertLessEqual(max(usage.values()) - min(usage.values()), 1)
-                    previous = range(start, start + width)
-                    start += width
+    def test_identity_and_family_flags_are_executable_properties(self):
+        model = build_programmable_classifier(4, (3, 3), 2, 81, initialization="identity",
+                                              train_mixer=False, train_activation=True)
+        inputs = [pack(column) for column in zip(*product((0, 1), repeat=4))]
+        signals = forward(model.program, inputs, 16)
+        self.assertEqual(signals[4:7], signals[7:10])
+        for cell in model.program.cells[:6]:
+            self.assertFalse(cell.train_mixer)
+            self.assertTrue(cell.train_activation)
+            self.assertEqual(cell.adjustable_bits, cell.activation_bits)
+        with self.assertRaisesRegex(ValueError, "matching hidden widths"):
+            build_programmable_classifier(4, (3, 2), 2, 81, initialization="identity")
 
-    def test_bottleneck_routes_maximize_structural_coverage(self):
-        model = build_network(201, (81, 37), 2, 1, 84)
-        # Two votes can reach six final hidden cells, then eighteen first
-        # hidden cells, and finally 54 input bits.
-        self.assertEqual(model.structurally_active_cells, 2 + 6 + 18)
-        self.assertEqual(len(model.disconnected_inputs), 201 - 54)
-
-    def test_json_roundtrip_retains_outputs_and_encoding(self):
-        model = build_network(17, (7, 13), 4, 5, 247)
-        model = Model(model.program, model.classes, model.votes_per_class, model.hidden_widths, 147)
-        random = Random(227)
-        packed = tuple(random.getrandbits(65) for _ in range(model.program.n_inputs))
-        scores = classification_scores(model, forward(model.program, packed, 65), 65)
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "model.json"
+    def test_current_and_archived_dense_unary_formats_can_load(self):
+        model = build_programmable_classifier(2, (3,), 2, 42)
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp, "model.json")
             save_model(model, path)
-            loaded = load_model(path)
-        self.assertEqual(loaded, model)
-        predictions = classification_scores(loaded, forward(loaded.program, packed, 65), 65)
-        self.assertEqual(predictions, scores)
-        self.assertEqual(predict_classes(predictions), predict_classes(scores))
+            self.assertEqual(load_model(path), model)
+        payload = model_to_payload(model)
+        self.assertEqual(payload["format"], "lcl-classifier-v1")
+        recovered = deepcopy(payload)
+        recovered["format"] = "lrp-classifier-v5"
+        recovered["metadata"] = {"dense_head": False, "output_head": "dense-unary"}
+        self.assertEqual(model_from_payload(recovered), model)
+        recovered["cells"][-1] = ["lut", 19, 2, 3, 4]
+        with self.assertRaisesRegex(ValueError, "historical architectures"):
+            model_from_payload(recovered)
 
-    def test_invalid_class_shapes_and_duplicate_votes(self):
-        with self.assertRaises(ValueError):
-            build_network(13, (5, 0), 10, 128, 42)
-        with self.assertRaises(ValueError):
-            Model(Program(2, (), (0, 0)), 2, 1)
-        with self.assertRaises(ValueError):
-            Model(Program(2, (), (0, 1)), 2, 2)
+    def test_projection_layout_is_checked_before_training(self):
+        model = build_programmable_classifier(2, (3,), 2, 42)
+        program = model.program
+        changed = Program(program.n_inputs, (*program.cells[:-1], Cell(0, (2,))), program.outputs)
+        with self.assertRaisesRegex(ValueError, "every final feature"):
+            Model(changed, model.classes, model.hidden_widths)

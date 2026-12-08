@@ -26,7 +26,7 @@ class StatisticalState:
 
     def __post_init__(self):
         signed, squared = _fp32(self.signed), _fp32(self.squared)
-        if signed.shape != squared.shape or not np.isfinite(signed).all() or (
+        if not signed.size or signed.shape != squared.shape or not np.isfinite(signed).all() or (
             not np.isfinite(squared).all() or np.any(squared < 0)
         ):
             raise ValueError("require matching finite statistical moments and nonnegative second moments")
