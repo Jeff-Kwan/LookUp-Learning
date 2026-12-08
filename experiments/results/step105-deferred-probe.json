@@ -1,0 +1,106 @@
+{
+  "configuration": {
+    "name": "dense-ce-mixer-top-one-42",
+    "mode": "mixer",
+    "objective": "cross_entropy",
+    "credit_merge": "full-normalized",
+    "instruction_update": "top-one",
+    "shape": "dense1",
+    "seed": 42,
+    "threshold": 32
+  },
+  "initial_checkpoint": "experiments/results/step105-checkpoints/epoch1/dense-ce-mixer-top-one-42.json.gz",
+  "initial_checkpoint_sha256": "9822e7756770591aa7988d6971f3bf1de9f530afb811d4ca27f6c13127a2d937",
+  "epoch": 2,
+  "updates": 108,
+  "examples": 55000,
+  "order_seed": 4202,
+  "order_sha256": "2762be13b756084a13344da4f90e1de4300445ae40235075c951ae709c04c564",
+  "confirmed_epoch_history_updates": 108,
+  "mixer_history_metrics": [
+    "eligible",
+    "committed",
+    "deferred",
+    "pressure_sum",
+    "positive_pressure_entries"
+  ],
+  "mixer_history_sha256": "c35545c971f44ac393d69e214b89ffea4379dd1a054867f48dad11264c03b6ac",
+  "encoded_threshold": 512,
+  "candidate_identity": [
+    "receiver signal",
+    "mixer entry index",
+    "pre-edit bit"
+  ],
+  "occurrences": {
+    "committed": 1133,
+    "deferred": 7476,
+    "eligible": 8609,
+    "previously_deferred_commits": 584,
+    "repeat_eligible": 6465
+  },
+  "unique_ids": {
+    "deferred": 1595,
+    "deferred_ignoring_direction": 1595,
+    "reconsidered_in_a_later_update": 1529,
+    "reconsidered_immediately_after_first_deferral": 860,
+    "committed_in_a_later_update": 584,
+    "never_committed_by_end": 1011,
+    "zero_followup_first_deferred_in_final_update": 7
+  },
+  "end_pressure": {
+    "outstanding_deferred_since_most_recent_commit": 1011,
+    "outstanding_with_positive_pressure": 1011,
+    "outstanding_capped": 253,
+    "outstanding_pressure_sum": 500987,
+    "mixer_entries": 50176,
+    "mixer_positive": 34127,
+    "mixer_capped": 260
+  },
+  "eventual_commits": {
+    "updates_from_first_deferral": {
+      "min": 1,
+      "median": 5.0,
+      "mean": 10.647260273972602,
+      "max": 96,
+      "sum": 6218
+    },
+    "q16_gain_at_first_deferral": {
+      "min": 1,
+      "median": 7.0,
+      "mean": 7.823630136986301,
+      "max": 26,
+      "sum": 4569
+    },
+    "q16_gain_at_first_later_commit": {
+      "min": 1,
+      "median": 6.0,
+      "mean": 7.140410958904109,
+      "max": 25,
+      "sum": 4170
+    },
+    "q16_gain_less_remaining_inertia_at_first_later_commit": {
+      "min": 0,
+      "median": 4.0,
+      "mean": 4.578767123287672,
+      "max": 21,
+      "sum": 2674
+    },
+    "q16_gain_cleared_exactly_at_first_later_commit": 66
+  },
+  "actual_cross_entropy_after_minus_before": {
+    "all_accepted_parameters": {
+      "mean_per_example": -0.01804772058957444,
+      "sum": -992.6246324265942,
+      "improved_updates": 108,
+      "equal_updates": 0,
+      "worsened_updates": 0
+    },
+    "only_previously_deferred_mixer_commits": {
+      "mean_per_example": -0.00722672657500687,
+      "sum": -397.4699616253779,
+      "improved_updates": 107,
+      "equal_updates": 1,
+      "worsened_updates": 0
+    }
+  }
+}

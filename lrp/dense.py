@@ -21,11 +21,13 @@ _UNARY_GROUPS = tuple(bytes((byte >> place) & 3 for place in range(0, 8, 2)) for
 
 @dataclass(frozen=True)
 class DenseReceiver:
-    """A unary LUT per distinct source and one table with exactly n + 1 entries.
+    """A unary LUT per source and an activation indexed by the aggregate.
 
     Each connection uses adjacent mixer bits in source order, first for input
     zero and then for input one. The optimizer word omits frozen families and
     places mixer bits before activation bits when both families are trained.
+    Ordinary counts have n + 1 addresses. A centered fixed activation uses
+    2n + 1 addresses, with the operating offset folded into its threshold.
     """
 
     sources: tuple[int, ...]
@@ -33,6 +35,7 @@ class DenseReceiver:
     activation: int
     train_mixer: bool = True
     train_activation: bool = True
+    centered_offset: int | None = None
 
     routing_ports: ClassVar[tuple[int, ...]] = ()
     routing_bits: ClassVar[int] = 0
@@ -48,9 +51,15 @@ class DenseReceiver:
                 raise ValueError("dense sources must be nonnegative")
         object.__setattr__(self, "sources", sources)
         self._check_word(self.mixer, self.mixer_bits, "dense mixer")
-        self._check_word(self.activation, self.activation_bits, "count activation")
         if not isinstance(self.train_mixer, bool) or not isinstance(self.train_activation, bool):
             raise TypeError("dense family flags must be Boolean")
+        if self.centered_offset is not None:
+            _require_int(self.centered_offset, "centered receiver offset")
+            if not -len(sources) <= self.centered_offset <= len(sources):
+                raise ValueError("centered receiver offset must fit the initial bipolar count range")
+            if self.train_activation:
+                raise ValueError("centered receivers require a fixed activation")
+        self._check_word(self.activation, self.activation_bits, "count activation")
 
     @staticmethod
     def _check_word(word: int, width: int, name: str) -> None:
@@ -64,7 +73,8 @@ class DenseReceiver:
 
     @property
     def activation_bits(self) -> int:
-        return len(self.sources) + 1
+        multiplier = 1 if self.centered_offset is None else 2
+        return multiplier * len(self.sources) + 1
 
     @property
     def stored_bits(self) -> int:
@@ -95,7 +105,9 @@ class DenseReceiver:
         activation = table if self.train_activation else self.activation
         if (mixer, activation) == (self.mixer, self.activation):
             return self
-        return DenseReceiver(self.sources, mixer, activation, self.train_mixer, self.train_activation)
+        return DenseReceiver(
+            self.sources, mixer, activation, self.train_mixer, self.train_activation, self.centered_offset,
+        )
 
     @cached_property
     def mixer_codes(self) -> bytes:
@@ -143,6 +155,11 @@ class DenseTrace:
     output: int
     activation: int
     fan_in: int
+    count_multiplier: int = 1
+
+    @property
+    def count_limit(self) -> int:
+        return self.count_multiplier * self.fan_in
 
     @property
     def addresses(self) -> tuple[tuple[int, int], ...]:
@@ -150,24 +167,27 @@ class DenseTrace:
 
     @cached_property
     def adjacent(self) -> tuple[tuple[int, int], tuple[int, int]]:
-        """Return negative and positive sensitivity masks for votes 0 and 1.
+        """Return negative and positive masks for single-coordinate count changes."""
+        return self._transitions(1)
 
-        For current vote 0 a valid intervention may increment the count. For
-        current vote 1 it may decrement it. The impossible endpoints produce
-        no sensitivity. Each occupied address contributes to at most one
-        direction of each pair.
-        """
+    @cached_property
+    def source_adjacent(self) -> tuple[tuple[int, int], tuple[int, int]]:
+        """Return sensitivity pairs at the stride of an active source change."""
+        return self.adjacent if self.count_multiplier == 1 else self._transitions(self.count_multiplier)
+
+    def _transitions(self, step: int) -> tuple[tuple[int, int], tuple[int, int]]:
         negative_zero = positive_zero = negative_one = positive_one = 0
-        for score, rows in self.occupied:
-            here = (self.activation >> score) & 1
-            if score < self.fan_in:
-                above = (self.activation >> (score + 1)) & 1
+        limit = self.count_limit
+        for count, rows in self.occupied:
+            here = (self.activation >> count) & 1
+            if count + step <= limit:
+                above = (self.activation >> (count + step)) & 1
                 if here and not above:
                     negative_zero |= rows
                 elif above and not here:
                     positive_zero |= rows
-            if score:
-                below = (self.activation >> (score - 1)) & 1
+            if count >= step:
+                below = (self.activation >> (count - step)) & 1
                 if below and not here:
                     negative_one |= rows
                 elif here and not below:
@@ -217,13 +237,12 @@ def dense_trace(
     cell: DenseReceiver, signals: Sequence[int], full_mask: int, *, metrics: DenseMetrics | None = None,
 ) -> DenseTrace:
     """Execute one receiver without materializing every intermediate unary signal."""
-    _, negations, identities, constant_ones = cell._source_groups
+    constant_zeros, negations, identities, constant_ones = cell._source_groups
     if metrics is None:
         votes = chain(
             (signals[source] for source in identities),
             (signals[source] ^ full_mask for source in negations),
         )
-        planes = _add_offset(count_planes(votes), len(constant_ones), full_mask)
     else:
         stamp = process_time()
         # Separate evaluation and reduction only in the instrumented probe.
@@ -231,10 +250,20 @@ def dense_trace(
             signals[source] ^ full_mask for source in negations
         )
         after_unary = process_time()
-        planes = _add_offset(count_planes(votes), len(constant_ones), full_mask)
         metrics.unary_cpu_seconds += after_unary - stamp
-        metrics.count_cpu_seconds += process_time() - after_unary
+    planes = count_planes(votes)
+    offset = len(constant_ones)
+    multiplier = 1
+    if cell.centered_offset is not None:
+        # The index is n + sum_j w_j(2x_j-1), independent of the fixed
+        # operating offset already absorbed into the activation address.
+        offset += len(constant_zeros)
+        planes = (0, *planes)
+        multiplier = 2
+    planes = _add_offset(planes, offset, full_mask)
+    if metrics is not None:
         stamp = process_time()
+        metrics.count_cpu_seconds += stamp - after_unary
     occupied = occupied_addresses(planes, full_mask)
     if metrics is not None:
         after_addresses = process_time()
@@ -248,21 +277,23 @@ def dense_trace(
         metrics.occupied_masks += len(occupied)
         metrics.peak_count_planes = max(metrics.peak_count_planes, len(planes))
         metrics.peak_occupied_masks = max(metrics.peak_occupied_masks, len(occupied))
-    return DenseTrace(planes, occupied, output, table, len(cell.sources))
+    return DenseTrace(planes, occupied, output, table, len(cell.sources), multiplier)
 
 
 def _shared_sensitivity(
-    frozen: DenseTrace, metrics: DenseMetrics | None,
+    frozen: DenseTrace, metrics: DenseMetrics | None, *, source: bool = False,
 ) -> tuple[tuple[int, int], tuple[int, int]]:
-    if metrics is not None:
-        metrics.sensitivity_requests += 1
-        if "adjacent" not in frozen.__dict__:
-            stamp = process_time()
-            masks = frozen.adjacent
-            metrics.sensitivity_cpu_seconds += process_time() - stamp
-            metrics.shared_sensitivities += 1
-            return masks
-    return frozen.adjacent
+    if metrics is None:
+        return frozen.source_adjacent if source and frozen.count_multiplier != 1 else frozen.adjacent
+    key = "source_adjacent" if source and frozen.count_multiplier != 1 else "adjacent"
+    metrics.sensitivity_requests += 1
+    if key not in frozen.__dict__:
+        stamp = process_time()
+        masks = getattr(frozen, key)
+        metrics.sensitivity_cpu_seconds += process_time() - stamp
+        metrics.shared_sensitivities += 1
+        return masks
+    return getattr(frozen, key)
 
 
 def dense_sensitivities(
@@ -270,7 +301,7 @@ def dense_sensitivities(
     *, metrics: DenseMetrics | None = None,
 ) -> Iterator[tuple[int, int, int]]:
     """Feed credit through active source-signal dependencies only."""
-    (n_zero, p_zero), (n_one, p_one) = _shared_sensitivity(frozen, metrics)
+    (n_zero, p_zero), (n_one, p_one) = _shared_sensitivity(frozen, metrics, source=True)
     if not (n_zero or p_zero or n_one or p_one):
         return
     _, negations, identities, _ = cell._source_groups
@@ -321,6 +352,8 @@ def _unit_contributions(cell: DenseReceiver, signals, full_mask: int, adjacent, 
         return (0,) * cell.mixer_bits
     # Use a paired reduction only for constants. Different table bits in
     # identities and negations refer to different frozen contribution states.
+    if cell.centered_offset is not None:
+        return _centered_contributions(cell, signals, full_mask, states, _signed_sum)
     totals = tuple(_signed_sum(full_mask, state) for state in states)
     evidence = []
     for source, code in zip(cell.sources, cell.mixer_codes, strict=True):
@@ -350,6 +383,8 @@ def _weighted_contributions(cell: DenseReceiver, signals, full_mask: int, adjace
     def total(rows, state):
         return sum(scale * (rows & plane).bit_count() for scale, plane in state)
 
+    if cell.centered_offset is not None:
+        return _centered_contributions(cell, signals, full_mask, packed, total)
     totals = tuple(
         _weighted_popcount(full_mask, state.positive) - _weighted_popcount(full_mask, state.negative)
         for state in states
@@ -362,6 +397,21 @@ def _weighted_contributions(cell: DenseReceiver, signals, full_mask: int, adjace
         one_evidence = total(rows, packed[higher])
         zero_evidence = totals[lower] - one_evidence if lower == higher else total(rows ^ full_mask, packed[lower])
         evidence.extend((zero_evidence, one_evidence))
+    return tuple(evidence)
+
+
+def _centered_contributions(cell, signals, full_mask, states, reduce_state) -> tuple[int, ...]:
+    # Setting a unary table entry to one raises the centered count on
+    # that input pattern and lowers it on the complementary pattern.
+    # The original bit decides which adjacent count difference applies.
+    evidence = []
+    for source, code in zip(cell.sources, cell.mixer_codes, strict=True):
+        rows = signals[source]
+        complement = rows ^ full_mask
+        lower = code & 1
+        higher = code >> 1
+        evidence.append(reduce_state(complement, states[lower]) - reduce_state(rows, states[1 - lower]))
+        evidence.append(reduce_state(rows, states[higher]) - reduce_state(complement, states[1 - higher]))
     return tuple(evidence)
 
 
@@ -391,7 +441,18 @@ def dense_evidence(
         return contribution
 
     stamp = process_time() if metrics is not None else 0.0
-    activation = [0] * cell.activation_bits
+    activation = activation_evidence(frozen, cell.activation_bits, preferences=preferences, weight=weight)
+    if metrics is not None:
+        metrics.activation_cpu_seconds += process_time() - stamp
+    return contribution + activation
+
+
+def activation_evidence(
+    frozen: DenseTrace, bits: int, *, preferences: tuple[int, int] | None = None,
+    weight: PackedWeight | None = None,
+) -> tuple[int, ...]:
+    """Reduce fitting evidence against the supplied occupied count addresses."""
+    activation = [0] * bits
     if weight is None:
         for score, rows in frozen.occupied:
             activation[score] = _signed_sum(rows, preferences)
@@ -400,9 +461,7 @@ def dense_evidence(
 
         for score, rows in frozen.occupied:
             activation[score] = _weighted_popcount(rows, weight.positive) - _weighted_popcount(rows, weight.negative)
-    if metrics is not None:
-        metrics.activation_cpu_seconds += process_time() - stamp
-    return (*contribution, *activation)
+    return tuple(activation)
 
 
 def masked_hamming(cell: DenseReceiver, input_word: int) -> int:
@@ -413,5 +472,9 @@ def masked_hamming(cell: DenseReceiver, input_word: int) -> int:
     _, negations, identities, constant_ones = cell._source_groups
     active = sum(1 << source for source in chain(identities, negations))
     prototype = sum(1 << source for source in identities)
-    count = len(constant_ones) + (active & ~(input_word ^ prototype)).bit_count()
+    matches = (active & ~(input_word ^ prototype)).bit_count()
+    if cell.centered_offset is None:
+        count = len(constant_ones) + matches
+    else:
+        count = len(cell.sources) - active.bit_count() + 2 * matches
     return (cell.activation >> count) & 1

@@ -14,5 +14,7 @@
 | [`test_step05_replay.py`](test_step05_replay.py), [`step05_replay.json`](step05_replay.json) | Historical fixture for checking the full Boolean and optimizer trajectory |
 | [`test_dense_kernel.py`](test_dense_kernel.py), [`test_dense_architecture10.py`](test_dense_architecture10.py), [`test_dense_diagnostics.py`](test_dense_diagnostics.py) | Scalar equivalence, dense stage composition and serialization, frozen-family updates, and exact diagnostic replays |
 | [`test_training_checkpoint.py`](test_training_checkpoint.py) | Training order, pressure persistence, and checkpoint continuation |
+| [`test_objectives105.py`](test_objectives105.py), [`test_credit105.py`](test_credit105.py) | Finite vote interventions, fixed-point packing, and scalar checks for graded propagation |
+| [`test_adaptation105.py`](test_adaptation105.py), [`test_centered105.py`](test_centered105.py), [`test_learning105.py`](test_learning105.py) | Mixer edit selection, fixed-threshold centering, and graded training integration |
 
 Run the suite from the repository root with `python -m unittest discover -s tests -v`.

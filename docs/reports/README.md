@@ -19,6 +19,9 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 8 Generalized Credit and Adaptive Computational Composition](step08-generalized-credit.md)
 - [Step 9 Coherent Programmable Learning](step09-coherent-programmable-learning.md)
 - [Step 10 Dense Programmable Transformations](step10-dense-programmable-transformations.md)
+- [Step 10.5 Graded Supervision and Coherent Dense Adaptation](step10-5-dense-graded-adaptation.md)
+
+The [figure index](figures/README.md) links to the plots used in the reports.
 
 ## Historical checkout
 

@@ -334,3 +334,95 @@ The next question is whether locally coherent receiver edits can
 keep their benefits when many contributions move the same count.
 
 [Step 10 report](../reports/step10-dense-programmable-transformations.md)
+
+## Step 10.5 — Keep the credit and control what the executable changes
+
+### Graded vote supervision made the mixer learn
+
+Step 10 had already located two different failures. Consensus removed
+much of the backward evidence in dense fan-out. Full signed path
+normalization recovered useful hidden directions, yet independently
+fitting enough unary entries at once could still drive a threshold
+receiver into saturation. Step 10.5 separated the terminal objective,
+how the evidence travels backward, and the executable's response.
+
+The new objective attaches the exact one-vote finite difference of
+cross-entropy to each vote. It uses integer class scores, a fixed scale,
+and packed Q16 fitting magnitudes. On the previously collapsed mixer,
+max-rival hinge supplied direct evidence to about 0.045% of incorrect
+class vote positions. Cross-entropy supplied smaller graded evidence on
+all of them. The first result depended on what could change. Frozen-body
+validation rose from **32.34% to 40.24%**. Activation-only CE achieved
+lower common CE and lower accuracy, **47.34% versus 56.22%** under hinge.
+The mixer-only result changed from **10.38% to 68.10%** with the same
+executable optimizer, and the full CE body reached **67.48%** while
+making just four activation flips. Broadening hinge supervision to all
+competitors also rescued much of the first-epoch learning.
+
+### Look at several updates and at the resulting computation
+
+One receiver in the original hinge mixer accepted 228 edits whose
+isolated gains totaled **+1,171**. Applied together, they yielded
+**−27.19** in weighted local gain. Many entries offered overlapping
+ways to cross the same threshold. More accurate credit does not
+assign each desired change to one of those alternatives. Centering
+the mixer removed the distributed offset, which accounted for about
+half the component displacement in one large early proposal. That
+control learned briefly and then declined. Edits could still align
+through the input-dependent part of the count.
+
+Five epochs changed the interpretation of independent CE learning.
+Mixer-only validation reached **74.22%** in the second epoch before
+falling to **9.94%** in the fifth. The bank collapsed from 466 distinct
+representations on 512 fixed images at epoch one to a single
+representation. All 32 outputs became constant on that sample. The
+activation-only CE model kept improving more slowly, from **47.34%**
+to **56.68%**.
+
+Limiting edits to one per receiver preserved the backward requests
+and clipped deferred pressure below the threshold. Later batches
+could still confirm a deferred change. In the seed-42 replay more
+than a third of the deferred edit directions eventually committed.
+Across seeds 42–44, capped mixer-only runs reached **84.38%–85.48%**
+after five epochs. Independent updates finished at **9.94%–19.54%**.
+The same cap raised the seed-42 fully programmable run from
+**74.30% to 84.18%**. Fitting activations at the proposed mixer counts
+raised that result to **85.88%** in the matched run. Restoring only
+the newly activated input contributions in the capped mixer reduced
+accuracy from **85.48% to 67.88%** with the trained head fixed. The
+new dependencies were doing measurable work in the final circuit.
+
+### Keep the simpler claims about scalable credit and coherence
+
+A bounded backward rule can average downstream consumers using fixed
+transmitted precision. It reproduced the one-layer CE executables
+and their pressure states exactly. In deeper models it changed the
+weight given to uneven downstream support. On the two-stage dense
+network it found more useful directions in a frozen comparison,
+then achieved lower one-epoch accuracy than full normalization.
+In the four-stage sparse comparison it roughly matched learning
+and reduced backward CPU. Fixed numerical width is a property of
+the rule. Task quality and end-to-end memory still depend on how
+information is distributed through the graph.
+
+Recomputing activation evidence after a proposed mixer change remains
+a precise local intervention. For the CE body most activation
+proposals stayed below the edit threshold. The full independent
+and conditional versions produced identical first-epoch
+executables while leaving different pressures at 175 activation
+entries. In the five-epoch capped conditional model, restoring the
+initial activations cost four correct predictions out of 5,000.
+Greedy mixer allocation found multiple worthwhile edits in
+constructed cases. Its one-epoch MNIST advantage varied by parameter
+family. The sparse shallow reference reached **87.74%** by epoch
+five.
+
+The supported dense learner now combines graded terminal evidence
+with a separate control on simultaneous executable changes. Full
+signed normalization remains the reliable reference. Open questions
+are whether activation refitting reliably adds value and whether
+several dense stages can preserve useful learning together. The
+key progression was from recovering hidden credit to managing
+competition among ways of acting on that credit.
+
+[Step 10.5 report](../reports/step10-5-dense-graded-adaptation.md)

@@ -1,0 +1,173 @@
+{
+  "training_prefix_examples": 10240,
+  "receiver_edit_trigger": 10,
+  "runs": {
+    "dense-hinge-full": {
+      "update": 4,
+      "rows": 512,
+      "signal": 802,
+      "mixer_flips": 211,
+      "eligible_mixer_bits": 211,
+      "sum_isolated_gain": 886.875,
+      "joint_gain": -26.5625,
+      "redundant_or_destructive_gain": 913.4375,
+      "joint_disagreement_increased": true,
+      "count_rows_crossing_original_activation": 310,
+      "potential_benefit_per_wished_row": 44.37391304347826,
+      "largest_beneficial_alternatives": 393,
+      "eligible_pair_intersections": [
+        {
+          "edits": [
+            408,
+            462
+          ],
+          "help": [
+            27,
+            26
+          ],
+          "harm": [
+            11,
+            12
+          ],
+          "help_overlap": 26,
+          "harm_overlap": 11,
+          "second_gain_after_first": -1.125
+        },
+        {
+          "edits": [
+            408,
+            460
+          ],
+          "help": [
+            27,
+            28
+          ],
+          "harm": [
+            11,
+            14
+          ],
+          "help_overlap": 27,
+          "harm_overlap": 11,
+          "second_gain_after_first": -1.125
+        },
+        {
+          "edits": [
+            408,
+            686
+          ],
+          "help": [
+            27,
+            24
+          ],
+          "harm": [
+            11,
+            12
+          ],
+          "help_overlap": 23,
+          "harm_overlap": 8,
+          "second_gain_after_first": -1.875
+        },
+        {
+          "edits": [
+            462,
+            460
+          ],
+          "help": [
+            26,
+            28
+          ],
+          "harm": [
+            12,
+            14
+          ],
+          "help_overlap": 26,
+          "harm_overlap": 12,
+          "second_gain_after_first": -0.4375
+        },
+        {
+          "edits": [
+            462,
+            686
+          ],
+          "help": [
+            26,
+            24
+          ],
+          "harm": [
+            12,
+            12
+          ],
+          "help_overlap": 23,
+          "harm_overlap": 9,
+          "second_gain_after_first": -1.6875
+        },
+        {
+          "edits": [
+            460,
+            686
+          ],
+          "help": [
+            28,
+            24
+          ],
+          "harm": [
+            14,
+            12
+          ],
+          "help_overlap": 24,
+          "harm_overlap": 10,
+          "second_gain_after_first": -2.4375
+        }
+      ],
+      "offset": {
+        "bipolar_offset": 211,
+        "mean_input_dependent_shift": 204.5859375,
+        "sum_absolute_input_dependent_shift": 104748,
+        "sum_absolute_offset_shift": 108032,
+        "offset_share_of_component_absolute_shift": 0.5077168906852148,
+        "mean_squared_offset": 44521,
+        "mean_squared_input_dependent_shift": 41929.390625,
+        "mean_squared_total_shift": 172785.65625,
+        "mean_squared_cross_term": 86335.265625,
+        "frozen_count_variance": 22.15212631225586,
+        "proposed_count_variance": 36.618648529052734
+      },
+      "new_dependencies": 112,
+      "new_dependencies_sensitive_on_batch": 0,
+      "count_correction": {
+        "ambiguous_rows": 0,
+        "unreachable_rows": 0,
+        "before_weighted_squared_error": 2053.75,
+        "after_weighted_squared_error": 8958971.5625,
+        "overshot_rows": 368,
+        "top_eligible_count_cost_deltas": [
+          [
+            408,
+            -52.4375
+          ],
+          [
+            462,
+            -40.3125
+          ],
+          [
+            460,
+            -29.625
+          ],
+          [
+            686,
+            -17.0625
+          ],
+          [
+            738,
+            -16.9375
+          ],
+          [
+            794,
+            -7.1875
+          ]
+        ]
+      }
+    },
+    "dense-ce-full": null
+  }
+}

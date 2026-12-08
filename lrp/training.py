@@ -12,14 +12,16 @@ from .architecture import Model
 from .bitvectors import batch_mask
 from .credit import consensus_credit
 from .lut import _pattern_masks_variable
-from .objectives import classification_credit, classification_scores, evaluate_predictions
+from .objectives import _required_margin, classification_credit, classification_scores, evaluate_predictions
 from .optimization import (
     OptimizerState, RoutingMetrics, entry_evidence, initialize_state, propose_update, routing_evidence,
 )
 from .program import AggregationCache, Cell, forward
 
 if TYPE_CHECKING:
+    from .adaptation105 import AdaptationMetrics
     from .coherent import CoherentMetrics
+    from .graded_credit import PackedWeight
 
 Batch = tuple[Sequence[int], Sequence[int]]
 
@@ -37,10 +39,14 @@ class BatchUpdate:
     conflicts: list[int] | None = None
     routing_votes: tuple[tuple[int, ...], ...] = ()
     routing_profile: RoutingMetrics | CoherentMetrics | None = None
+    fitting_weights: tuple[PackedWeight, ...] | None = None
+    adaptation_profile: AdaptationMetrics | None = None
 
 
 _WEIGHTED_MODES = {"signed-raw", "signed-normalized", "local-normalized"}
 _GRADED_MODES = _WEIGHTED_MODES | {"signed-sign"}
+_GRADED_DIRECT_MODES = {"full-normalized", "bounded-normalized"}
+_GRADED_OBJECTIVES = {"cross_entropy", "all_rival"}
 
 
 def train_batch(
@@ -58,6 +64,14 @@ def train_batch(
     propagate_inputs: bool = True,
 ) -> BatchUpdate:
     """Produce one unconditional update, scoring and fitting the same frozen program."""
+    if credit_merge in _GRADED_DIRECT_MODES:
+        from .learning105 import train_graded_batch
+
+        return train_graded_batch(
+            model, state, packed_inputs, labels, threshold=threshold, objective=objective,
+            margin=margin, credit_merge=credit_merge, instruction_update=instruction_update,
+            propagate_inputs=propagate_inputs,
+        )
     program = state.program
     size = len(labels)
     trainable = program.trainable_signals
@@ -170,6 +184,7 @@ def evaluate(
     objective: str = "multiclass",
     margin: int | None = None,
     class_diagnostics: bool = False,
+    common_metrics: bool = False,
 ) -> dict:
     """Score a fixed executable model without access to pressure or an update path."""
     started, wall = process_time(), perf_counter()
@@ -180,14 +195,25 @@ def evaluate(
     score_margins: Counter = Counter()
     class_score_sums = [0] * model.classes
     conditional_sums = [[0] * model.classes for _ in range(model.classes)]
+    use_graded_metrics = common_metrics or objective in _GRADED_OBJECTIVES
+    if use_graded_metrics:
+        from .objectives105 import common_scores
+
+        common_margin = _required_margin("multiclass", margin, model.votes_per_class)
+
+    score_totals: Counter = Counter()
+    prediction_objective = "multiclass" if objective in _GRADED_OBJECTIVES else objective
+    objective_metric = {"cross_entropy": "scaled_cross_entropy", "all_rival": "all_rival_hinge"}.get(objective)
     for inputs, labels in batches:
         size = len(labels)
         trace = forward(model.program, inputs, size)
         scores = classification_scores(model, trace, size)
         result = evaluate_predictions(
             scores, labels, votes_per_class=model.votes_per_class,
-            objective=objective, margin=margin,
+            objective=prediction_objective, margin=margin,
         )
+        if use_graded_metrics:
+            score_totals.update(common_scores(scores, labels, margin=common_margin))
         examples += result.observed
         correct += result.correct
         loss += result.loss
@@ -213,7 +239,8 @@ def evaluate(
         "examples": examples,
         "correct": correct,
         "accuracy": correct / examples,
-        "mean_optimized_loss": loss / examples,
+        "mean_optimized_loss": (score_totals[objective_metric] if objective_metric else loss) / examples,
+        **({f"mean_{key}": value / examples for key, value in score_totals.items()} if use_graded_metrics else {}),
         "mean_correct_minus_competitor": sum(value * count for value, count in score_margins.items()) / examples,
         "tie_rate": ties / examples,
         "predicted_class_counts": predictions,
@@ -243,7 +270,8 @@ def _dense_batch_counts(
     n = len(receiver.sources)
     cursor = 0
     for family, count, enabled in (
-        ("mixer", 2 * n, receiver.train_mixer), ("activation", n + 1, receiver.train_activation),
+        ("mixer", receiver.mixer_bits, receiver.train_mixer),
+        ("activation", receiver.activation_bits, receiver.train_activation),
     ):
         stats = statistics[family]
         stats["stored_entries"] += count
@@ -403,6 +431,7 @@ def train_one_epoch(
     curve_train_batches: Iterable[Batch] | None = None,
     observe_update: Callable[[Model, OptimizerState, BatchUpdate, Batch, int], dict | None] | None = None,
     propagate_inputs: bool = True,
+    common_metrics: bool = False,
 ) -> tuple[Model, dict] | tuple[Model, dict, OptimizerState]:
     """Train one pass, optionally resuming pressure and returning a continuation state."""
     class_diagnostics = study_diagnostics if class_diagnostics is None else class_diagnostics
@@ -488,10 +517,13 @@ def train_one_epoch(
             "fraction": completed / examples,
             "validation": evaluate(
                 current, validation_batches, objective=objective, margin=margin, class_diagnostics=class_diagnostics,
+                common_metrics=common_metrics,
             ),
         }
         if training_probe is not None:
-            checkpoint["training_probe"] = evaluate(current, training_probe, objective=objective, margin=margin)
+            checkpoint["training_probe"] = evaluate(
+                current, training_probe, objective=objective, margin=margin, common_metrics=common_metrics,
+            )
             checkpoint["cumulative_training_cpu_seconds"] = training_cpu
         checkpoints.append(checkpoint)
 
@@ -519,6 +551,8 @@ def train_one_epoch(
         )
         if route_history is not None:
             diagnostics["routing"] = route_history.observe(state, update)
+        if update.adaptation_profile is not None:
+            diagnostics["adaptation"] = update.adaptation_profile.summary()
         if coherence_diagnostics and update.routing_profile is not None:
             profile = update.routing_profile
             diagnostics["candidate_evaluations"] = profile.evaluated_alternatives
@@ -564,6 +598,7 @@ def train_one_epoch(
     trained = replace(model, program=state.program)
     final_train = evaluate(
         trained, train_batches, objective=objective, margin=margin, class_diagnostics=class_diagnostics,
+        common_metrics=common_metrics,
     )
     evidence_scale = 1
     if coherence_diagnostics or return_state:
@@ -590,8 +625,8 @@ def train_one_epoch(
             "encoded_threshold": threshold * evidence_scale,
         } if coherence_diagnostics or return_state else {}),
         **({"routing_summary": route_history.summary(state)} if route_history is not None else {}),
-        "margin": margin if margin is not None else (
-            (model.votes_per_class + 3) // 4 if objective == "multiclass" else (3 * model.votes_per_class + 3) // 4
+        "margin": _required_margin(
+            "multiclass" if objective in _GRADED_OBJECTIVES else objective, margin, model.votes_per_class,
         ),
         "training_cpu_seconds": training_cpu,
         "training_wall_seconds": training_wall,

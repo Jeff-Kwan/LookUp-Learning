@@ -1,5 +1,17 @@
 # Experiment output files
 
+## Step 10.5 MNIST
+
+- [Loss](step105-loss.json.gz) and [all-rival hinge](step105-allrival.json.gz) archive the supervision comparisons.
+- [Credit](step105-credit.json.gz), [mixer](step105-mixer.json.gz), [coherence](step105-coherence.json.gz), [centering](step105-centered.json.gz), and [greedy](step105-greedy.json.gz) archive the propagation and adaptation comparisons.
+- [One-epoch seed confirmations](step105-confirmation.json.gz), [partial continuations](step105-long-partial.json.gz), [combined continuations](step105-long-combined.json.gz), [full top-one](step105-long-top-one.json.gz), and [sparse reference](step105-sparse-reference.json.gz) index the follow-up runs.
+- [Seed 43 mixer continuation](step105-long-confirmation43.json.gz) and [seed 44 mixer continuation](step105-long-confirmation44.json.gz) archive the two additional paired five-epoch runs.
+- [Objective](step105-objective-probe.json.gz), [credit](step105-credit-probe.json.gz), [adaptation kernel](step105-adaptation-kernel.json), and [early offset](step105-early-offset.json) contain probe records.
+- [Representation](step105-representation-probe.json) contains mixer contribution and kernel profiles. [Centered geometry](step105-centered-geometry.json) and [coherence replay](step105-coherence-replay.json.gz) contain paired proposal traces.
+- [Deferred mixer edits](step105-deferred-probe.json) contains candidate histories, remaining pressure, and exact replayed gains.
+- [One-epoch curve data](step105-loss-curves.json) and [five-epoch curve data](step105-five-epoch-curves.json) contain the normalized plot inputs.
+- [Model files](step105-models/README.md) and [training checkpoints](step105-checkpoints/README.md) index executable circuits and optimizer states.
+
 ## Step 10 MNIST
 
 - [`step10-kernel.json.gz`](step10-kernel.json.gz) contains packed kernel timings, scalar comparisons, and storage accounting.

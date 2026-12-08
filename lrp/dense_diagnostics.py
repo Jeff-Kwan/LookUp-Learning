@@ -113,7 +113,8 @@ def _receiver_geometry(cell, frozen, edges, stages, size, original):
     codes = cell.mixer_codes
     kinds = Counter(codes)
     kind_names = ("constant_zero", "negation", "identity", "constant_one")
-    transitions = (cell.activation ^ (cell.activation >> 1)) & ((1 << fan_in) - 1)
+    count_limit = cell.activation_bits - 1
+    transitions = (cell.activation ^ (cell.activation >> 1)) & ((1 << count_limit) - 1)
     possible = set(counts)
     reachable_transitions = sum((transitions >> k) & 1 for k in range(min(counts), max(counts)))
     both_visited_variation = sum((transitions >> k) & 1 for k in counts if k + 1 in possible)
@@ -124,7 +125,7 @@ def _receiver_geometry(cell, frozen, edges, stages, size, original):
         mask.bit_count() * (((transitions >> count) & 1) + (bool(count) and ((transitions >> (count - 1)) & 1)))
         for count, mask in occupied
     )
-    adjacent_possible = sum(mask.bit_count() * (int(count < fan_in) + int(count > 0)) for count, mask in occupied)
+    adjacent_possible = sum(mask.bit_count() * (int(count < count_limit) + int(count > 0)) for count, mask in occupied)
     ones = frozen.output.bit_count()
     shape_errors = _nearest_shapes(cell.activation, occupied, size)
     changed = Counter()
@@ -132,12 +133,13 @@ def _receiver_geometry(cell, frozen, edges, stages, size, original):
         for old, new in zip(original.mixer_codes, codes, strict=True):
             changed[kind_names[old] + "_to_" + kind_names[new]] += 1
     return {
-        "fan_in": fan_in, "valid_count_addresses": fan_in + 1,
-        "arithmetically_unreachable_addresses": kinds[0] + kinds[3],
+        "fan_in": fan_in, "valid_count_addresses": cell.activation_bits,
+        "arithmetically_unreachable_addresses": count_limit - kinds[1] - kinds[2],
+        **({"centered_offset": cell.centered_offset} if cell.centered_offset is not None else {}),
         "count_histogram": [[k, h.bit_count()] for k, h in occupied],
         "visited_count_addresses": len(counts), "count_min": min(counts), "count_max": max(counts),
         "full_activation_transitions": transitions.bit_count(),
-        "normalized_full_activation_variation": transitions.bit_count() / fan_in,
+        "normalized_full_activation_variation": transitions.bit_count() / count_limit,
         "visited_interval_transitions": reachable_transitions,
         "occupied_adjacent_transitions": both_visited_variation,
         "adjacent_sensitivity_fraction": adjacent_changes / adjacent_possible if adjacent_possible else 0.0,
@@ -364,28 +366,36 @@ def dense_snapshot(model, inputs, labels, *, initial=None, credit_merge=None, sa
 def _count_displacement(old, new, trace, full, size, frozen_counts):
     rise_masks, fall_masks = [], []
     component_variance = 0.0
-    old_word, new_word = old.mixer, new.mixer
-    for source in old.sources:
-        changed = (old_word ^ new_word) & 3
-        if changed:
-            sample = trace[source]
-            zero, one = full ^ sample, sample
-            rise = (zero if changed & new_word & 1 else 0) | (one if changed & new_word & 2 else 0)
-            fall = (zero if changed & old_word & 1 else 0) | (one if changed & old_word & 2 else 0)
-            increases, decreases = rise.bit_count(), fall.bit_count()
-            component_variance += (increases + decreases) / size - ((increases - decreases) / size) ** 2
-            if rise or fall:
-                rise_masks.append(rise)
-                fall_masks.append(fall)
-        old_word >>= 2
-        new_word >>= 2
+    changed_vectors = 0
+    for source, old_code, new_code in zip(old.sources, old.mixer_codes, new.mixer_codes, strict=True):
+        changed = old_code ^ new_code
+        if not changed:
+            continue
+        one = trace[source]
+        zero = full ^ one
+        if old.centered_offset is None:
+            stride = 1
+            rise = (zero if changed & new_code & 1 else 0) | (one if changed & new_code & 2 else 0)
+            fall = (zero if changed & old_code & 1 else 0) | (one if changed & old_code & 2 else 0)
+        else:
+            change = (new_code >> 1) - (new_code & 1) - (old_code >> 1) + (old_code & 1)
+            if not change:
+                continue
+            stride = abs(change)
+            rise, fall = (one, zero) if change > 0 else (zero, one)
+        increases, decreases = rise.bit_count(), fall.bit_count()
+        component_variance += stride * stride * ((increases + decreases) / size - ((increases - decreases) / size) ** 2)
+        if rise or fall:
+            changed_vectors += 1
+            rise_masks.extend((rise,) * stride)
+            fall_masks.extend((fall,) * stride)
     rises = decode_counts(count_planes(rise_masks), size)
     falls = decode_counts(count_planes(fall_masks), size)
     affected = tuple(a + b for a, b in zip(rises, falls, strict=True))
     net = tuple(a - b for a, b in zip(rises, falls, strict=True))
     absolute = tuple(map(abs, net))
     per_row_ratios = [displacement / count for displacement, count in zip(absolute, affected, strict=True) if count]
-    pairs = len(rise_masks) * (len(rise_masks) - 1) // 2
+    pairs = changed_vectors * (changed_vectors - 1) // 2
     net_variance = pvariance(net)
     count_variance = pvariance(frozen_counts)
     signed_total = sum(net)
@@ -402,7 +412,8 @@ def _count_displacement(old, new, trace, full, size, frozen_counts):
         "mean_displacement_over_frozen_count_sd": (
             displacement_total / (size * count_variance ** 0.5) if count_variance else None
         ),
-        "changed_contribution_vectors": len(rise_masks),
+        "changed_contribution_vectors": changed_vectors,
+        **({"count_coordinate": "centered_bipolar"} if old.centered_offset is not None else {}),
         "net_displacement_variance": net_variance,
         "sum_individual_change_variance": component_variance,
         "sum_pair_covariance": (net_variance - component_variance) / 2,
@@ -453,16 +464,33 @@ def _local_replay(old, new, signal, trace, size, full, weight, pressure, thresho
     return result
 
 
-def _global_replay(model, inputs, labels, size, old_trace, old_loss, old_predictions, program):
+def _global_replay(model, inputs, labels, size, old_trace, old_loss, old_predictions, program,
+                   *, objective="multiclass", common_baseline=None):
     trace = forward(program, inputs, size)
-    loss = sum(example_losses(model, trace, labels))
+    scores = classification_scores(model, trace, size)
+    common_delta = {}
+    if common_baseline is not None:
+        from .objectives105 import common_scores
+
+        common_delta = {key: value - common_baseline[key] for key, value in common_scores(scores, labels).items()}
+        loss_delta = common_delta[_OBJECTIVE_SCORE_KEYS[objective]]
+    else:
+        loss_delta = sum(example_losses(model, trace, labels)) - old_loss
     output_differences = tuple(old_trace[signal] ^ trace[signal] for signal in program.outputs)
-    predictions = predict_classes(classification_scores(model, trace, size))
+    predictions = predict_classes(scores)
     return {
-        "loss_delta": loss - old_loss,
+        "loss_delta": loss_delta,
+        **({"common_metric_deltas": common_delta} if common_delta else {}),
         "changed_head_vote_positions": sum(mask.bit_count() for mask in output_differences),
         "changed_prediction_rows": sum(a != b for a, b in zip(old_predictions, predictions, strict=True)),
     }
+
+
+_OBJECTIVE_SCORE_KEYS = {
+    "multiclass": "max_hinge",
+    "cross_entropy": "scaled_cross_entropy",
+    "all_rival": "all_rival_hinge",
+}
 
 
 def _select_changed_receivers(changed, before, after, stages, limit, seed):
@@ -489,7 +517,8 @@ def _select_changed_receivers(changed, before, after, stages, limit, seed):
 
 
 def dense_update_probe(model, before, after, inputs, labels, *, preferences=None, weights=None,
-                       credit_merge="consensus", threshold=32, sample_limit=8, seed=1003):
+                       credit_merge="consensus", threshold=32, sample_limit=8, seed=1003,
+                       objective="multiclass", compare_metrics=False):
     """Cross-score actual simultaneous edits without changing the program or optimizer."""
     size = len(labels)
     if not size or sample_limit < 0:
@@ -500,8 +529,16 @@ def dense_update_probe(model, before, after, inputs, labels, *, preferences=None
     full = batch_mask(size)
     cache = {}
     trace = forward(old_program, inputs, size, aggregation_cache=cache)
-    old_loss = sum(example_losses(model, trace, labels))
-    old_predictions = predict_classes(classification_scores(model, trace, size))
+    scores = classification_scores(model, trace, size)
+    old_predictions = predict_classes(scores)
+    baseline = None
+    if compare_metrics or objective != "multiclass":
+        from .objectives105 import common_scores
+
+        baseline = common_scores(scores, labels)
+        old_loss = baseline[_OBJECTIVE_SCORE_KEYS[objective]]
+    else:
+        old_loss = sum(example_losses(model, trace, labels))
     old_model = replace(model, program=old_program)
     _, _, stages = _graph_context(old_model)
 
@@ -533,13 +570,16 @@ def dense_update_probe(model, before, after, inputs, labels, *, preferences=None
         "head": replace(old_program, cells=tuple(head)),
         "complete": new_program,
     }
-    replays = {
-        key: _global_replay(old_model, inputs, labels, size, trace, old_loss, old_predictions, program)
-        for key, program in variants.items()
-    }
+    def replay(program):
+        return _global_replay(
+            old_model, inputs, labels, size, trace, old_loss, old_predictions, program,
+            objective=objective, common_baseline=baseline,
+        )
+
+    replays = {key: replay(program) for key, program in variants.items()}
     deltas = {name: value["loss_delta"] for name, value in replays.items()}
     samples = _select_changed_receivers(changed, old_program, new_program, stages, sample_limit, seed)
-    scale = AGREEMENT_SCALE if credit_merge in ("signed-normalized", "local-normalized") else 1
+    scale = AGREEMENT_SCALE if credit_merge.endswith("-normalized") else 1
     if samples and preferences is None and weights is None:
         preferences, weights, scale, _, _ = _credit(old_model, trace, labels, cache, credit_merge)
     if credit_merge == "signed-sign":
@@ -556,13 +596,9 @@ def dense_update_probe(model, before, after, inputs, labels, *, preferences=None
         local[signal] = row
         isolated_cells[offset] = new
         program = replace(old_program, cells=tuple(new if i == offset else cell for i, cell in enumerate(old_program.cells)))
-        isolated_losses[signal] = _global_replay(
-            old_model, inputs, labels, size, trace, old_loss, old_predictions, program,
-        )["loss_delta"]
+        isolated_losses[signal] = replay(program)["loss_delta"]
     group_program = replace(old_program, cells=tuple(isolated_cells))
-    group_delta = _global_replay(
-        old_model, inputs, labels, size, trace, old_loss, old_predictions, group_program,
-    )["loss_delta"] if samples else 0
+    group_delta = replay(group_program)["loss_delta"] if samples else 0
     return {
         "examples": size,
         "frozen_classification_loss": old_loss,

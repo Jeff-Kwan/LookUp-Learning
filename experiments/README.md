@@ -11,6 +11,11 @@
 | [`step09_learning.py`](step09_learning.py), [`step09_probe.py`](step09_probe.py) | Run packed credit, coherent instruction, and operand access comparisons and frozen probes |
 | [`step10_learning.py`](step10_learning.py), [`epoch_data.py`](epoch_data.py), [`training_checkpoint.py`](training_checkpoint.py) | Run fixed-protocol dense learning, prepare shared epoch orders, and persist executable and optimizer state |
 | [`step10_kernel.py`](step10_kernel.py), [`step10_diagnostics.py`](step10_diagnostics.py), [`step10_replay.py`](step10_replay.py), [`step10_curves.py`](step10_curves.py) | Benchmark dense arithmetic, reconstruct selected frozen and actual updates, and render curves |
+| [`step105_learning.py`](step105_learning.py), [`step105_curves.py`](step105_curves.py) | Run or resume the matched dense and sparse conditions, export curve data, and render plots |
+| [`step105_objective_probe.py`](step105_objective_probe.py), [`step105_credit_probe.py`](step105_credit_probe.py), [`step105_adaptation_probe.py`](step105_adaptation_probe.py) | Inspect frozen output supervision and internal credit, and benchmark local mixer reconsideration |
+| [`step105_offset_probe.py`](step105_offset_probe.py), [`step105_centered_probe.py`](step105_centered_probe.py), [`step105_coherence_probe.py`](step105_coherence_probe.py) | Replay unary mixer, fixed-threshold centering, and joint mixer and activation proposals |
+| [`step105_representation_probe.py`](step105_representation_probe.py) | Inspect learned mixer contributions and profile packed kernels on fixed batches |
+| [`step105_deferred_probe.py`](step105_deferred_probe.py) | Replay mixer deferrals and verify later edits on frozen batches |
 | [`results/`](results/README.md) | Machine-readable outputs |
 | [`__init__.py`](__init__.py) | Enables module execution from the repository root |
 

@@ -424,7 +424,9 @@ def architecture_summary(model: Model) -> dict:
         **({
             "dense_receivers": len(receivers),
             "dense_mixer_bits": 2 * dense_routes,
-            "dense_activation_bits": dense_routes + len(receivers),
+            "dense_activation_bits": sum(cell.activation_bits for cell in receivers),
+            **({"centered_dense_receivers": sum(cell.centered_offset is not None for cell in receivers)}
+               if any(cell.centered_offset is not None for cell in receivers) else {}),
             "dense_potential_dependencies": dense_routes,
             "dense_nonconstant_connections": sum(
                 ((cell.mixer ^ (cell.mixer >> 1)) & ((1 << (2 * len(cell.sources))) // 3)).bit_count()
@@ -490,7 +492,10 @@ def _encode_node(cell: Node) -> list:
     if isinstance(cell, CountBit):
         return ["count", cell.encoding, cell.bit, *cell.sources]
     if isinstance(cell, DenseReceiver):
-        return ["dense", cell.sources, hex(cell.mixer), hex(cell.activation), cell.train_mixer, cell.train_activation]
+        fields = [cell.sources, hex(cell.mixer), hex(cell.activation), cell.train_mixer, cell.train_activation]
+        if cell.centered_offset is not None:
+            return ["dense_centered", *fields, cell.centered_offset]
+        return ["dense", *fields]
     return ["xor", *cell.sources]
 
 
@@ -507,9 +512,14 @@ def _decode_node(row: list, *, version: int) -> Node:
         return CountBit(tuple(args[2:]), args[1], args[0])
     if version >= 3 and kind == "xor":
         return Xor(tuple(args))
-    if version >= 5 and kind == "dense":
-        sources, mixer, activation, train_mixer, train_activation = args
-        return DenseReceiver(tuple(sources), int(mixer, 16), int(activation, 16), train_mixer, train_activation)
+    if version >= 5 and kind in ("dense", "dense_centered"):
+        if kind == "dense":
+            sources, mixer, activation, train_mixer, train_activation = args
+            offset = None
+        else:
+            sources, mixer, activation, train_mixer, train_activation, offset = args
+            _require_int(offset, "centered receiver offset")
+        return DenseReceiver(tuple(sources), int(mixer, 16), int(activation, 16), train_mixer, train_activation, offset)
     raise ValueError(f"unsupported cell kind {kind!r}")
 
 

@@ -19,6 +19,9 @@
 | [`communication.py`](communication.py) | Grouped and mixed-radix routing, reversible couplings, input retention, and inverses |
 | [`aggregation.py`](aggregation.py) | Packed count planes and exact signed sensitivity for threshold, binary, and Gray encoders |
 | [`objectives.py`](objectives.py) | Integer class scores, margins, and direct output credit |
+| [`objectives105.py`](objectives105.py), [`credit105.py`](credit105.py) | Finite vote interventions, shared classification scoring, and packed graded propagation with optional consumer normalization |
+| [`learning105.py`](learning105.py), [`adaptation105.py`](adaptation105.py) | Graded training batches, mixer edit selection, and conditional activation fitting from frozen input traces |
+| [`centered105.py`](centered105.py), [`diagnostics105.py`](diagnostics105.py) | Matched fixed-threshold initialization and read-only proposal diagnostics |
 | [`training.py`](training.py) | One-epoch training, evaluation, and diagnostics |
 | [`diagnostics.py`](diagnostics.py) | Frozen evidence comparison, representation probes, and same-batch loss changes |
 | [`encoding_diagnostics.py`](encoding_diagnostics.py) | Encoding distinctness, pivotal credit, and joint vote cancellation probes |

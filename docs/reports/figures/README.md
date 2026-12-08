@@ -2,7 +2,10 @@
 
 - `step10-screening-curves.png` plots the fixed training-probe and validation loss for the one-transform activation and parameter-family panel.
 - `step10-five-epoch-curves.png` plots longer-run loss, validation accuracy, and training CPU trajectories.
+- [`step105-loss-curves.png`](step105-loss-curves.png) plots the one-epoch hinge and cross-entropy conditions on shared scoring axes.
+- [`step105-five-epoch-curves.png`](step105-five-epoch-curves.png) plots five-epoch loss and accuracy against updates, examples, and training CPU time.
 
-The [Step 10 report](../step10-dense-programmable-transformations.md) describes
-the conditions and checkpoints. [The curve renderer](../../../experiments/step10_curves.py)
-reads the compressed run archives and writes the figures.
+The [Step 10 report](../step10-dense-programmable-transformations.md) and
+[Step 10.5 report](../step10-5-dense-graded-adaptation.md) identify the conditions and checkpoints.
+The [Step 10 renderer](../../../experiments/step10_curves.py) and
+[Step 10.5 renderer](../../../experiments/step105_curves.py) read the run archives and write the figures.
