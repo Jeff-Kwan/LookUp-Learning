@@ -1,5 +1,10 @@
 # Research figures
 
+- Step 12.5 [collapse chronology](step125-chronology.png) and [paired training and validation](step125-training-validation.png) plot full-partition metrics.
+- Step 12.5 [global controls](step125-global-controls.png), [warm controls](step125-warm-controls.png),
+  [continuations](step125-continuation.png), [seed confirmations](step125-confirmation.png),
+  and [support continuations by seed](step125-support-continuation.png) plot within-epoch validation.
+
 - Step 12.4 [combined reference](step124-reference.png), [shallow widths](step124-scaling.png),
   [shallow activity](step124-shallow-activity.png), and [receiving bases](step124-bases.png) index the shallow panels.
 - Step 12.4 [persistent state](step124-persistent.png), [reversible coupling](step124-reversible.png),

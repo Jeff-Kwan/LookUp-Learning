@@ -1,0 +1,136 @@
+# Quest 3 — Exploring Lookup–Count–Lookup
+
+Quest 3 starts at Step 12.2 with Lookup–Count–Lookup (LCL) as the established architecture. It follows the investigations into LCL's learning rules, programmable representations, scaling, and composition. [Quest 2 traces the discovery and consolidation of LCL](QUEST2.md).
+
+## Step 12.2 — Let statistical support govern executable edits
+
+### Change the meaning of a count before changing the optimizer
+
+Step 12.1 made integer counts the raw inputs to a softmax and exposed
+a sharp change in the size of learning evidence. Step 12.2 asked
+whether an LCL classifier could use those counts directly as class
+evidence. Add-one smoothing gives every class positive probability,
+even when every vote is zero. A hidden-feature intervention still
+changes all affected classes together. Its exact loss difference is
+the terminal wish.
+
+The same frozen network made the numerical change visible. True-class
+output wishes were much smaller under count normalization, and the
+historical pressure threshold admitted no edit on the first 512-image
+probe. A frozen pooled calibration restored early eligibility, then
+the sustained run exposed almost the opposite problem. Many edits
+became affordable at once. The ordinary probabilistic control kept
+changing the mixer on a large scale and lost accuracy after a promising
+first epoch. Absolute pressure can require a different setting when
+the units change, and an accessible setting can still admit a set
+that interacts destructively.
+
+### Tie evidence to examples across the whole executable
+
+We expanded the corrected first and second moments from receiving
+tables to every programmable family. The mixer, receiving LUTs, and
+output all use the same criterion. A supported entry can commit when its
+current wish is favorable. The two moments retain direction and scale
+information even after many weak observations. Retaining them was
+consequential both ways. In a frozen assay, long history sustained
+opportunities that a fresh accumulator missed and blocked other
+candidates whose recent evidence was already strong.
+
+Fixed fan-out addition preserves the relative strength of additive
+wishes across the rows of a bank. In a matched two-bank run, its
+first-bank wishes were exactly one 128th of the raw additive ones.
+After rescaling, statistical eligibility and the sampled commitments
+were identical through 16 updates. This validates the numerical
+relationship on a safe sequential workload. It also clarifies why
+a fixed factor and per-example sensitive-consumer averaging answer
+different questions.
+
+### Separate a useful edit from a useful commitment schedule
+
+Thinning an eligible set reduces expected edit count and the probability
+that many particular edits land together. It did not resolve the
+calibrated absolute arm's large candidate populations. In one frozen
+replay, isolated changes helped the separate batch while their joint
+replacement harmed it.
+
+The statistical learner started with smaller eligible populations.
+On seed 42, deterministic support reached 84.62% after five epochs.
+One-in-64 commitment reached 82.02% with nearly the same cumulative
+edit count. What changed most was when the edits arrived. At batch
+512, increasing the probability to match nominal opportunities per
+example recovered most of the difference from batch 128 while using
+only 540 updates. This separates the example-level unit of evidence
+from the minibatch-level opportunity to install a change.
+
+A two-bank model with fixed fan-out relied materially on its second
+bank. Restoring its initial identity reduced validation accuracy from
+82.12% to 24.74%. Depth still changes the character of useful learning:
+the restored run exposes reliance on the fitted second bank even when
+the gain over an independently trained one-bank model is small.
+
+Across three circuit seeds, the deterministic statistical learner
+averaged 84.98%, compared with 82.06% at one-in-64 and 83.52% for the
+raw-softmax greedy reference. Count CE and raw CE scored the same
+learned programs differently. At fifteen epochs the selected
+deterministic run kept refining and reached 86.24% while the
+calibrated absolute-pressure run finished at 44.62%. Correlated
+random runs also gave a promising one-seed initialization outcome,
+with a final visited sensitivity close to midpoint despite many more
+transitions in the full table.
+
+Our current minimal learner therefore uses normalized count
+supervision, fixed fan-out evidence, and shared example-level
+statistical support. Deterministic commitment is the simplest tested
+rule with sustained results. Probabilistic commitment is still a
+way to change the timing of executable adaptation. Its value depends
+on how many changes qualify and how those changes interact.
+
+[Step 12.2 report](../reports/step12-2-minimal-lcl-learning.md)
+
+## Step 12.3 — Separate the cost of statistics from the behavior they induce
+
+Step 12.2 settled on example-level signed and squared evidence and a simple test before installing an executable edit. Step 12.3 began by asking whether that method was slow in principle. Replaying the tagged model on the same five MNIST epochs located the practical cost in address grouping and moment alignment. Faster binary scaling, an equivalent squared eligibility test with boundary checks, and less rebuilding of moment arrays cut training CPU from 52.34 to 27.72 seconds on the matched host. The entry-level decisions, program, and stored moments agreed. Fixed or unscaled FP32 worked on the narrower probes. Raw softmax exercised the much wider exponent range, so the main learner retained per-entry scaling.
+
+With the numerical method fixed, we could finally compare the two objectives under the same exact statistical rule. Count supervision turned off most of the class votes and learned to suppress rivals. Raw supervision retained more evidence-bearing votes and large constant offsets, creating a relative-score classifier with a different kind of readout. Both relied on learned relationships in the hidden mixer. The loss choice shaped the program even with the same intervention algebra. On the other hand, replacing magnitude history by counts of signs retained that algebra but lost much of its learning behavior. Frozen sign counts admitted many candidates absent under magnitude support. Along their own trajectory, however, they committed fewer useful changes and had worse transfer. Wide counters and an extra grouping pass also made the tested implementation larger and slower.
+
+The batch and support experiments separated the reliability of evidence from when the model can act on it. Lower support let the first bank adapt sooner and more extensively. That behavior helped the shallow model even though sampled gains were often subadditive. At fixed support four, batches of 512 gave similar five-epoch validation performance with one quarter the update opportunities. The examples entering the sums were the same. Each batch size changed which current evidence was positive and which later examples saw newly installed bits.
+
+Midpoint and correlated random runs produced different count interpretations and diversity across seeds, with mixed performance rankings. A stronger controlled lesson came from the two-bank latent comparison. Three programs initially copied exactly the same signals with the same mixers and matching exact source interventions. The unused receiving bits changed what a trial mixer edit could reach. The first moments and eligibility diverged before any program edits, and the fitted second banks learned different dependencies. Restoring them showed that useful later computation grew out of initially identical execution.
+
+Depth then separated three regimes. Two random banks learned, and their useful second-bank receiving functions became largely threshold-like on occupied addresses. Four random banks showed wide approximate credit coverage and diverse features near chance performance. Their earlier-bank wishes agreed much less often with independent end-to-end interventions. Four identity banks learned early, then their representation narrowed as the first bank accumulated many edits. Raw addition reproduced that collapse exactly after accounting for the constant fan-out units. The experiment linked one reason for architectural difficulty to how local changes compose, alongside initialization and eligibility.
+
+The connected controls used the same underlying Lookup–Count–Lookup operation. Accumulating banks added earlier hidden features at greater parameter and propagation cost. XOR provided a fixed path and a correction pathway whose joint source intervention was derived locally. Both pathways were important in the fitted program. Adding an identity bit to the receiving count seeded the same initial execution, but learning could lose sensitivity to that bit, especially near the output. Exact replay caught collective reversals in the failing four-bank chain. That failure motivated the single calibrated comparison of evidence-dependent and uniform stochastic commitments.
+
+The priority rule finished ahead of the matched uniform rule but both forms of stochastic commitment declined, as did the deterministic four-bank chain. A separate frozen history assay found genuinely useful isolated flips held back by older negative evidence, alongside useful edits enabled by continued accumulation. One epoch of exposure as a forgetting half-life recovered many of those candidates on the frozen executable. Trained end to end, the same rule made more edits, narrowed the final representation, and performed worse. Local eligibility and exact isolated gain helped diagnose the failures without predicting the benefit of a new mechanism.
+
+The consolidation is an efficient exact magnitude learner with deterministic commitment and the original programmable operations. Across three circuit seeds the shallow count learner improved with lower support, and batch 512 preserved much of its learning at lower CPU cost. With fifteen epochs and seed 42, support two reached 88.20%. Four-bank XOR improved from 81.30% to 84.94% at the same seed and outscored matched deep sequential models across all three seeds. One XOR confirmation dropped appreciably in the fifth epoch. Its continued performance and the restoration probes establish useful composition in this architecture, alongside the stronger predictive performance of the shallow count learner in this task. Future comparisons inherit the exact statistical reference and the distinction between local edits, jointly installed changes, and independently learned programs.
+
+Pairing full-training and validation accuracy exposed two different failures. Four identity banks fell from 75.65% training and 75.06% validation at epoch two to 41.41% and 41.42% at epoch five. The collapse occurs on seen examples as well. Four random banks and sign history had poor training fit throughout. Raw softmax ended with about the same training accuracy as the shallow count reference after fifteen epochs, but validation lagged by 2.44 points. Its own train–validation gap widened even as both sets improved. This distinguishes the main deep learning failure from the weaker generalization of the raw-trained head on seed 42.
+
+[Step 12.3 report](../reports/step12-3-efficient-learning-and-composition.md)
+
+## Step 12.4 — Grow the shallow reference and test the geometry of individual edits
+
+The lower support threshold and larger batch from Step 12.3 worked together. At width 128, support two with batch 512 retained the same example-level moments while installing changes on a different schedule. It reached 87.50% validation in 13.03 training CPU seconds. The same learning rule benefited from width 256 and width 512, which both improved full-training and validation fit. The wider head read more useful features, although feature covariance did not scale in proportion to the number of bits. The shallow width-512 reference crossed 90% validation on the selected seed in five epochs. Its later count loss kept improving as accuracy largely plateaued.
+
+Boolean receiving bases separated what the program can compute from which transformations are easy to propose. All four codecs began with identical decoded tables and identical upstream wishes. The algebraic basis showed why full expressivity alone does not make an edit useful. On the first batch, its 2,402 supported receiving coefficients were partitioned into even-multiplicity classes on the occupied addresses. Collectively they changed unvisited table entries and left every observed receiving output in place. Hierarchical predicates shared evidence with less cancellation and were the strongest alternative, but point edits fitted better on all three matched seeds. The shared-history reconstruction worked on a frozen function with common history. Independent coefficient resets and changes in the decoded table broke the equivalence.
+
+Persistent accumulating state and reversible coupling tested preservation at two different points in the computation. Persistent state kept earlier features visible to the head and later banks. Both tested widths had poor training fit, despite retaining codes and despite intervention evidence that some learned later banks mattered indirectly. Raw additive indirect credit could overwhelm small direct wishes while agreeing only weakly with exact forcing in early banks. Reversible coupling exactly retained a fixed state's information and initially gave better fits than the other deep structures. It still lost training fit on some trajectories, and longer training on seed 42 fell to 51.66% validation. A model can preserve its codes while degrading the class geometry that makes them useful.
+
+The statistical mechanisms behaved differently on healthy shallow runs than on the failing chain in Step 12.3. Evidence priority improved on rate-matched uniform stochastic commitment on width 512. The deterministic reference remained cheaper and had better count CE. In the algebraic arm, both stochastic rules broke the opening cancellation and improved validation accuracy. The point learner still had the strongest overall fit at the same width. Starting with identical healthy width-512 histories after epoch five, a one-epoch half-life improved final validation from 90.04% to 90.56% and lowered count CE. It also increased turnover and CPU, and the short frozen test did not trace that gain to useful stale opposition alone.
+
+The simplest supported default is a shallow point-basis program with deterministic magnitude history and count supervision. Width is a useful capacity knob. Equal expressive capacity across bases and exact information preservation across blocks establish mathematical properties, while train and validation trajectories establish whether the learner actually discovers stable predictive computation. The healthy continuation supports testing exposure weighting further as a specific refinement, with its current benefit measured on one circuit seed.
+
+[Step 12.4 report](../reports/step12-4-boolean-learning-geometry.md)
+
+## Step 12.5 — Distinguish useful local edits from useful collective learning
+
+Step 12.4 left a puzzle. Reversible coupling could produce useful class structure and preserve the cardinality of its state while deep training still deteriorated. We reconstructed the successful seed-42 model through epoch four, saved its exact executable and statistical moments, and followed the collapse inside the next epoch. Full-training accuracy fell with validation. Class margins narrowed and count CE rose. First-bank source-credit signs still agreed with exact interventions. During the acute decline, the first-bank mixer installed hundreds of edits per update, displacing more computation as the effects propagated through depth.
+
+The frozen probes separated three meanings of useful evidence. The approximate wish for an individual signal could agree with exact forcing. An isolated executable flip could improve the complete classifier on the fitting batch. The complete set of such flips could still damage fitting or fail to transfer to disjoint training examples. Before the steepest decline, a full update helped fitting while harming separate examples. Other full updates harmed both, and removing the first bank removed both harms in two sampled windows. Exact same-mask counterfactuals showed how positive individual gains could cancel or reverse when installed together. Independent-example effects also revealed useful edits held back by retained negative evidence, alongside old support that remained useful. Evidence age was insufficient to decide which was which.
+
+We then changed the learning dynamics from the same healthy executable. A full provisional forward pass that required a strict decrease on the fitting minibatch preserved the existing solution and made six small improvements in epoch five. It accepted nothing later. From initialization the same policy learned for one epoch and then stalled on all three seeds. Alternating mixer and receiver commitments also deteriorated, as did the matched opportunity control. Recomputing receiver and head evidence after installing the actual mixer proposal helped these families on each sampled second substep, but did not offset the largest first-step losses. The finite-step identity explained realized receiver changes in both orders. Its attributions diverged from exact effects of removing individual edits from a collective proposal.
+
+The strongest sustained change used the original learning algorithm with global support four from initialization. Five-epoch validation at batch 512 improved on all three circuit seeds. The seed-42 continuation reached 87.79% full-training and 87.20% validation at epoch fifteen, compared with 50.97% and 51.66% with support two. The longer confirmations put a limit on that result. Seed 43 reached 86.32% validation in epoch fourteen and fell to 66.56% in epoch fifteen. Seed 44 finished at 78.02%. Applying support four after the healthy checkpoint also helped for several epochs before the program deteriorated and partially recovered. How the program and history formed mattered. We retain the shallow statistical learner as the stable reference and use the from-initialization support-four coupling run as the deep reference for studying collective updates. The evidence identifies several ways that accurate local credit can fail without establishing a single cause or a general acceptance rule.
+
+[Step 12.5 report](../reports/step12-5-collective-learning-stability.md)

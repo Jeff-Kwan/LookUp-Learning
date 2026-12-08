@@ -262,7 +262,7 @@ class GlobalAdaptation:
         self.states = {}
         self._rng = np.random.Generator(np.random.PCG64(seed))
 
-    def _propose(self, bits, batch, previous, probability, *, observation=None):
+    def _propose(self, bits, batch, previous, probability, *, observation=None, reset=True):
         bits = np.asarray(bits)
         if (bits.shape != batch.signed.shape or bits.shape != batch.squared.shape
                 or bits.shape != batch.exponent.shape or bits.dtype.kind not in "bui"
@@ -306,12 +306,14 @@ class GlobalAdaptation:
             # Holding a deferred entry at H avoids unbounded banked pressure.
             retained = np.where(accepted, np.float32(0), np.minimum(support, self.threshold))
             moments = None
-        else:
+        elif reset:
             if support is None and accepted.any():
                 committed_moments = advanced.signed[accepted], advanced.squared[accepted]
             # Only a merge owns all its arrays. A fresh observation still
             # references the caller's current evidence and opposing sum.
             moments = retained = advanced.reset(accepted, in_place=previous is not None)
+        else:
+            moments = retained = advanced
         observed = batch.squared > 0
         observed_count = int(np.count_nonzero(observed))
         positive_count = int(np.count_nonzero(positive))

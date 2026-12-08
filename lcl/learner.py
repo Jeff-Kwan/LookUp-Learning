@@ -60,6 +60,8 @@ class ArrayUpdate:
     head_result: object
     timing: dict
     entries: dict | None = None
+    transitions: tuple = ()
+    collective: dict | None = None
 
 
 def _words(rows):
@@ -290,10 +292,19 @@ class ArrayTrainer:
     def step(self, batch, *, eta=None):
         if self.model.connectivity != "sequential" and self.adaptation is None:
             raise ValueError("connected banks require global adaptation")
+        frozen, fitting, direct, timing = self._learning_trace(batch)
+        if self.adaptation is not None:
+            return self._global_step(frozen, fitting, direct, timing, eta)
+        if eta is not None:
+            raise ValueError("an update probability is only used for global adaptation")
+        return self._greedy_step(frozen, fitting, direct, timing)
+
+    def _learning_trace(self, batch, *, banks=None, head_bits=None):
+        """Obtain local learning evidence in the supplied executable context."""
         inputs, labels = batch
         timing = {}
         start = process_time()
-        frozen = self.forward(inputs, timing=timing)
+        frozen = self.forward(inputs, timing=timing, banks=banks, head_bits=head_bits)
         after_forward = process_time()
         direct = self.head.direct(frozen.head, labels, self.objective)
         after_direct = process_time()
@@ -309,11 +320,7 @@ class ArrayTrainer:
             backward_graded=after_backward - after_direct,
             body_backward=after_backward - after_terminal,
         )
-        if self.adaptation is not None:
-            return self._global_step(frozen, fitting, direct, timing, eta)
-        if eta is not None:
-            raise ValueError("an update probability is only used for global adaptation")
-        return self._greedy_step(frozen, fitting, direct, timing)
+        return frozen, fitting, direct, timing
 
     def _greedy_step(self, frozen, fitting, direct, timing):
         after_backward = process_time()
@@ -374,7 +381,8 @@ class ArrayTrainer:
         """Return the ordinary count-indexed table after receiving adaptation."""
         return proposal.bits
 
-    def _global_step(self, frozen, fitting, direct, timing, eta):
+    def _global_evidence(self, frozen, fitting, direct, timing, *, banks=None, head_bits=None, kinds=None):
+        """Reduce the selected parameter families using one frozen trace."""
         if self.policy == "sign":
             from .sign_history import mixer_sign_evidence as mixer_moments
             from .sign_history import output_sign_evidence as output_moments
@@ -383,17 +391,19 @@ class ArrayTrainer:
             from .adaptation import mixer_moments, output_moments, receiving_moments
 
         started = process_time()
+        banks = self.banks if banks is None else banks
+        head_bits = self.head_bits if head_bits is None else head_bits
         families, evidence = {}, []
         mixer_cpu = activation_cpu = 0.0
-        for index, (bank, trace, fitted) in enumerate(zip(self.banks, frozen.banks, fitting, strict=True)):
+        for index, (bank, trace, fitted) in enumerate(zip(banks, frozen.banks, fitting, strict=True)):
             clock = process_time()
             mixer = None
-            if bank.mixer_pressure is not None:
+            if bank.mixer_pressure is not None and (kinds is None or "mixer" in kinds):
                 mixer = mixer_moments(trace, fitted)
                 families[f"bank{index}.mixer"] = (bank.mixer, mixer)
             after_mixer = process_time()
             receiving = None
-            if bank.activation_pressure is not None:
+            if bank.activation_pressure is not None and (kinds is None or "receiving" in kinds):
                 receiving_fitting = fitted
                 if isinstance(trace, ResidualTrace) and trace.receiving_direction is not None:
                     receiving_fitting = fitted * trace.receiving_direction
@@ -405,33 +415,40 @@ class ArrayTrainer:
             activation_cpu += process_time() - after_mixer
             evidence.append((mixer, receiving))
         head_started = process_time()
-        head_evidence = output_moments(frozen.head, direct)
-        families["head"] = (self.head_bits, head_evidence)
+        head_evidence = None
+        if kinds is None or "head" in kinds:
+            head_evidence = output_moments(frozen.head, direct)
+            families["head"] = (head_bits, head_evidence)
         head_cpu = process_time() - head_started
         families = self._history_inputs(frozen, fitting, direct, families)
-        after_evidence = process_time()
-        entries = self.adaptation.step(families, eta=eta)
+        timing.update(
+            entry_evidence=process_time() - started,
+            mixer_entry_evidence=mixer_cpu,
+            activation_entry_evidence=activation_cpu,
+            head_entry_evidence=head_cpu,
+        )
+        return families, (*evidence, head_evidence)
 
-        # The adapter has proposed all families from one trace. Publish each
-        # replacement only after all evidence and Bernoulli draws are complete.
+    def _proposed_executable(self, banks, head_bits, entries):
+        """Construct the replacements without publishing the executable."""
         updated_banks = []
-        for index, bank in enumerate(self.banks):
+        for index, bank in enumerate(banks):
             mixer = entries.get(f"bank{index}.mixer")
             receiving = entries.get(f"bank{index}.receiving")
             updated_banks.append(replace(
                 bank, mixer=bank.mixer if mixer is None else mixer.bits,
                 activation=bank.activation if receiving is None else self._compile_receiving(bank.activation, receiving),
             ))
-        self.banks = updated_banks
-        self.head_bits = entries["head"].bits
-        timing.update(
-            entry_evidence=after_evidence - started,
-            mixer_entry_evidence=mixer_cpu,
-            activation_entry_evidence=activation_cpu,
-            head_entry_evidence=head_cpu,
-            optimizer=process_time() - after_evidence,
-        )
-        return ArrayUpdate(frozen, fitting, (*evidence, head_evidence), (), entries["head"], timing, entries)
+        return updated_banks, head_bits if "head" not in entries else entries["head"].bits
+
+    def _global_step(self, frozen, fitting, direct, timing, eta):
+        families, evidence = self._global_evidence(frozen, fitting, direct, timing)
+        started = process_time()
+        entries = self.adaptation.step(families, eta=eta)
+        # Publish only once the adapter has proposed every family.
+        self.banks, self.head_bits = self._proposed_executable(self.banks, self.head_bits, entries)
+        timing["optimizer"] = process_time() - started
+        return ArrayUpdate(frozen, fitting, evidence, (), entries["head"], timing, entries)
 
 
 def build_learner(*, input_bits=784, width=128, depth=1, classes=10, seed=42, initialization="random",

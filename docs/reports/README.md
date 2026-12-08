@@ -19,15 +19,19 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 8 Generalized Credit and Adaptive Computational Composition](step08-generalized-credit.md)
 - [Step 9 Coherent Programmable Learning](step09-coherent-programmable-learning.md)
 - [Step 10 Dense Programmable Transformations](step10-dense-programmable-transformations.md)
-- [Step 12.4 Boolean Learning Geometry, Shallow Scaling, and Compositional Learning](step12-4-boolean-learning-geometry.md)
-- [Step 12.3 Efficient Statistical Learning and Computational Composition](step12-3-efficient-learning-and-composition.md)
-- [Step 12.2 Minimal LCL Learning and Statistical Evidence](step12-2-minimal-lcl-learning.md)
-- [Step 12.1 LCL Architectural Consolidation and Numerical Cleanup](step12-1-lcl-consolidation.md)
-- [Step 12 Programmable LUT Layers and Statistical Learning Evidence](step12-programmable-lut-learning.md)
-- [Step 11 Computational Rewrite Synthesis and Functional Optimization Geometry](step11-computational-rewrite-synthesis.md)
-- [Step 10.7 — Methodological consolidation, parallel optimization, and deep credit](step10-7-methodological-consolidation.md) documents the numerical, allocation, depth, and initialization comparisons and the selected learner.
-- [Step 10.6 — Computational consolidation and evidence reconciliation](step10-6-computational-consolidation.md) documents the array learner, numerical and optimizer comparisons, and reproduction commands.
 - [Step 10.5 Graded Supervision and Coherent Dense Adaptation](step10-5-dense-graded-adaptation.md)
+- [Step 10.6 — Computational consolidation and evidence reconciliation](step10-6-computational-consolidation.md) documents the array learner, numerical and optimizer comparisons, and reproduction commands.
+- [Step 10.7 — Methodological consolidation, parallel optimization, and deep credit](step10-7-methodological-consolidation.md) documents the numerical, allocation, depth, and initialization comparisons and the selected learner.
+- [Step 11 Computational Rewrite Synthesis and Functional Optimization Geometry](step11-computational-rewrite-synthesis.md)
+- [Step 12 Programmable LUT Layers and Statistical Learning Evidence](step12-programmable-lut-learning.md)
+- [Step 12.1 LCL Architectural Consolidation and Numerical Cleanup](step12-1-lcl-consolidation.md)
+
+## Quest 3
+
+- [Step 12.2 Minimal LCL Learning and Statistical Evidence](step12-2-minimal-lcl-learning.md)
+- [Step 12.3 Efficient Statistical Learning and Computational Composition](step12-3-efficient-learning-and-composition.md)
+- [Step 12.4 Boolean Learning Geometry, Shallow Scaling, and Compositional Learning](step12-4-boolean-learning-geometry.md)
+- [Step 12.5 Collective Learning Stability and Computational Interference](step12-5-collective-learning-stability.md)
 
 The [figure index](figures/README.md) links to the plots used in the reports.
 
@@ -55,6 +59,7 @@ outputs.
 
 Use `step10-research`, `step105-research`, `step106-research`, and
 `step107-research` for Steps 10 through 10.7. Use `step11-research` and `step12-research` for Steps 11 and 12.
+Use `step125-research` for Step 12.5.
 Use `step124-research`, `step123-research`, and `step122-research` for Steps 12.4, 12.3, and 12.2. Use `step121-research` for the LCL consolidation and
 `step121-architecture-reference` for its intermediate equivalence reference. Start with the matching
 report inside each checkout to access its source links and reproduce its commands.

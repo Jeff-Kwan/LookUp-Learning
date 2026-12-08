@@ -1,6 +1,6 @@
 # Documentation
 
-- [`quests/`](quests/README.md) contains investigation briefs and their completion criteria.
+- [`quests/`](quests/README.md) indexes the research syntheses across all three quests.
 - [`reports/`](reports/README.md) indexes the reports for major investigation steps.
 
 See the [repository README](../README.md) for source and test navigation and the

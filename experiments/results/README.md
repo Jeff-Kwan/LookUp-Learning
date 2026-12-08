@@ -1,5 +1,15 @@
 # Experiment output files
 
+## Step 12.5 MNIST
+
+- [Reference reconstruction](step125-collapse.json.gz) and [chronology](step125-chronology.json.gz) index reference metrics and captured checkpoints.
+- [Proposal replay](step125-replay.json.gz) and [history and finite-step replay](step125-drift.json.gz) contain frozen counterfactuals, evidence comparisons, and receiver attributions.
+- [Late support replay](step125-late-support-replay.json.gz) contains paired replays from the two support-four continuations.
+- [Warm policy replay](step125-policy-replay.json.gz) contains actual committed-mask and substep replays across the staggered policies.
+- [Global controls](step125-global-controls.json.gz), [support confirmation](step125-confirmation-support.json.gz), [acceptance confirmation](step125-confirmation-acceptance.json.gz), and [XOR control](step125-xor-control.json.gz) contain matched training records.
+- [Warm controls](step125-warm-controls.json.gz), [warm continuations](step125-warm-continuation.json.gz), [initialization continuations](step125-cold-continuation.json.gz), [smaller-batch continuation](step125-batch-continuation.json.gz), and [support continuations by seed](step125-confirmation-continuation.json.gz) contain commitment and exposure records.
+- [Plot data](step125-curves.json.gz), [optimizer checkpoints](step125-checkpoints/README.md), and [executable programs](step125-models/README.md) index paired metrics and fitted states.
+
 ## Step 12.4 MNIST
 
 - [Combined reference](step124-reference.json.gz), [shallow widths](step124-scaling.json.gz), [scaling assays](step124-shallow-assays.json.gz),

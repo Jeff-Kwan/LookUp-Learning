@@ -227,7 +227,8 @@ def _stat_restore(data):
 
 def run(condition, data, *, checkpoints, models, early, resume, probes=True,
         builder=build_for, factory=trainer_for, objective_probe=None, restore=True,
-        update_probe=None, representation_probe=None, epoch_probe=None):
+        update_probe=None, representation_probe=None, epoch_probe=None, observer=None,
+        update_metrics=None, separate_probe=None):
     from .step122_diagnostics import evaluate, probe_objectives, probe_update, representation, restore_identity
 
     objective_probe = objective_probe or probe_objectives
@@ -260,6 +261,8 @@ def run(condition, data, *, checkpoints, models, early, resume, probes=True,
     cumulative_examples = sum(row["examples"] for row in history)
     cumulative_updates = sum(row["updates"] for row in history)
     cumulative_cpu = sum(row["training_cpu_seconds"] for row in history)
+    if observer is not None and not history:
+        observer(trainer, config, data.metadata, initial, history, 1, 1, 0, 0, None)
     for epoch in range(len(history), len(data.train)):
         timing = Counter()
         observations = []
@@ -294,11 +297,17 @@ def run(condition, data, *, checkpoints, models, early, resume, probes=True,
 
             assay = process_time()
             step = cumulative_updates + number
+            if observer is not None:
+                observer(trainer, config, data.metadata, initial, history, epoch + 1, number + 1,
+                         step, cumulative_examples + examples, update)
             row = {"updates": step, "batch": len(batch[1]), "families": tracker.record(update, step, sampled=sample)}
+            if update_metrics is not None:
+                row.update(update_metrics(update))
             if override is not None:
                 row["eta"] = override
             if sample:
-                row["functional"] = update_probe(trainer, before, update, batch, separate, objective=condition.objective)
+                holdout = separate if separate_probe is None else separate_probe(packed_batches, number)
+                row["functional"] = update_probe(trainer, before, update, batch, holdout, objective=condition.objective)
             diagnosis += process_time() - assay
             observations.append(row)
             if number in quarters:
@@ -320,6 +329,9 @@ def run(condition, data, *, checkpoints, models, early, resume, probes=True,
         if epoch_probe is not None:
             history[-1]["frozen_computation"] = epoch_probe(trainer, initial_batch)
         save_checkpoint(checkpoint, trainer, config, data.metadata, initial, history)
+        if observer is not None:
+            observer(trainer, config, data.metadata, initial, history, epoch + 2, 1,
+                     cumulative_updates, cumulative_examples, None)
         if early is not None and epoch == 0:
             save_checkpoint(early / checkpoint.name, trainer, config, data.metadata, initial, history)
         outcome = history[-1]["validation"]

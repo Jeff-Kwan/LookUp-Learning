@@ -28,6 +28,11 @@ training checks require NumPy.
   exact packed execution, and graph intervention and continuation fixtures.
 - [`test_step124_mechanisms.py`](test_step124_mechanisms.py) covers matched frozen calibration,
   inherited history, and resumed stochastic and exposure-weighted updates.
+- [`test_stability.py`](test_stability.py) covers provisional commitment, per-family evidence and history resets,
+  atomicity, and resumed commitment schedules.
+- [`test_step125_replay.py`](test_step125_replay.py) and [`test_step125_drift.py`](test_step125_drift.py)
+  cover paired proposal replay, immutability, retained evidence cohorts, exact receiver decomposition,
+  and leave-one-edit-out effects.
 - [`step05_replay.json`](step05_replay.json) is a historical replay fixture.
   Its runner is available at `step05-research`.
 

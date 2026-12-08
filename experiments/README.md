@@ -5,6 +5,11 @@ input files in `data/mnist` or pass `--data-dir PATH` to the training driver.
 
 | Tool | Function |
 | --- | --- |
+| [`step125_capture.py`](step125_capture.py), [`step125_chronology.py`](step125_chronology.py) | Reconstruct reference runs and index minibatch and epoch checkpoints |
+| [`step125_replay.py`](step125_replay.py), [`step125_drift.py`](step125_drift.py) | Run read-only paired proposal replays, history comparisons, and finite receiver attribution |
+| [`step125_late_support.py`](step125_late_support.py) | Reconstruct and replay matched trained support-four states |
+| [`step125_policy_replay.py`](step125_policy_replay.py) | Reconstruct warm policy transitions and replay committed family and bank masks |
+| [`step125_learning.py`](step125_learning.py), [`step125_figures.py`](step125_figures.py) | Train and resume commitment controls, and assemble paired metrics and plots |
 | [`step124_learning.py`](step124_learning.py), [`step124_curves.py`](step124_curves.py), [`step124_generalization.py`](step124_generalization.py) | Training panels, within-epoch trajectories, and paired full-training and validation metrics |
 | [`step124_shallow.py`](step124_shallow.py), [`step124_basis_diagnostics.py`](step124_basis_diagnostics.py) | Shallow utilization, grouped evidence, receiving-basis replays, and threshold replacements |
 | [`step124_composition.py`](step124_composition.py), [`step124_mechanisms.py`](step124_mechanisms.py) | Connected-graph probes, path ablations, frozen priority calibration, and continued exposure weighting |
