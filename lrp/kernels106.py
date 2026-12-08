@@ -164,7 +164,8 @@ def _fitting_weights(weights, shape: tuple[int, int]) -> np.ndarray:
     if array.shape != shape or array.dtype.kind not in "iuf":
         raise ValueError("fitting weights must be real numbers aligned with the trace")
     if array.dtype.kind == "f":
-        array = array.astype(np.float64, copy=False)
+        if array.dtype != np.float32:
+            array = array.astype(np.float64, copy=False)
         if not np.isfinite(array).all():
             raise ValueError("fitting weights must be finite")
     return array
@@ -184,7 +185,7 @@ def mixer_evidence(inputs, u0, u1, d0, d1, weights) -> np.ndarray:
         rho = rho.astype(work_dtype, copy=False)
     joined = np.concatenate((rho * d0, rho * d1), axis=1)
     if not fixed:
-        input_one = joined.T @ inputs.astype(np.float64, copy=False)
+        input_one = joined.T @ inputs.astype(rho.dtype, copy=False)
         totals = joined.sum(axis=0)
     elif joined.dtype.kind == "O":
         input_one = joined.T @ inputs.astype(object)
@@ -208,6 +209,10 @@ def activation_evidence(counts, weights, naddresses: int) -> np.ndarray:
     shape = (addresses.shape[1], naddresses)
     fixed = rho.dtype.kind != "f"
     bound = rho.shape[0] * _max_abs_integer(rho) if fixed else 0
+    if rho.dtype == np.float32:
+        result = np.zeros(shape, dtype=np.float32)
+        np.add.at(result.ravel(), indices.ravel(), rho.ravel())
+        return result
     if not fixed or bound <= 2**53:
         result = np.bincount(indices.ravel(), weights=rho.ravel(), minlength=shape[0] * shape[1]).reshape(shape)
         return result.astype(_int_dtype(bound), copy=False) if fixed else result

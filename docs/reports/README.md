@@ -19,6 +19,7 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 8 Generalized Credit and Adaptive Computational Composition](step08-generalized-credit.md)
 - [Step 9 Coherent Programmable Learning](step09-coherent-programmable-learning.md)
 - [Step 10 Dense Programmable Transformations](step10-dense-programmable-transformations.md)
+- [Step 10.7 — Methodological consolidation, parallel optimization, and deep credit](step10-7-methodological-consolidation.md) documents the numerical, allocation, depth, and initialization comparisons and the selected learner.
 - [Step 10.6 — Computational consolidation and evidence reconciliation](step10-6-computational-consolidation.md) documents the array learner, numerical and optimizer comparisons, and reproduction commands.
 - [Step 10.5 Graded Supervision and Coherent Dense Adaptation](step10-5-dense-graded-adaptation.md)
 

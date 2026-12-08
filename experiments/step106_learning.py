@@ -73,7 +73,8 @@ STAGES = {
 }
 
 
-def _run(condition, data, model_path, *, checkpoint_dir, resume, probes):
+def _run(condition, data, model_path, *, checkpoint_dir, resume, probes, model_factory=build_condition,
+         trainer_factory=None, batch_diagnostic=None):
     from lrp.learning106 import prepare_batch
 
     from .step106_equivalence import trainer_for
@@ -81,7 +82,9 @@ def _run(condition, data, model_path, *, checkpoint_dir, resume, probes):
 
     started_cpu, started_wall = process_time(), perf_counter()
     configuration = asdict(condition)
-    initial = build_condition(condition)
+    if trainer_factory is not None:
+        trainer_for = trainer_factory
+    initial = model_factory(condition)
     checkpoint = checkpoint_dir / f"{condition.name}.json.gz"
     if resume and checkpoint.is_file():
         restored = load_training_checkpoint(checkpoint, configuration=configuration, dataset=data.metadata)
@@ -148,6 +151,8 @@ def _run(condition, data, model_path, *, checkpoint_dir, resume, probes):
             if sampled:
                 assay = process_time()
                 row["observations"] = observe(trainer, before, update, batch)
+                if batch_diagnostic is not None:
+                    row["observations"].update(batch_diagnostic(trainer, update))
                 diagnostic_cpu += process_time() - assay
             batches.append(row)
             if number in quarter:

@@ -1,5 +1,12 @@
 # Experiment output files
 
+## Step 10.7 MNIST
+
+- [FP32 and FP64](step107-precision.json.gz), [greedy and ranked prefix](step107-prefix.json.gz), [credit by depth](step107-depth.json.gz), [initialization](step107-initialization.json.gz), and [identity credit](step107-identity-credit.json.gz) index the matched seed-42 panels.
+- [Precision](step107-precision-confirmation.json.gz), [allocation](step107-prefix-confirmation.json.gz), [depth](step107-depth-confirmation.json.gz), and [initialization](step107-initialization-confirmation.json.gz) index the additional circuit-seed confirmations.
+- [Precision probe](step107-precision-probe.json.gz), [allocation probe](step107-prefix-probe.json), and [composition probe](step107-composition-probe.json.gz) contain frozen-state and restoration measurements.
+- [Trajectory data](step107-curves.json.gz) collects normalized learning records. [Models](step107-models/README.md) and [checkpoints](step107-checkpoints/README.md) index executable and optimizer data.
+
 ## Step 10.6 MNIST
 
 - [Packed profile](step106-packed-profile.json), [packed epoch timing](step106-packed-epoch-timing.json), [array kernels](step106-kernel-probe.json), and [equivalence](step106-equivalence.json) index numerical checks and timing measurements.

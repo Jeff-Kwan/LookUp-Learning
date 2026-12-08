@@ -14,6 +14,10 @@ from .program import Cell
 _EXPONENTS = np.asarray(_EXP_SCORE_GAPS)
 _UP = expm1(BETA)
 _DOWN = expm1(-BETA)
+_BETA32 = np.float32(BETA)
+_EXPONENTS32 = np.exp(-_BETA32 * np.arange(len(_EXPONENTS), dtype=np.float32))
+_UP32 = np.expm1(_BETA32)
+_DOWN32 = np.expm1(-_BETA32)
 
 
 @dataclass(frozen=True)
@@ -99,7 +103,9 @@ class ArrayHead:
         zeroes = ((tables >> (addresses & ~self._force)) & 1).astype(np.int8)
         sensitivity = ones - zeroes
         weighted = sensitivity * direct.T[self._edge_owners]
-        dtype = self._q_dtype if direct.dtype.kind in "iu" else np.float64
+        dtype = self._q_dtype if direct.dtype.kind in "iu" else (
+            np.float32 if direct.dtype == np.float32 else np.float64
+        )
         shape = (self._width, len(trace.votes))
         numerator = np.zeros(shape, dtype=dtype)
         mass = np.zeros(shape, dtype=self._mass_dtype)
@@ -116,13 +122,19 @@ class ArrayHead:
         if direct.shape != trace.addresses.shape:
             raise ValueError("entry evidence needs one value per vote and row")
         groups = (self._pattern_offsets + trace.addresses.T).ravel()
-        evidence = np.bincount(groups, weights=direct.T.ravel(), minlength=8 * len(trace.tables))
+        flat = direct.T.ravel()
+        entries = 8 * len(trace.tables)
+        if direct.dtype == np.float32:
+            evidence = np.zeros(entries, dtype=np.float32)
+            np.add.at(evidence, groups, flat)
+            return evidence.reshape(len(trace.tables), 8)
+        evidence = np.bincount(groups, weights=flat, minlength=entries)
         # Direct Q16 credit is bounded by 16, so each histogram can
         # accumulate in float64 exactly through batch sizes up to 2**49.
         if direct.dtype.kind in "iu":
             if len(direct) * AGREEMENT_SCALE > 2**53:
-                result = np.zeros(8 * len(trace.tables), dtype=np.int64)
-                np.add.at(result, groups, direct.T.ravel())
+                result = np.zeros(entries, dtype=np.int64)
+                np.add.at(result, groups, flat)
                 return result.reshape(len(trace.tables), 8)
             evidence = evidence.astype(np.int64)
         return evidence.reshape(len(trace.tables), 8)
@@ -147,8 +159,11 @@ def _q16_cases(zero, one, scores, labels):
     return quantized[:, :, 0], quantized[:, :, 1]
 
 
-def ce_cases(scores, labels, *, fixed: bool) -> tuple[np.ndarray, np.ndarray]:
+def ce_cases(scores, labels, *, fixed: bool, dtype=np.float64) -> tuple[np.ndarray, np.ndarray]:
     """Two finite-intervention cases per class and row, in one chosen unit scale."""
+    dtype = np.dtype(dtype)
+    if dtype not in (np.dtype(np.float32), np.dtype(np.float64)) or (fixed and dtype == np.float32):
+        raise ValueError("CE supports float32, float64, or the established float64-derived Q16 cases")
     scores = np.asarray(scores)
     labels = np.frombuffer(labels, dtype=np.uint8) if isinstance(labels, bytes) else np.asarray(labels)
     if (scores.ndim != 2 or scores.shape[1] < 2 or scores.dtype.kind not in "iu"
@@ -159,30 +174,39 @@ def ce_cases(scores, labels, *, fixed: bool) -> tuple[np.ndarray, np.ndarray]:
     if np.any(labels < 0) or np.any(labels >= scores.shape[1]):
         raise ValueError("class label is outside the class range")
     gaps = scores.max(axis=1, keepdims=True) - scores
-    if np.all(gaps < len(_EXPONENTS)):
-        exponents = _EXPONENTS[gaps]
+    single = dtype == np.float32
+    exponents_table = _EXPONENTS32 if single else _EXPONENTS
+    beta, up, down = (_BETA32, _UP32, _DOWN32) if single else (BETA, _UP, _DOWN)
+    if np.all(gaps < len(exponents_table)):
+        exponents = exponents_table[gaps]
     else:
-        exponents = np.exp(-BETA * gaps)
+        exponents = np.exp(-beta * gaps.astype(dtype, copy=False))
     normalizer = exponents.sum(axis=1, keepdims=True)
     rows = np.arange(len(labels))
-    remainder = normalizer[:, 0] - exponents[rows, labels]
-    cancelled = np.flatnonzero(remainder == 0)
-    if len(cancelled):
-        alternatives = exponents[cancelled]
-        alternatives[np.arange(len(cancelled)), labels[cancelled]] = 0
-        remainder[cancelled] = alternatives.sum(axis=1)
+    if single:
+        # Directly sum the rivals to avoid cancellation in 1-p(correct).
+        alternatives = exponents.copy()
+        alternatives[rows, labels] = 0
+        remainder = alternatives.sum(axis=1)
+    else:
+        remainder = normalizer[:, 0] - exponents[rows, labels]
+        cancelled = np.flatnonzero(remainder == 0)
+        if len(cancelled):
+            alternatives = exponents[cancelled]
+            alternatives[np.arange(len(cancelled)), labels[cancelled]] = 0
+            remainder[cancelled] = alternatives.sum(axis=1)
     probabilities = exponents / normalizer
     correct_complement = remainder / normalizer[:, 0]
-    zero = -np.log1p(probabilities * _UP) / BETA
-    one = np.log1p(probabilities * _DOWN) / BETA
-    zero[rows, labels] = -np.log1p(correct_complement * _DOWN) / BETA
-    one[rows, labels] = np.log1p(correct_complement * _UP) / BETA
+    zero = -np.log1p(probabilities * up) / beta
+    one = np.log1p(probabilities * down) / beta
+    zero[rows, labels] = -np.log1p(correct_complement * down) / beta
+    one[rows, labels] = np.log1p(correct_complement * up) / beta
     return _q16_cases(zero, one, scores, labels) if fixed else (zero, one)
 
 
-def direct_ce(scores, labels, votes, *, fixed: bool) -> np.ndarray:
+def direct_ce(scores, labels, votes, *, fixed: bool, dtype=np.float64) -> np.ndarray:
     """Broadcast each shared class case only to votes in that population."""
-    zero, one = ce_cases(scores, labels, fixed=fixed)
+    zero, one = ce_cases(scores, labels, fixed=fixed, dtype=dtype)
     batch, classes = zero.shape
     if votes.ndim != 2 or votes.shape[0] != batch or votes.shape[1] % classes:
         raise ValueError("vote matrix must align with complete class populations")
@@ -209,6 +233,10 @@ def fit_credit(numerator, mass, *, fixed: bool) -> np.ndarray:
             quotient, remainder = np.divmod(np.abs(numerator), valid_mass)
         rounded = quotient + (remainder >= valid_mass - remainder)
         return np.where(supported, np.sign(numerator) * rounded, 0).astype(np.int16)
+    if numerator.dtype == np.float32:
+        # dtype on the ufunc prevents the integer path mass from widening the divide.
+        return np.divide(numerator, mass, out=np.zeros(numerator.shape, dtype=np.float32),
+                         where=supported, dtype=np.float32)
     return np.divide(numerator, mass, out=np.zeros(numerator.shape, dtype=np.float64), where=supported)
 
 

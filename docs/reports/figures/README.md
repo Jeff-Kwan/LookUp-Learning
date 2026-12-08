@@ -1,5 +1,6 @@
 # Research figures
 
+- [Step 10.7 precision and allocation](step107-precision-allocation.png) and [depth and composition](step107-depth-composition.png) index the Step 10.7 trajectory figures.
 - [Step 10.6 greedy curves](step106-greedy-curves.png) and [reconciliation curves](step106-reconciliation-curves.png) show the learning trajectories indexed by the Step 10.6 report.
 - `step10-screening-curves.png` plots the fixed training-probe and validation loss for the one-transform activation and parameter-family panel.
 - `step10-five-epoch-curves.png` plots longer-run loss, validation accuracy, and training CPU trajectories.

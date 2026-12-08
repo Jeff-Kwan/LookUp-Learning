@@ -20,3 +20,5 @@
 Run the suite from the repository root with `python -m unittest discover -s tests -v`.
 
 - [`test_kernels106.py`](test_kernels106.py), [`test_credit106.py`](test_credit106.py), [`test_optimizer106.py`](test_optimizer106.py), and [`test_learning106.py`](test_learning106.py) cover exact array equivalence, float precision, optimizer rules, and continuation.
+
+- [`test_precision107.py`](test_precision107.py), [`test_prefix107.py`](test_prefix107.py), [`test_composition107.py`](test_composition107.py), and [`test_standard107.py`](test_standard107.py) cover the numerical, proposal, and composition fixtures and the standard learner.

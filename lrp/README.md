@@ -41,3 +41,5 @@
   Model JSON stores executable tables, routes, fixed operations, and architecture metadata.
 
 - [`kernels106.py`](kernels106.py), [`credit106.py`](credit106.py), [`optimizer106.py`](optimizer106.py), and [`learning106.py`](learning106.py) implement regular dense array execution, graded learning, and executable pressure transitions.
+
+- [`standard107.py`](standard107.py) exposes the standard dense learner. [`composition107.py`](composition107.py) adds exact sequential identity and explicit XOR pathways. [`prefix107.py`](prefix107.py) contains the ranked-prefix reference.

@@ -104,7 +104,8 @@ class Turnover:
                 key: (max if key == "pressure_max" else sum)(r.metrics[family][key] for r in update.dense_results)
                 for key in keys
             }
-        optimizer = {key: sum(fit.metrics[key] for fit in update.dense_results)
+        optimizer = {key: (max if key in ("sequential_edits_max", "prefix_peak_working_bytes") else sum)(
+                         fit.metrics[key] for fit in update.dense_results)
                      for key in update.dense_results[0].metrics if key not in ("mixer", "activation")}
         families = (
             ("mixer", [(r.mixer_edits, r.mixer_eligible) for r in update.dense_results]),
@@ -177,7 +178,7 @@ def observe(trainer, before, update, batch):
     mixer = delta([replace(old, mixer=new.mixer) for old, new in zip(old_banks, new_banks, strict=True)], old_head)
     activation = delta([replace(old, activation=new.activation) for old, new in zip(old_banks, new_banks, strict=True)], old_head)
     globally_recomputed, _, _ = trainer.backward_credit(
-        final, direct_ce(final.head.scores, labels, final.head.votes, fixed=trainer.fixed))
+        final, direct_ce(final.head.scores, labels, final.head.votes, fixed=trainer.fixed, dtype=trainer.dtype))
     audits = []
     for old, new, f0, f1, result, fitting, new_fitting in zip(
         old_banks, new_banks, frozen.banks, final.banks, update.dense_results, update.fitting[:-1], globally_recomputed, strict=True,

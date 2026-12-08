@@ -9,8 +9,9 @@ import numpy as np
 
 from .kernels106 import activation_evidence as fit_activation
 from .kernels106 import adjacent, exact_matmul, mixer_evidence as fit_mixer
+from .prefix107 import ranked_prefix_receiver
 
-ALLOCATION_POLICIES = ("independent", "top-one", "greedy")
+ALLOCATION_POLICIES = ("independent", "top-one", "greedy", "ranked-prefix")
 PRESSURE_POLICIES = ("original", "residual", "invalidation", "decay")
 DECAY_FACTOR = 2.0 ** (-1.0 / 108)
 
@@ -89,6 +90,8 @@ def _working_arrays(bits, evidence, pressure, threshold, policy):
     if evidence.dtype.kind not in "biuf" or pressure.dtype.kind not in "biuf":
         raise ValueError("evidence and pressure must be real numerical arrays")
     dtype = np.float64 if evidence.dtype.kind == "f" or pressure.dtype.kind == "f" else np.int64
+    if evidence.dtype == pressure.dtype == np.float32:
+        dtype = np.float32
     if threshold <= 0 or not np.isfinite(threshold):
         raise ValueError("threshold must be positive and finite")
     # The study's Q16 evidence and pressure fit comfortably in the signed
@@ -192,7 +195,10 @@ def _greedy_receiver(inputs, counts, activation, fitting, bits, opposing, old, e
             # input. BLAS evaluates two exact integer contractions in float64.
             visit_mask = inputs[:, candidates // 2].T == (candidates % 2)[:, None]
             numeric_max = int(np.abs(fitting).max(initial=0)) * len(fitting)
-            dtype = np.float64 if fitting.dtype.kind == "f" or numeric_max <= 2**53 else np.int64
+            if fitting.dtype.kind == "f":
+                dtype = fitting.dtype
+            else:
+                dtype = np.float64 if numeric_max <= 2**53 else np.int64
             visits = np.ascontiguousarray(visit_mask, dtype=dtype)
         gains = _marginals(current, activation, fitting, visits, ~bits) - edit_cost
         gains[~remaining] = -1
@@ -208,26 +214,44 @@ def _adjusted_counts(inputs, counts, edits, mixer):
     return counts + shifts.astype(counts.dtype)
 
 
+@dataclass(frozen=True)
+class AllocationWork:
+    marginal_evaluations: int = 0
+    prefix_evaluations: int = 0
+    sequential_edits_max: int = 0
+    prefix_peak_working_bytes: int = 0
+    cpu_seconds: float = 0.0
+
+
 def _eligible_bank(inputs, counts, mixer, activation, fitting, opposition, old, eligible, threshold, allocation):
     """Choose mixer proposals without modifying the frozen trace or optimizer state."""
     if allocation == "independent":
-        return eligible, None, 0, 0.0
+        return eligible, None, AllocationWork()
     if allocation == "top-one":
-        return _top_one(opposition, old, eligible).reshape(mixer.shape), None, 0, 0.0
+        return _top_one(opposition, old, eligible).reshape(mixer.shape), None, AllocationWork()
     started = process_time()
     flat_eligible = eligible.reshape(len(mixer), -1)
     selected = np.zeros_like(flat_eligible)
-    reevaluations = 0
+    marginals = prefixes = sequential = working_bytes = 0
     after = counts.copy()
     for receiver in np.flatnonzero(flat_eligible.any(axis=1)):
-        indices, receiver_counts, examined = _greedy_receiver(
+        arguments = (
             inputs, counts[:, receiver], activation[receiver], fitting[:, receiver], mixer[receiver].ravel(),
             opposition[receiver].ravel(), old[receiver].ravel(), flat_eligible[receiver], threshold,
         )
+        if allocation == "ranked-prefix":
+            proposal = ranked_prefix_receiver(*arguments)
+            indices, receiver_counts = proposal.indices, proposal.counts
+            prefixes += proposal.evaluations
+            working_bytes = max(working_bytes, proposal.peak_working_bytes)
+        else:
+            indices, receiver_counts, examined = _greedy_receiver(*arguments)
+            marginals += examined
+            sequential = max(sequential, len(indices))
         selected[receiver, indices] = True
         after[:, receiver] = receiver_counts
-        reevaluations += examined
-    return selected.reshape(mixer.shape), after, reevaluations, process_time() - started
+    work = AllocationWork(marginals, prefixes, sequential, working_bytes, process_time() - started)
+    return selected.reshape(mixer.shape), after, work
 
 
 def fit_dense(
@@ -256,8 +280,9 @@ def fit_dense(
     ):
         raise ValueError("dense bank dimensions do not match")
     clock = process_time()
-    inertia_cpu = selection_cpu = reconsider_cpu = conditional_cpu = residual_cpu = 0.0
-    marginal_count = conditional_count = changed_receivers = 0
+    inertia_cpu = selection_cpu = conditional_cpu = residual_cpu = 0.0
+    work = AllocationWork()
+    conditional_count = changed_receivers = 0
     invalidated_count = invalidated_pressure = invalidated_old_pressure = mixer_decay = activation_decay = 0
     residual_newly_eligible = 0
     mix_edits = act_edits = mix_eligible = act_eligible = mix_clipped = act_clipped = residual_audit = None
@@ -271,7 +296,7 @@ def fit_dense(
         mix_eligible = provisional >= threshold
         selected_start = process_time()
         inertia_cpu += selected_start - clock
-        mix_edits, after_counts, marginal_count, reconsider_cpu = _eligible_bank(
+        mix_edits, after_counts, work = _eligible_bank(
             inputs, counts, mixer, activation, fitting, pre, mixer_old, mix_eligible, threshold, allocation,
         )
         selection_cpu = process_time() - selected_start
@@ -352,11 +377,15 @@ def fit_dense(
         "optimizer_cpu_seconds": process_time() - started,
         "inertia_cpu_seconds": inertia_cpu,
         "selection_cpu_seconds": selection_cpu,
-        "allocation_cpu_seconds": selection_cpu - reconsider_cpu,
-        "reconsideration_cpu_seconds": reconsider_cpu,
+        "allocation_cpu_seconds": selection_cpu - work.cpu_seconds,
+        "reconsideration_cpu_seconds": work.cpu_seconds if allocation == "greedy" else 0.0,
+        "prefix_cpu_seconds": work.cpu_seconds if allocation == "ranked-prefix" else 0.0,
         "conditional_cpu_seconds": conditional_cpu,
         "residual_cpu_seconds": residual_cpu,
-        "marginal_evaluations": marginal_count,
+        "marginal_evaluations": work.marginal_evaluations,
+        "prefix_evaluations": work.prefix_evaluations,
+        "sequential_edits_max": work.sequential_edits_max,
+        "prefix_peak_working_bytes": work.prefix_peak_working_bytes,
         "conditional_receivers": conditional_count,
         "residual_receivers": changed_receivers if pressure_policy in ("residual", "invalidation") or audit else 0,
         "invalidated_entries": invalidated_count,

@@ -509,3 +509,78 @@ comparison. Longer computational chains and a reliable benefit
 from jointly learning activations remain open.
 
 [Step 10.6 report](../reports/step10-6-computational-consolidation.md)
+
+## Step 10.7 — Choose a standard learner and preserve the route for credit
+
+### Narrow the choices without changing what the executable computes
+
+Step 10.6 separated floating-point learning evidence from exact
+Boolean execution. Step 10.7 narrowed that choice to FP32 for the
+active learner. On frozen states, FP32 preserved the forward counts,
+credit signs, eligible edits, and selected proposals checked against
+FP64. The paired single-bank runs averaged **84.66% in FP32** and
+**84.70% in FP64** over three seeds. FP32 used less training CPU on
+each pair. Small numerical differences could still change later
+executable decisions, so the argument for FP32 comes from both the
+frozen checks and the sustained trajectories.
+
+Greedy fitting had already shown how to choose an edit set without
+a fixed cap. Ranked-prefix fitting kept the same local objective and
+pressure, then scored a sequence of cumulative executable changes
+without needing to choose each preceding operation on the fly. It
+reduced sequential decisions and bounded scratch memory under heavy
+contention. It still used more CPU and finished slightly below
+greedy on each of three matched seeds. Greedy remains the standard
+allocator. The prefix experiment also sharpened a distinction:
+one solver can skip a redundant candidate, and the other can score a
+longer group even if its shorter prefix is weak. Both omit useful
+coordinated rewrites when all constituent edits start outside the
+eligible set.
+
+### Depth exposed a failure in sensitivity that reweighting alone could not fix
+
+Bounded credit and full signed normalization both learned useful
+two-bank classifiers. With either rule, restoring the trained second
+bank substantially reduced validation accuracy. At four random
+sequential banks, both rules instead collapsed. A useful first-bank
+representation could coexist with a nearly constant later bank.
+At the end of the bounded run the fixed probe still contained
+432 distinct first-bank vectors, followed by 34, four, and one.
+Almost all third-bank positions lacked a sensitive downstream
+consumer. This located the late failure in the available route for
+credit, alongside the earlier magnitude and sign differences
+between bounded and full weighting.
+
+### Preserving a pathway recovered trainability, with different kinds of learned change
+
+Exact initial identity in each later sequential bank kept the
+initial representations and the source sensitivities intact.
+That raised the four-bank validation result on every seed. The
+bounded identity model reached **78.24%** on seed 42. Restoring
+all its later banks to identity lowered accuracy to **62.94%**
+with the trained first bank and head fixed. In that circuit the
+later banks learned consequential changes.
+
+A residual branch initialized just below its threshold produced
+zero correction while remaining able to learn. The XOR shortcut
+carried the initial representation and the finite backward signal
+even before the branch learned a useful input dependence. This
+version reached **80.36%–83.96%** across three seeds. On seed 42,
+restoring every later branch to zero correction kept accuracy
+near 84% and worsened cross-entropy. The strongest four-bank
+classifier largely used its persistent path, with some learned
+corrections to scored confidence. The randomly initialized XOR
+arm learned more consequential later changes and reached
+lower overall accuracy.
+
+The consolidated learner uses FP32 finite-intervention evidence,
+bounded graded credit, greedy fitting, ordinary retained pressure,
+and a fixed midpoint threshold. Its default is one dense bank.
+The tested deeper option uses explicit zero-correction XOR
+blocks. Useful sequential identity computation, FP64 verification,
+full-path credit, and ranked-prefix allocation remain reproducible
+comparisons. The next scaling question is how to make added stages
+consistently useful while preserving the paths through which they
+learn.
+
+[Step 10.7 report](../reports/step10-7-methodological-consolidation.md)

@@ -11,7 +11,7 @@ from .kernels106 import pack_columns, trace_bank, unpack_columns, unpack_words
 from .kernels106 import activation_evidence, mixer_evidence
 from .optimization import OptimizerState
 from .optimizer106 import fit_dense, fit_head
-from .program import Cell
+from .program import Cell, Xor
 
 
 @dataclass(frozen=True)
@@ -61,12 +61,17 @@ class ArrayTrainer:
     exported models, portable checkpoints, and matched reference diagnostics.
     """
 
-    def __init__(self, model, *, state=None, fixed=True, backward="bounded", allocation="independent",
+    _allow_residual = False
+
+    def __init__(self, model, *, state=None, fixed=True, precision="float64", backward="bounded", allocation="independent",
                  conditional=False, pressure_policy="original", threshold=32, forward_method="float"):
         if backward not in ("full", "bounded"):
             raise ValueError("backward rule must be full or bounded")
         if threshold < 1:
             raise ValueError("threshold must be positive")
+        self.dtype = np.dtype(precision)
+        if self.dtype not in (np.dtype("float32"), np.dtype("float64")):
+            raise ValueError("unquantized learning supports float32 and float64")
         self.model = model
         self.fixed = fixed
         self.scale = 16 if fixed else 1
@@ -81,11 +86,15 @@ class ArrayTrainer:
             raise ValueError("optimizer state must describe the supplied executable")
         pressures = dict(zip(program.trainable_signals, state.pressures, strict=True)) if state else {}
         self.banks, self._bank_cells = [], []
-        pressure_dtype = np.int32 if fixed else np.float64
+        self._bank_starts, self._residual_banks = [], []
+        pressure_dtype = np.int32 if fixed else self.dtype
         n_inputs = program.n_inputs
         upstream = tuple(range(n_inputs))
         cursor = 0
-        for width in model.hidden_widths:
+        widths = model.hidden_widths
+        if self._allow_residual and model.metadata and model.metadata.get("dense_composition") == "residual":
+            widths = model.metadata["dense_widths"]
+        for width in widths:
             cells = program.cells[cursor:cursor + width]
             if not cells or any(not isinstance(cell, DenseReceiver) or cell.sources != upstream
                                 or cell.centered_offset is not None for cell in cells):
@@ -98,11 +107,11 @@ class ArrayTrainer:
             mixer = unpack_words([cell.mixer for cell in cells], 2 * fan_in).reshape(width, fan_in, 2)
             activation = unpack_words([cell.activation for cell in cells], fan_in + 1)
             start = n_inputs + cursor
-            upstream = tuple(range(start, start + width))
+            outputs = tuple(range(start, start + width))
             p_mixer = p_activation = None
             if train_mixer or train_activation:
                 size = cells[0].adjustable_bits
-                packed = np.array([pressures.get(signal, (0,) * size) for signal in upstream],
+                packed = np.array([pressures.get(signal, (0,) * size) for signal in outputs],
                                   dtype=pressure_dtype)
                 if train_mixer:
                     p_mixer = np.ascontiguousarray(packed[:, :2 * fan_in]).reshape(width, fan_in, 2)
@@ -110,8 +119,21 @@ class ArrayTrainer:
                     p_activation = np.ascontiguousarray(packed[:, -fan_in - 1:])
             self.banks.append(BankState(mixer, activation, p_mixer, p_activation))
             self._bank_cells.append(cells)
+            self._bank_starts.append(cursor)
             cursor += width
+            residual = self._allow_residual and cursor < len(program.cells) and isinstance(program.cells[cursor], Xor)
+            if residual:
+                shortcuts = program.cells[cursor:cursor + width]
+                if (len(upstream) != width or len(shortcuts) != width
+                        or any(not isinstance(cell, Xor) or cell.sources != pair
+                               for cell, pair in zip(shortcuts, zip(upstream, outputs, strict=True), strict=True))):
+                    raise ValueError("array execution expects one explicit XOR per shortcut coordinate")
+                outputs = tuple(range(n_inputs + cursor, n_inputs + cursor + width))
+                cursor += width
+            self._residual_banks.append(residual)
+            upstream = outputs
 
+        self._head_start = cursor
         cells = program.cells[cursor:]
         outputs = tuple(range(n_inputs + cursor, n_inputs + len(program.cells)))
         if (not self.banks or outputs != program.outputs
@@ -138,17 +160,20 @@ class ArrayTrainer:
 
     def snapshot(self):
         """Export a packed executable with a separate copy of all pressures."""
-        cells, pressures = [], []
-        for bank, template in zip(self.banks, self._bank_cells, strict=True):
+        cells, pressures = list(self.model.program.cells), []
+        for bank, template, start in zip(self.banks, self._bank_cells, self._bank_starts, strict=True):
             mixer = _words(bank.mixer.reshape(len(template), -1))
             activation = _words(bank.activation)
-            cells.extend(replace(cell, mixer=u, activation=t)
-                         for cell, u, t in zip(template, mixer, activation, strict=True))
+            cells[start:start + len(template)] = (
+                replace(cell, mixer=u, activation=t)
+                for cell, u, t in zip(template, mixer, activation, strict=True)
+            )
             families = [array.reshape(len(template), -1) for array in (bank.mixer_pressure, bank.activation_pressure)
                         if array is not None]
             if families:
                 pressures.extend(tuple(row) for row in np.concatenate(families, axis=1).tolist())
-        cells.extend(replace(cell, table=int(word)) for cell, word in zip(self.head_cells, self._head_words(), strict=True))
+        cells[self._head_start:] = (replace(cell, table=int(word))
+                                    for cell, word in zip(self.head_cells, self._head_words(), strict=True))
         pressures.extend(tuple(row) for row in self.head_pressure.tolist())
         program = replace(self.model.program, cells=tuple(cells))
         return replace(self.model, program=program), OptimizerState(program, tuple(pressures))
@@ -176,7 +201,7 @@ class ArrayTrainer:
         start = process_time()
         frozen = self.forward(inputs)
         after_forward = process_time()
-        direct = direct_ce(frozen.head.scores, labels, frozen.head.votes, fixed=self.fixed)
+        direct = direct_ce(frozen.head.scores, labels, frozen.head.votes, fixed=self.fixed, dtype=self.dtype)
         after_direct = process_time()
         fitting, numerators, masses = self.backward_credit(frozen, direct)
         after_backward = process_time()
