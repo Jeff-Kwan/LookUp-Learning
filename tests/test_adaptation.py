@@ -9,8 +9,8 @@ try:
 except ImportError:
     raise unittest.SkipTest("global adaptation tests require NumPy") from None
 
-from lcl.adaptation import (GlobalAdaptation, ScaledMoments, mixer_moments,
-                            output_moments, receiving_moments)
+from lcl.adaptation import (GlobalAdaptation, ScaledMoments, deterministic_eligibility,
+                            mixer_moments, output_moments, receiving_moments)
 from lcl.kernels import trace_bank
 
 
@@ -101,6 +101,60 @@ class GlobalAdaptationTests(unittest.TestCase):
                         fit = learner.step({"receiving": (bits, receiving_moments(trace, q, 2))})["receiving"]
                     self.assertAlmostEqual(float(fit.support[0, 0]), expected, places=6)
                     self.assertFalse(fit.accepted.any())
+
+    def test_squared_eligibility_preserves_rounded_decisions_at_threshold(self):
+        rng = np.random.default_rng(123)
+        # Include normal and subnormal products and cases where M² overflows.
+        q = np.ldexp(rng.uniform(0.5, 1, 3000).astype(np.float32),
+                     rng.integers(-148, 128, 3000, dtype=np.int32))
+        q = np.tile(q, 3)
+        positive = rng.integers(0, 2, q.shape, dtype=bool)
+        for threshold in map(np.float32, (0.7, 2, 4, 8, 2.0**-68, 2.0**65)):
+            with self.subTest(threshold=threshold), np.errstate(under="ignore", over="ignore"):
+                a, b, c = np.split(np.sqrt(q) * threshold, 3)
+                m = np.concatenate((np.nextafter(a, np.float32(0)), b,
+                                    np.nextafter(c, np.float32(np.inf))))
+                m = np.minimum(m, np.finfo(np.float32).max)
+                state = ScaledMoments(m, q, np.zeros(m.shape, dtype=np.int16))
+                expected = positive & (state.support() >= threshold)
+                np.testing.assert_array_equal(deterministic_eligibility(state, threshold, positive), expected)
+
+    def test_exact_alignment_matches_ldexp_in_common_and_broad_ranges(self):
+        rng = np.random.default_rng(124)
+        for spread in (40, 125, 275):
+            with self.subTest(spread=spread), np.errstate(under="ignore"):
+                def make():
+                    powers = rng.integers(-148, -148 + spread, size=1000, dtype=np.int16)
+                    powers[rng.random(1000) < 0.4] = -512
+                    live = powers != -512
+                    signed = rng.uniform(-0.5, 0.5, 1000).astype(np.float32) * live
+                    squared = rng.uniform(0.25, 1.0, 1000).astype(np.float32) * live
+                    return ScaledMoments(signed, squared, powers)
+
+                old, current = make(), make()
+                target = np.maximum(old.exponent, current.exponent)
+                a, b = (group.exponent.astype(np.int32) - target for group in (old, current))
+                fit = old.merged(current)
+                np.testing.assert_array_equal(fit.exponent, target)
+                for observed, expected in (
+                    (fit.signed, np.ldexp(old.signed, a) + np.ldexp(current.signed, b)),
+                    (fit.squared, np.ldexp(old.squared, 2 * a) + np.ldexp(current.squared, 2 * b)),
+                ):
+                    np.testing.assert_array_equal(observed.view(np.uint32), expected.view(np.uint32))
+
+    def test_lazy_support_describes_precommit_moments_and_resets_only_edits(self):
+        bits = np.zeros(3, dtype=np.uint8)
+        adapter = GlobalAdaptation(threshold=4, eta=1)
+        history = simple_moments(bits.shape, 10, 8)
+        adapter.step({"head": (bits, history)})
+        batch = ScaledMoments(np.array([10, -10, 0], dtype=np.float32),
+                              np.array([8, 8, 8], dtype=np.float32), np.zeros(3, dtype=np.int16))
+        fit = adapter.step({"head": (bits, batch)})["head"]
+        np.testing.assert_array_equal(fit.support, [5, 0, 2.5])
+        np.testing.assert_array_equal(fit.opposing, [10, -10, 0])
+        np.testing.assert_array_equal(fit.moments.signed, [0, 0, 10])
+        np.testing.assert_array_equal(fit.moments.squared, [0, 16, 16])
+        np.testing.assert_array_equal(batch.squared, [8, 8, 8])
 
     def test_small_weak_credit_can_select_redundant_but_not_invisible_complements(self):
         inputs = np.zeros((16, 2), dtype=np.uint8)

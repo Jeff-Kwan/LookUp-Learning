@@ -18,6 +18,8 @@ class DenseReceiver:
     activation: int
     train_mixer: bool = True
     train_activation: bool = True
+    shortcut: int | None = None
+    shortcut_kind: str | None = None
 
     def __post_init__(self) -> None:
         sources = tuple(self.sources)
@@ -28,6 +30,15 @@ class DenseReceiver:
             if source < 0:
                 raise ValueError("dense sources must be nonnegative")
         object.__setattr__(self, "sources", sources)
+        if self.shortcut_kind not in (None, "xor", "count_additive"):
+            raise ValueError("unknown receiver shortcut")
+        if self.shortcut_kind is None:
+            if self.shortcut is not None:
+                raise ValueError("a shortcut source requires a shortcut operation")
+        else:
+            _require_int(self.shortcut, "shortcut source")
+            if self.shortcut not in sources:
+                raise ValueError("the fixed shortcut must share a mixer source")
         if not isinstance(self.train_mixer, bool) or not isinstance(self.train_activation, bool):
             raise TypeError("dense family flags must be Boolean")
         for word, width in ((self.mixer, self.mixer_bits), (self.activation, self.activation_bits)):
@@ -42,7 +53,7 @@ class DenseReceiver:
 
     @property
     def activation_bits(self) -> int:
-        return len(self.sources) + 1
+        return len(self.sources) + 1 + (self.shortcut_kind == "count_additive")
 
     @property
     def stored_bits(self) -> int:
@@ -87,8 +98,10 @@ def _occupied_addresses(planes: Sequence[int], full_mask: int) -> tuple[tuple[in
 def packed_receive(cell: DenseReceiver, signals: Sequence[int], full_mask: int) -> int:
     """Execute one packed receiver using integer count planes."""
     _, complement, identity, constant = cell.source_groups
+    shortcut = () if cell.shortcut_kind != "count_additive" else (signals[cell.shortcut],)
     votes = chain((signals[source] for source in identity),
                   (signals[source] ^ full_mask for source in complement),
-                  repeat(full_mask, len(constant)))
-    return sum(rows for count, rows in _occupied_addresses(count_planes(votes), full_mask)
-               if (cell.activation >> count) & 1)
+                  repeat(full_mask, len(constant)), shortcut)
+    result = sum(rows for count, rows in _occupied_addresses(count_planes(votes), full_mask)
+                 if (cell.activation >> count) & 1)
+    return result ^ signals[cell.shortcut] if cell.shortcut_kind == "xor" else result

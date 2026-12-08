@@ -1,5 +1,29 @@
 # Experiment output files
 
+## Step 12.3 MNIST
+
+- [Kernel profile](step123-profile.json), [tagged replay](step123-tagged-replay.json.gz),
+  [optimized replay](step123-optimized-reference.json.gz), and [equivalence check](step123-equivalence.json)
+  index the engineering records. The per-update decision digests are in the
+  [tagged](step123-reference-decisions.json.gz) and [optimized](step123-optimized-decisions.json.gz) traces.
+- [Supervision](step123-supervision.json.gz), [support](step123-support.json.gz),
+  [deterministic batches](step123-batch.json.gz), and [sign history](step123-sign-learning.json.gz) index one-bank trajectories.
+- [Random runs](step123-runs.json.gz), [latent identity](step123-latent.json.gz),
+  [sequential depth](step123-depth.json.gz), and [connectivity](step123-connectivity.json.gz) index initialization and composition trajectories.
+- [Initial traces](step123-initial-traces.json.gz), [frozen sign probe](step123-sign-probe.json.gz),
+  [objective](step123-objective-restoration.json.gz), [latent](step123-latent-restoration.json.gz),
+  [depth](step123-depth-restoration.json.gz), [connectivity](step123-connectivity-restoration.json.gz),
+  and [continued XOR](step123-continued-restoration.json.gz) restorations
+  index behavioral and optimizer diagnostics.
+- [Sequential scale comparison](step123-chain-equivalence.json), [interference assays](step123-interference.json),
+  [stochastic priority](step123-priority.json.gz), and [exposure weighting](step123-forgetting.json.gz) index credit and optimizer checks.
+- [Shallow confirmation](step123-confirmation.json.gz), [composition confirmation](step123-composition-confirmation.json.gz),
+  [continued reference](step123-extended-reference.json.gz), [continuation](step123-continuation.json.gz), and
+  [continuation verification](step123-continuation-equivalence.json) index follow-up trajectories.
+- [Plot data](step123-curves.json.gz), [executable programs](step123-models/README.md), and [optimizer checkpoints](step123-checkpoints/README.md)
+  index the stored trajectories and fitted states.
+- [Paired full-training and validation metrics](step123-generalization.json.gz) collect epoch accuracy, loss, and signed accuracy gaps.
+
 ## Step 12.2 MNIST
 
 - [Supervision](step122-supervision.json.gz), [frozen calibration](step122-calibration.json),

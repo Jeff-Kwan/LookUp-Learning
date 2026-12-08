@@ -12,6 +12,16 @@ training checks require NumPy.
 - `test_count_learning.py`, `test_adaptation.py`, and `test_step122_diagnostics.py`
   cover normalized count CE, additive credit, evidence scales, independent commits, and read-only replay.
 - `test_checkpoint.py` and `test_step122_checkpoint.py` cover optimizer continuation and validation.
+- [`test_step123_composition.py`](test_step123_composition.py) covers matched identity initialization,
+  connected finite interventions, packed execution, read-only restorations, and checkpoint continuation.
+- [`test_step123_forgetting.py`](test_step123_forgetting.py) covers exposure weights, the current gate,
+  and resumed updates.
+- [`test_sign_history.py`](test_sign_history.py) covers scalar and packed counts, graded current gating,
+  overflow, and resumed updates.
+- [`test_step123_priority.py`](test_step123_priority.py) covers support-dependent probabilities,
+  current gating, scaled-state resets, and resumed draws.
+- [`test_step123_forgetting.py`](test_step123_forgetting.py) covers example-level weights,
+  frozen-stream repartitioning, unchanged current gating, and optimizer continuation.
 - [`step05_replay.json`](step05_replay.json) is a historical replay fixture.
   Its runner is available at `step05-research`.
 

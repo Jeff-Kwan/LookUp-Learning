@@ -144,10 +144,10 @@ def calibrate(data):
     }
 
 
-def _fits(update):
+def _fits(update, *, sampled):
     if update.entries is not None:
         for name, fit in update.entries.items():
-            yield name, fit.eligible, fit.accepted, fit.metrics, fit.support
+            yield name, fit.eligible, fit.accepted, fit.metrics, fit.support if sampled else None
         return
     for i, fit in enumerate(update.dense_results):
         yield f"bank{i}.mixer", fit.mixer_eligible, fit.mixer_edits, fit.metrics["mixer"], fit.mixer_pressure
@@ -169,7 +169,7 @@ class Turnover:
 
     def record(self, update, step, *, sampled):
         results = {}
-        for name, eligible, accepted, metrics, support in _fits(update):
+        for name, eligible, accepted, metrics, support in _fits(update, sampled=sampled):
             if accepted is None:
                 continue
             if name not in self.previous:
@@ -225,30 +225,32 @@ def _stat_restore(data):
     return result
 
 
-def run(condition, data, *, checkpoints, models, early, resume, probes=True):
+def run(condition, data, *, checkpoints, models, early, resume, probes=True,
+        builder=build_for, factory=trainer_for, objective_probe=None, restore=True):
     from .step122_diagnostics import evaluate, probe_objectives, probe_update, representation, restore_identity
 
+    objective_probe = objective_probe or probe_objectives
     start_wall = perf_counter()
     config = asdict(condition)
     train_probe = _prepared_window(data.train[0], 0, 2048)
     initial_batch = _prepared_window(data.train[0], 0, 512)
     separate = _prepared_window(data.train[0], 2048, 2560) or _prepared_window(data.train[0], 512, 1024)
-    initial_model, init_geometry = build_for(condition, initial_batch)
+    initial_model, init_geometry = builder(condition, initial_batch)
     reference_banks = ArrayTrainer(initial_model).banks
     checkpoint = checkpoints / f"{condition.name}.npz"
     validation = tuple(map(prepare_batch, data.validation))
     if resume and checkpoint.is_file():
         saved = load_checkpoint(checkpoint, configuration=config, dataset=data.metadata)
-        trainer = trainer_for(condition, saved.model, state=saved.state, adaptation=saved.adaptation)
+        trainer = factory(condition, saved.model, state=saved.state, adaptation=saved.adaptation)
         history, initial = list(saved.history), saved.initial
         tracker = Turnover(_stat_restore(history[-1]["turnover_state"])) if history else Turnover()
     else:
-        trainer = trainer_for(condition, initial_model)
+        trainer = factory(condition, initial_model)
         history, tracker = [], Turnover()
         initial = {
             "construction": init_geometry,
             "representation": representation(trainer, train_probe, reference_banks=reference_banks),
-            "frozen_objectives": probe_objectives(trainer, initial_batch),
+            "frozen_objectives": objective_probe(trainer, initial_batch),
         }
     if len(history) > len(data.train):
         raise ValueError("the requested schedule is shorter than the checkpoint history")
@@ -324,9 +326,9 @@ def run(condition, data, *, checkpoints, models, early, resume, probes=True):
     model_path.parent.mkdir(parents=True, exist_ok=True)
     save_model(model, model_path)
     final = {
-        "frozen_objectives": probe_objectives(trainer, initial_batch),
+        "frozen_objectives": objective_probe(trainer, initial_batch),
     }
-    if condition.depth == 2:
+    if restore and condition.depth == 2:
         final["identity_restoration"] = restore_identity(trainer, initial_model, validation)
     return {
         "configuration": config, "stochastic_seed": condition.rng_seed, "initial": initial, "history": history,

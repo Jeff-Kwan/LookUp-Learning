@@ -11,6 +11,8 @@ from .kernels import activation_moments, unary_address_reduce
 _ZERO = -512
 _MAX_BANK_SPREAD = np.float32(2.0**-48)
 _BAND = 32
+_TINY = np.finfo(np.float32).tiny
+_COMPARE_MARGIN = np.float32(8 * np.finfo(np.float32).eps)
 _FORMAT = "lcl-global-adaptation-v1"
 
 
@@ -25,11 +27,19 @@ class ScaledMoments:
 
     def merged(self, other):
         target = np.maximum(self.exponent, other.exponent)
-        left = self.exponent.astype(np.int32) - target
-        right = other.exponent.astype(np.int32) - target
         with np.errstate(under="ignore", over="raise", invalid="raise"):
-            signed = np.ldexp(self.signed, left) + np.ldexp(other.signed, right)
-            squared = np.ldexp(self.squared, 2 * left) + np.ldexp(other.squared, 2 * right)
+            left = self.exponent - target
+            right = other.exponent - target
+            if ((np.any((left < -63) & (self.exponent != _ZERO)))
+                    or (np.any((right < -63) & (other.exponent != _ZERO)))):
+                signed = np.ldexp(self.signed, left) + np.ldexp(other.signed, right)
+                squared = np.ldexp(self.squared, 2 * left) + np.ldexp(other.squared, 2 * right)
+            else:
+                # Both factors and their squares are exact normal powers of two.
+                # Empty states contribute zero at any scale.
+                a, b = (_normal_factor(delta) for delta in (left, right))
+                signed = self.signed * a + other.signed * b
+                squared = self.squared * np.square(a) + other.squared * np.square(b)
         return ScaledMoments(signed, squared, target, other.broad_groups)
 
     def support(self):
@@ -37,10 +47,15 @@ class ScaledMoments:
             return np.divide(self.signed, np.sqrt(self.squared), where=self.squared > 0,
                              out=np.zeros_like(self.signed))
 
-    def reset(self, accepted):
-        return ScaledMoments(np.where(accepted, np.float32(0), self.signed),
-                             np.where(accepted, np.float32(0), self.squared),
-                             np.where(accepted, np.int16(_ZERO), self.exponent))
+    def reset(self, accepted, *, in_place=False):
+        signed, squared, exponent = self.signed, self.squared, self.exponent
+        if not in_place:
+            signed, squared, exponent = signed.copy(), squared.copy(), exponent.copy()
+        if accepted.any():
+            np.copyto(signed, np.float32(0), where=accepted)
+            np.copyto(squared, np.float32(0), where=accepted)
+            np.copyto(exponent, np.int16(_ZERO), where=accepted)
+        return ScaledMoments(signed, squared, exponent)
 
     def to_payload(self, *, arrays=False):
         components = {"signed": self.signed, "squared": self.squared, "exponent": self.exponent}
@@ -60,6 +75,12 @@ class ScaledMoments:
                 or np.any((squared == 0) & (signed != 0))):
             raise ValueError("Invalid scaled evidence state.")
         return cls(signed, squared, powers.astype(np.int16, copy=False))
+
+
+def _normal_factor(delta):
+    # An FP32 power of two in the normal range has a zero significand field.
+    exponent = np.maximum(delta, -63).astype(np.int32) + 127
+    return (exponent << 23).view(np.float32)
 
 
 def _shared_scale(values):
@@ -84,9 +105,8 @@ def _reduce_moments(values, group):
     if not np.isfinite(values).all():
         raise ValueError("Example evidence must be finite.")
     normalized, exponent, broad = _shared_scale(values)
-    channels = np.arange(values.shape[1])
     with np.errstate(under="ignore", over="raise", invalid="raise"):
-        first, second = group(normalized, channels)
+        first, second = group(normalized, slice(None))
     moments = _in_units(first, second, exponent, int(broad.sum()))
     if not broad.any():
         return moments
@@ -94,7 +114,7 @@ def _reduce_moments(values, group):
     # A wide group can contain an address whose only observations are tiny.
     # Reduce scale bands directly, then merge their resolved addresses so
     # unrelated large contributions never choose that address's scale.
-    included = channels[broad]
+    included = np.flatnonzero(broad)
     original = values[:, broad]
     power = np.frexp(np.abs(original))[1]
     bins = (power - 1) // _BAND
@@ -112,6 +132,17 @@ def _reduce_moments(values, group):
     return moments
 
 
+def _select_unary(zero, one, lattice):
+    # The all-ones mask selects the second case without branching on random LUT bits.
+    first, second = lattice.view(np.uint32)
+    selected = np.empty((*zero.shape, 2), dtype=np.uint32)
+    for address, active in enumerate((zero, one)):
+        a, b = first[..., address], second[..., address]
+        mask = np.negative(active, dtype=np.uint32)
+        selected[..., address] = a ^ (mask & (a ^ b))
+    return selected.view(np.float32)
+
+
 def mixer_moments(trace, fitting):
     """Group signed qD and q²|D| at the addressed entry of each unary LUT."""
     weights = np.asarray(fitting, dtype=np.float32)
@@ -123,8 +154,8 @@ def mixer_moments(trace, fitting):
         d0, d1 = trace.d0[:, receivers], trace.d1[:, receivers]
         q2 = np.square(q)
         lattice = unary_address_reduce(trace.inputs, (q * d0, q * d1, q2 * np.abs(d0), q2 * np.abs(d1)))
-        bits = np.stack((trace.u0[receivers], trace.u1[receivers]), axis=2)
-        return np.where(bits, lattice[1], lattice[0]), np.where(bits, lattice[3], lattice[2])
+        zero, one = trace.u0[receivers], trace.u1[receivers]
+        return _select_unary(zero, one, lattice[:2]), _select_unary(zero, one, lattice[2:])
 
     return _reduce_moments(weights[..., None], group)
 
@@ -163,39 +194,96 @@ class AdaptedEntries:
     bits: np.ndarray
     accepted: np.ndarray
     eligible: np.ndarray
-    support: np.ndarray
+    _support: np.ndarray | None
     opposing: np.ndarray
     moments: ScaledMoments | None
     metrics: dict
+    _committed_moments: tuple[np.ndarray, np.ndarray] | None = None
+
+    @property
+    def support(self):
+        if self._support is not None:
+            return self._support
+        result = self.moments.support()
+        if self._committed_moments is not None:
+            signed, squared = self._committed_moments
+            with np.errstate(under="ignore", over="raise", invalid="raise"):
+                result[self.accepted] = signed / np.sqrt(squared)
+        return result
+
+
+def deterministic_eligibility(moments, threshold, positive):
+    """Square the decision, checking legacy FP32 rounding near a boundary."""
+    selected = np.flatnonzero(positive & (moments.signed > 0) & (moments.squared > 0))
+    eligible = np.zeros(moments.signed.shape, dtype=bool)
+    if not selected.size:
+        return eligible
+    m, q = moments.signed.ravel()[selected], moments.squared.ravel()[selected]
+    threshold = np.float32(threshold)
+    with np.errstate(under="ignore", over="ignore", invalid="ignore"):
+        threshold_squared = np.square(threshold)
+        left, right = np.square(m), threshold_squared * q
+        # The margin bounds rounding in both routes for normal intermediates.
+        # Use the legacy rounded ratio in that margin and at exponent limits.
+        boundary = ((left < _TINY) | (right < _TINY) | ~np.isfinite(left) | ~np.isfinite(right)
+                    | (np.abs(left - right) <= np.maximum(left, right) * _COMPARE_MARGIN))
+        if not np.isfinite(threshold_squared) or threshold_squared < _TINY:
+            boundary[:] = True
+    decision = left >= right
+    if boundary.any():
+        with np.errstate(under="ignore", over="ignore", invalid="raise"):
+            decision[boundary] = m[boundary] / np.sqrt(q[boundary]) >= threshold
+    eligible.ravel()[selected] = decision
+    return eligible
+
+
+def evidence_priority_probability(support, threshold):
+    """Map positive support surplus to a commitment probability at rate one."""
+    surplus = np.maximum(np.float32(0), support - threshold)
+    with np.errstate(under="ignore"):
+        return -np.expm1(-surplus)
 
 
 class GlobalAdaptation:
     """One memory law and reproducible commitment stream for every LUT family."""
 
-    def __init__(self, memory="statistical", threshold=4, eta=1 / 64, seed=42):
+    def __init__(self, memory="statistical", threshold=4, eta=1 / 64, seed=42, *, commitment="fixed"):
         self.threshold = np.float32(threshold)
         self.eta = float(eta)
         if (memory not in ("statistical", "ordinary") or not np.isfinite(self.threshold)
                 or self.threshold <= 0 or not 0 <= self.eta <= 1):
             raise ValueError("Invalid global adaptation settings.")
+        if commitment not in ("fixed", "evidence") or (
+            commitment == "evidence" and (memory != "statistical" or self.eta != 1)
+        ):
+            raise ValueError("Evidence-priority commitment requires statistical history and rate one.")
         self.memory = memory
+        self.commitment = commitment
         self.states = {}
         self._rng = np.random.Generator(np.random.PCG64(seed))
 
-    def _propose(self, bits, batch, previous, probability):
+    def _propose(self, bits, batch, previous, probability, *, observation=None):
         bits = np.asarray(bits)
         if (bits.shape != batch.signed.shape or bits.shape != batch.squared.shape
                 or bits.shape != batch.exponent.shape or bits.dtype.kind not in "bui"
-                or np.any((bits != 0) & (bits != 1))):
+                or bits.max(initial=0) > 1 or (bits.dtype.kind == "i" and bits.min(initial=0) < 0)):
             raise ValueError("Evidence must describe the complete Boolean entry family.")
         if (not np.isfinite(batch.signed).all() or not np.isfinite(batch.squared).all()
                 or np.any(batch.squared < 0)):
             raise ValueError("Evidence moments must be finite with nonnegative squares.")
-        opposite = np.where(bits, -batch.signed, batch.signed)
+        direction = 1 - 2 * bits.astype(np.int8, copy=False)
+        opposite = batch.signed * direction
+        deterministic = probability == 1 and self.commitment == "fixed"
         if self.memory == "statistical":
-            observation = ScaledMoments(opposite, batch.squared, batch.exponent, batch.broad_groups)
+            if observation is None:
+                observation = ScaledMoments(opposite, batch.squared, batch.exponent, batch.broad_groups)
+            else:
+                # A weighted memory observation can use a different statistic
+                # while the unweighted batch still supplies the current gate.
+                observation = ScaledMoments(observation.signed * direction, observation.squared,
+                                            observation.exponent, observation.broad_groups)
             advanced = observation if previous is None else previous.merged(observation)
-            support = advanced.support()
+            support = None if deterministic else advanced.support()
             historical_negative = np.count_nonzero(advanced.signed < 0)
         else:
             with np.errstate(under="ignore", over="raise", invalid="raise"):
@@ -203,42 +291,60 @@ class GlobalAdaptation:
                 support = np.maximum(np.float32(0), opposite if previous is None else previous + opposite)
             advanced = None
             historical_negative = 0
-        eligible = (support >= self.threshold) & (opposite > 0)
+        positive = opposite > 0
+        eligible = (deterministic_eligibility(advanced, self.threshold, positive)
+                    if support is None else (support >= self.threshold) & positive)
         # The random stream depends on the full family shape, not on eligibility.
-        if probability == 1:
+        if deterministic:
             accepted = eligible
         else:
+            if self.commitment == "evidence":
+                probability = evidence_priority_probability(support, self.threshold)
             accepted = eligible & (self._rng.random(bits.shape, dtype=np.float32) < probability)
+        committed_moments = None
         if advanced is None:
             # Holding a deferred entry at H avoids unbounded banked pressure.
             retained = np.where(accepted, np.float32(0), np.minimum(support, self.threshold))
             moments = None
         else:
-            moments = retained = advanced.reset(accepted)
+            if support is None and accepted.any():
+                committed_moments = advanced.signed[accepted], advanced.squared[accepted]
+            # Only a merge owns all its arrays. A fresh observation still
+            # references the caller's current evidence and opposing sum.
+            moments = retained = advanced.reset(accepted, in_place=previous is not None)
         observed = batch.squared > 0
+        observed_count = int(np.count_nonzero(observed))
+        positive_count = int(np.count_nonzero(positive))
+        negative_count = int(np.count_nonzero(opposite < 0))
+        eligible_count = int(np.count_nonzero(eligible))
+        accepted_count = eligible_count if deterministic else int(np.count_nonzero(accepted))
         metrics = {
             "entries": bits.size,
-            "nonzero_evidence": int(np.count_nonzero(observed)),
-            "nonzero_opposing_sum": int(np.count_nonzero(opposite)),
-            "positive_evidence": int(np.count_nonzero(opposite > 0)),
-            "negative_evidence": int(np.count_nonzero(opposite < 0)),
+            "nonzero_evidence": observed_count,
+            "nonzero_opposing_sum": positive_count + negative_count,
+            "positive_evidence": positive_count,
+            "negative_evidence": negative_count,
             "historical_negative": int(historical_negative),
-            "eligible": int(np.count_nonzero(eligible)),
-            "committed": int(np.count_nonzero(accepted)),
-            "deferred": int(np.count_nonzero(eligible & ~accepted)),
-            "support_min": float(support.min(initial=0)),
-            "support_max": float(support.max(initial=0)),
-            "scale_min": int(np.min(batch.exponent, where=observed, initial=129)) if observed.any() else None,
-            "scale_max": int(batch.exponent.max(initial=_ZERO)) if observed.any() else None,
+            "eligible": eligible_count,
+            "committed": accepted_count,
+            "deferred": eligible_count - accepted_count,
+            "scale_min": int(np.where(observed, batch.exponent, np.int16(129)).min()) if observed_count else None,
+            "scale_max": int(batch.exponent.max(initial=_ZERO)) if observed_count else None,
             "broad_groups": batch.broad_groups,
         }
-        return AdaptedEntries(bits ^ accepted, accepted, eligible, support, opposite, moments, metrics), retained
+        if support is not None:
+            metrics["support_min"] = float(support.min(initial=0))
+            metrics["support_max"] = float(support.max(initial=0))
+        return AdaptedEntries(bits ^ accepted, accepted, eligible, support, opposite, moments, metrics,
+                              committed_moments), retained
 
     def step(self, families, *, eta=None):
         """Process every supplied frozen family and publish all memory together."""
         probability = self.eta if eta is None else float(eta)
         if not 0 <= probability <= 1:
             raise ValueError("Commitment probability must lie in [0, 1].")
+        if self.commitment == "evidence" and probability != 1:
+            raise ValueError("Evidence-priority commitment uses rate one.")
         if self.states and families.keys() != self.states.keys():
             raise ValueError("Adjustable family keys differ from the checkpoint state.")
         old_stream = self._rng.bit_generator.state
@@ -263,14 +369,17 @@ class GlobalAdaptation:
                 states[key] = state.to_payload(arrays=arrays)
             else:
                 states[key] = state if arrays else state.tolist()
-        return {"format": _FORMAT, "memory": self.memory, "threshold": float(self.threshold),
-                "eta": self.eta, "rng": self._rng.bit_generator.state, "families": states}
+        payload = {"format": _FORMAT, "memory": self.memory, "threshold": float(self.threshold),
+                   "eta": self.eta, "rng": self._rng.bit_generator.state, "families": states}
+        if self.commitment != "fixed":
+            payload["commitment"] = self.commitment
+        return payload
 
     @classmethod
     def from_payload(cls, payload):
         if payload["format"] != _FORMAT:
             raise ValueError("Unsupported global adaptation state.")
-        adapter = cls(payload["memory"], payload["threshold"], payload["eta"])
+        adapter = cls(payload["memory"], payload["threshold"], payload["eta"], commitment=payload.get("commitment", "fixed"))
         adapter._rng.bit_generator.state = payload["rng"]
         for key, value in payload["families"].items():
             if adapter.memory == "statistical":

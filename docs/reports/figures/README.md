@@ -1,5 +1,18 @@
 # Research figures
 
+- Step 12.3 [supervision](step123-supervision.png), [support](step123-support.png),
+  [batches](step123-batch.png), [sign history](step123-sign-history.png), and
+  [initialization](step123-initialization.png) plot the one-bank panels.
+- Step 12.3 [latent identity](step123-latent-identity.png), [sequential depth](step123-sequential-depth.png),
+  [connectivity](step123-connectivity.png), and [composition confirmation](step123-composition-confirmation.png)
+  plot the composition panels.
+- Step 12.3 [conditional adaptation](step123-conditional-adaptation.png), [continuation](step123-continuation.png),
+  [batch activity](step123-batch-motion.png), and [support activity](step123-support-motion.png) link follow-up and activity plots.
+  The [Step 12.3 trajectory tool](../../../experiments/step123_curves.py) generates these figures.
+- Step 12.3 [paired training and validation](step123-training-validation.png) and
+  [epoch-five accuracy gaps](step123-generalization-gap.png) plot epoch-end fit and generalization.
+  The [paired accuracy tool](../../../experiments/step123_generalization.py) generates these figures.
+
 - Step 12.2 [supervision](step122-supervision.png), [adaptation](step122-adaptation.png),
   [initialization](step122-initialization.png), [batch dynamics](step122-batch-dynamics.png),
   [composition](step122-composition.png), [continuation](step122-continuation.png), and

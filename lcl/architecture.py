@@ -12,35 +12,49 @@ from .program import Cell, Program
 
 _FORMAT = "lcl-classifier-v1"
 _STEP12_FORMAT = "lrp-classifier-v5"
+_SHORTCUTS = ("xor", "count_additive")
+_CONNECTIVITY = ("sequential", "accumulating", *_SHORTCUTS)
 
 
 @dataclass(frozen=True)
 class Model:
-    """Sequential dense receivers followed by a unary count projection."""
+    """Dense receiver banks followed by a unary count projection."""
 
     program: Program
     classes: int
     hidden_widths: tuple[int, ...]
     pixel_threshold: int = 128
+    connectivity: str = "sequential"
 
     def __post_init__(self) -> None:
         _require_int(self.classes, "classes")
         _require_int(self.pixel_threshold, "pixel_threshold")
         if self.classes < 2 or not 0 <= self.pixel_threshold <= 255:
             raise ValueError("a classifier requires at least two classes and a byte threshold")
+        if self.connectivity not in _CONNECTIVITY:
+            raise ValueError("unknown bank connectivity")
         widths = _widths(self.hidden_widths)
         object.__setattr__(self, "hidden_widths", widths)
 
         previous = tuple(range(self.program.n_inputs))
         cursor = 0
-        for width in widths:
+        for layer, width in enumerate(widths):
+            start = self.program.n_inputs + cursor
+            sources = (tuple(range(self.program.n_inputs, start))
+                       if layer and self.connectivity == "accumulating" else previous)
             bank = self.program.cells[cursor:cursor + width]
-            if len(bank) != width or any(not isinstance(cell, DenseReceiver) or cell.sources != previous
+            if len(bank) != width or any(not isinstance(cell, DenseReceiver) or cell.sources != sources
                                          for cell in bank):
-                raise ValueError("each receiver must read the complete preceding layer in order")
+                raise ValueError("receiver inputs must match the declared bank connectivity")
+            kind = self.connectivity if layer and self.connectivity in _SHORTCUTS else None
+            if kind is not None and len(previous) != width:
+                raise ValueError("fixed shortcuts require equal bank widths")
+            shortcuts = previous if kind is not None else (None,) * width
+            if any(cell.shortcut != shortcut or cell.shortcut_kind != kind
+                   for cell, shortcut in zip(bank, shortcuts, strict=True)):
+                raise ValueError("receiver shortcuts must match the declared bank connectivity")
             if len({(cell.train_mixer, cell.train_activation) for cell in bank}) != 1:
                 raise ValueError("all receivers in a layer must train the same families")
-            start = self.program.n_inputs + cursor
             previous = tuple(range(start, start + width))
             cursor += width
 
@@ -94,16 +108,30 @@ def _receiving_table(fan_in, receiving_init, random, transition_probability):
     return table
 
 
+def _identity_table(fan_in, lower, background, random):
+    """Keep the two occupied addresses at 0 and 1 under any background."""
+    table = _receiving_table(fan_in, background, random, None)
+    if background == "parity" and lower % 2:
+        table ^= (1 << (fan_in + 1)) - 1
+    return (table & ~(1 << lower)) | (1 << (lower + 1))
+
+
 def build_programmable_classifier(
     n_inputs: int, hidden_widths: Sequence[int], classes: int, seed: int, *,
     train_mixer: bool = True, train_activation: bool = True, initialization: str = "random",
     receiving_init: str = "threshold", transition_probability: float | None = None,
+    identity_background: str = "threshold", later_receiving_init: str | None = None,
+    connectivity: str = "sequential",
 ) -> Model:
     """Initialize programmable count-LUT layers with editable receiving tables.
 
-    With identity initialization only the first mixer is random. Each later
-    mixer reads one matching feature and supplies constant contributions
-    immediately below or at its midpoint; its receiving table is a threshold.
+    With identity initialization, each later output starts by copying its
+    matching preceding feature. Its other unary contributions are constant.
+    Unoccupied addresses use the chosen identity background. Later random
+    banks can select their own receiving initializer without changing the
+    first bank or output head.
+    Accumulating banks read prior hidden outputs only. Residual variants add
+    a fixed shortcut in the receiving count or XOR it with the correction.
     """
     _require_int(n_inputs, "n_inputs")
     _require_int(classes, "classes")
@@ -113,11 +141,21 @@ def build_programmable_classifier(
     widths = _widths(hidden_widths)
     if initialization not in ("random", "identity"):
         raise ValueError("initialization must be random or identity")
-    if initialization == "identity" and len(set(widths)) > 1:
-        raise ValueError("identity initialization requires matching hidden widths")
-    if receiving_init not in ("threshold", "random", "parity", "runs"):
+    if connectivity not in _CONNECTIVITY:
+        raise ValueError("unknown bank connectivity")
+    if (initialization == "identity" or connectivity in _SHORTCUTS) and len(set(widths)) > 1:
+        raise ValueError("identity initialization and fixed shortcuts require matching hidden widths")
+    if identity_background not in ("threshold", "random", "parity"):
+        raise ValueError("choose threshold, random, or parity for the identity background")
+    if initialization != "identity" and identity_background != "threshold":
+        raise ValueError("a latent background requires identity initialization")
+    if initialization == "identity" and later_receiving_init is not None:
+        raise ValueError("choose an identity background for later identity banks")
+    receiving_families = ("threshold", "random", "parity", "runs")
+    if receiving_init not in receiving_families or (later_receiving_init is not None
+                                                      and later_receiving_init not in receiving_families):
         raise ValueError("choose threshold, random, parity, or runs for receiving LUTs")
-    if receiving_init == "runs":
+    if "runs" in (receiving_init, later_receiving_init):
         if transition_probability is None or not 0 < transition_probability <= 1:
             raise ValueError("random runs require a transition probability in (0, 1]")
     elif transition_probability is not None:
@@ -127,26 +165,37 @@ def build_programmable_classifier(
     constants = Random(f"dense identity constants {seed}")
     output = Random(f"dense unary head {seed}")
     receivers = Random(f"dense receiving LUTs {seed}")
+    latent = Random(f"dense latent identity LUTs {seed}")
     cells = []
-    sources = tuple(range(n_inputs))
+    previous = tuple(range(n_inputs))
     for layer, width in enumerate(widths):
-        fan_in = len(sources)
         first = n_inputs + len(cells)
+        sources = tuple(range(n_inputs, first)) if layer and connectivity == "accumulating" else previous
+        fan_in = len(sources)
+        kind = connectivity if layer and connectivity in _SHORTCUTS else None
+        count_fan_in = fan_in + (kind == "count_additive")
         for receiver in range(width):
             if layer and initialization == "identity":
-                other = [source for source in range(fan_in) if source != receiver]
-                ones = (fan_in + 1) // 2 - 1
-                mixer = (2 << (2 * receiver)) | sum(3 << (2 * source) for source in constants.sample(other, ones))
-                table = midpoint_threshold(fan_in)
+                ones = (count_fan_in + 1) // 2 - 1
+                mixer = 0
+                positions = range(fan_in)
+                if kind is None:
+                    diagonal = fan_in - len(previous) + receiver
+                    positions = [source for source in positions if source != diagonal]
+                    mixer = 2 << (2 * diagonal)
+                mixer |= sum(3 << (2 * source) for source in constants.sample(positions, ones))
+                table = _identity_table(count_fan_in, ones, identity_background, latent)
             else:
                 mixer = mixers.getrandbits(2 * fan_in)
-                table = _receiving_table(fan_in, receiving_init, receivers, transition_probability)
-            cells.append(DenseReceiver(sources, mixer, table, train_mixer, train_activation))
-        sources = tuple(range(first, first + width))
+                family = later_receiving_init if layer and later_receiving_init is not None else receiving_init
+                table = _receiving_table(count_fan_in, family, receivers, transition_probability)
+            shortcut = previous[receiver] if kind is not None else None
+            cells.append(DenseReceiver(sources, mixer, table, train_mixer, train_activation, shortcut, kind))
+        previous = tuple(range(first, first + width))
     first_vote = n_inputs + len(cells)
-    cells.extend(Cell(output.getrandbits(2), (source,)) for source in sources * classes)
+    cells.extend(Cell(output.getrandbits(2), (source,)) for source in previous * classes)
     program = Program(n_inputs, tuple(cells), tuple(range(first_vote, n_inputs + len(cells))))
-    return Model(program, classes, widths)
+    return Model(program, classes, widths, connectivity=connectivity)
 
 
 def architecture_summary(model: Model) -> dict:
@@ -157,43 +206,53 @@ def architecture_summary(model: Model) -> dict:
     for width in model.hidden_widths:
         bank = program.cells[start:start + width]
         receiver = bank[0]
-        banks.append({
+        summary = {
             "input_width": len(receiver.sources), "width": width,
             "mixer_entries": width * receiver.mixer_bits,
             "receiving_entries": width * receiver.activation_bits,
             "train_mixer": receiver.train_mixer, "train_receiving_lut": receiver.train_activation,
-        })
+        }
+        if model.connectivity != "sequential":
+            summary["fixed_shortcuts"] = width if receiver.shortcut is not None else 0
+            summary["count_fan_in"] = receiver.activation_bits - 1
+        banks.append(summary)
         start += width
     output_entries = 2 * len(program.outputs)
-    return {
+    summary = {
         "input_bits": program.n_inputs, "classes": model.classes, "count_range": [0, model.votes_per_class],
         "hidden_banks": banks, "output_entries": output_entries,
         "stored_entries": sum(cell.stored_bits if isinstance(cell, DenseReceiver) else cell.adjustable_bits
                               for cell in program.cells),
         "adjustable_entries": sum(cell.adjustable_bits for cell in program.cells),
     }
+    if model.connectivity != "sequential":
+        summary["connectivity"] = model.connectivity
+    return summary
 
 
 def _encode_node(cell: Cell | DenseReceiver) -> list:
     if isinstance(cell, Cell):
         return ["lut", cell.table, cell.sources[0]]
-    return ["dense", cell.sources, hex(cell.mixer), hex(cell.activation), cell.train_mixer, cell.train_activation]
+    row = ["dense", cell.sources, hex(cell.mixer), hex(cell.activation), cell.train_mixer, cell.train_activation]
+    if cell.shortcut is not None:
+        row.extend((cell.shortcut, cell.shortcut_kind))
+    return row
 
 
 def _decode_node(row: list) -> Cell | DenseReceiver:
     if len(row) == 3 and row[0] == "lut":
         _, table, source = row
         return Cell(table, (source,))
-    if len(row) == 6 and row[0] == "dense":
-        _, sources, mixer, activation, train_mixer, train_activation = row
-        return DenseReceiver(tuple(sources), int(mixer, 16), int(activation, 16), train_mixer, train_activation)
+    if len(row) in (6, 8) and row[0] == "dense":
+        _, sources, mixer, activation, train_mixer, train_activation, *shortcut = row
+        return DenseReceiver(tuple(sources), int(mixer, 16), int(activation, 16), train_mixer, train_activation, *shortcut)
     raise ValueError("unsupported executable cell; historical architectures require their repository tag")
 
 
 def model_to_payload(model: Model) -> dict:
     """Encode just the executable and its input convention."""
     program = model.program
-    return {
+    payload = {
         "format": _FORMAT,
         "input_bits": program.n_inputs,
         "input_encoding": {"kind": "uint8_threshold", "order": "row_major", "threshold": model.pixel_threshold},
@@ -203,6 +262,9 @@ def model_to_payload(model: Model) -> dict:
         "cells": [_encode_node(cell) for cell in program.cells],
         "outputs": program.outputs,
     }
+    if model.connectivity != "sequential":
+        payload["connectivity"] = model.connectivity
+    return payload
 
 
 def model_from_payload(payload: Mapping) -> Model:
@@ -214,7 +276,8 @@ def model_from_payload(payload: Mapping) -> Model:
         raise ValueError("unsupported input encoding")
     cells = tuple(_decode_node(row) for row in payload["cells"])
     model = Model(Program(payload["input_bits"], cells, tuple(payload["outputs"])),
-                  payload["classes"], tuple(payload["hidden_widths"]), encoding["threshold"])
+                  payload["classes"], tuple(payload["hidden_widths"]), encoding["threshold"],
+                  payload.get("connectivity", "sequential"))
     width = payload["votes_per_class"]
     _require_int(width, "stored output width")
     if width != model.votes_per_class:

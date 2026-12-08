@@ -1,4 +1,4 @@
-"""Vectorized learning of sequential Lookup–Count–Lookup layers."""
+"""Vectorized learning of programmable Lookup–Count–Lookup networks."""
 
 from dataclasses import dataclass, replace
 from time import process_time
@@ -7,6 +7,7 @@ import numpy as np
 
 from .architecture import build_programmable_classifier
 from .behavior import dense_backward, fit_credit
+from .connectivity import ResidualTrace, connected_backward, trace_residual
 from .inertia import OptimizerState, fit_dense, fit_entries
 from .kernels import activation_evidence, mixer_evidence, pack_columns, trace_bank, unpack_columns, unpack_words
 from .unary_head import UnaryHead
@@ -59,16 +60,18 @@ class ArrayTrainer:
     def __init__(
         self, model, *, state=None, activation_states=None,
         objective="raw", backward="sensitive", policy="greedy", threshold=None,
-        eta=1 / 64, seed=42, optimizer_state=None,
+        eta=1 / 64, seed=42, optimizer_state=None, commitment="fixed",
     ):
         if objective not in ("raw", "count"):
             raise ValueError("choose raw or count supervision")
         if backward not in ("sensitive", "fanout", "additive"):
             raise ValueError("choose sensitive, fanout, or additive backward evidence")
-        if policy not in ("greedy", "ordinary", "statistical"):
-            raise ValueError("choose greedy, ordinary, or statistical adaptation")
+        if policy not in ("greedy", "ordinary", "statistical", "sign"):
+            raise ValueError("choose greedy, ordinary, statistical, or sign adaptation")
+        if commitment != "fixed" and policy != "statistical":
+            raise ValueError("only statistical adaptation supports evidence-priority commitment")
         if threshold is None:
-            threshold = 4 if policy == "statistical" else INERTIA_THRESHOLD
+            threshold = 4 if policy in ("statistical", "sign") else INERTIA_THRESHOLD
         with np.errstate(over="ignore", under="ignore"):
             threshold = np.float32(threshold)
         if not np.isfinite(threshold) or threshold <= 0:
@@ -82,16 +85,25 @@ class ArrayTrainer:
         self.policy = policy
         self.threshold = float(threshold)
         self.adaptation = None
-        if policy != "greedy":
+        if policy == "sign":
+            from .sign_history import SignAdaptation
+
+            self.adaptation = (
+                SignAdaptation(threshold=threshold, eta=eta, seed=seed)
+                if optimizer_state is None else SignAdaptation.from_payload(optimizer_state)
+            )
+        elif policy != "greedy":
             from .adaptation import GlobalAdaptation
 
             self.adaptation = (
-                GlobalAdaptation(memory=policy, threshold=threshold, eta=eta, seed=seed)
+                GlobalAdaptation(memory=policy, threshold=threshold, eta=eta, seed=seed, commitment=commitment)
                 if optimizer_state is None else GlobalAdaptation.from_payload(optimizer_state)
             )
-            if (self.adaptation.memory != policy or self.adaptation.threshold != np.float32(threshold)
-                    or self.adaptation.eta != eta):
-                raise ValueError("global adaptation state differs from the requested settings")
+        if self.adaptation is not None and (
+            self.adaptation.memory != policy or self.adaptation.threshold != threshold or self.adaptation.eta != eta
+            or getattr(self.adaptation, "commitment", "fixed") != commitment
+        ):
+            raise ValueError("global adaptation state differs from the requested settings")
         self.model = model
         program = model.program
         if state is not None and state.program != program:
@@ -114,7 +126,7 @@ class ArrayTrainer:
             receiver = cells[0]
             fan_in = len(receiver.sources)
             mixer = unpack_words([cell.mixer for cell in cells], 2 * fan_in).reshape(width, fan_in, 2)
-            activation = unpack_words([cell.activation for cell in cells], fan_in + 1)
+            activation = unpack_words([cell.activation for cell in cells], receiver.activation_bits)
             start = program.n_inputs + cursor
             bank_pressure = read_pressure(range(start, start + width), receiver.adjustable_bits) \
                 if receiver.adjustable_bits else None
@@ -122,7 +134,7 @@ class ArrayTrainer:
             if receiver.train_mixer:
                 mixer_pressure = np.ascontiguousarray(bank_pressure[:, :2 * fan_in]).reshape(width, fan_in, 2)
             if receiver.train_activation:
-                activation_pressure = np.ascontiguousarray(bank_pressure[:, -fan_in - 1:])
+                activation_pressure = np.ascontiguousarray(bank_pressure[:, -receiver.activation_bits:])
             self.banks.append(BankState(mixer, activation, mixer_pressure, activation_pressure))
             self._bank_cells.append(cells)
             cursor += width
@@ -141,10 +153,22 @@ class ArrayTrainer:
         self.head_bits = unpack_words([cell.table for cell in self.head_cells], 2)
         self.head_pressure = read_pressure(program.outputs, 2)
 
-    def forward(self, inputs, *, banks=None, head_bits=None, timing=None):
+    def forward(self, inputs, *, banks=None, head_bits=None, timing=None, disabled_shortcuts=()):
+        """Trace executable banks and optionally zero selected fixed shortcuts."""
+        connectivity = self.model.connectivity
+        disabled = frozenset(disabled_shortcuts)
+        residual = connectivity in ("xor", "count_additive")
+        if disabled and (not residual or not disabled.issubset(range(1, len(self.banks)))):
+            raise ValueError("only later residual banks have fixed shortcuts")
         traces = []
-        for bank in self.banks if banks is None else banks:
-            trace = trace_bank(inputs, bank.mixer, bank.activation)
+        for index, bank in enumerate(self.banks if banks is None else banks):
+            if index and connectivity == "accumulating":
+                inputs = np.concatenate([trace.outputs for trace in traces], axis=1)
+            if index and residual:
+                trace = trace_residual(inputs, bank.mixer, bank.activation, connectivity,
+                                       use_shortcut=index not in disabled)
+            else:
+                trace = trace_bank(inputs, bank.mixer, bank.activation)
             traces.append(trace)
             inputs = trace.outputs
 
@@ -176,6 +200,10 @@ class ArrayTrainer:
         return replace(self.model, program=program), OptimizerState(program, tuple(pressures))
 
     def backward_credit(self, frozen, terminal):
+        if self.model.connectivity != "sequential":
+            if self.backward != "additive":
+                raise ValueError("connected banks require additive backward evidence")
+            return connected_backward(frozen.banks, terminal, accumulating=self.model.connectivity == "accumulating")
         fitting = [terminal]
         for downstream in reversed(frozen.banks[1:]):
             numerator, mass = dense_backward(downstream, fitting[-1], sensitive_counts=self.backward == "sensitive")
@@ -187,6 +215,8 @@ class ArrayTrainer:
         return tuple(reversed(fitting))
 
     def step(self, batch, *, eta=None):
+        if self.model.connectivity != "sequential" and self.adaptation is None:
+            raise ValueError("connected banks require global adaptation")
         inputs, labels = batch
         timing = {}
         start = process_time()
@@ -259,8 +289,17 @@ class ArrayTrainer:
         )
         return ArrayUpdate(frozen, fitting, (*evidence, g_head), tuple(proposals), head, timing)
 
+    def _history_inputs(self, frozen, fitting, direct, families):
+        """Return the default, unweighted observations for global adaptation."""
+        return families
+
     def _global_step(self, frozen, fitting, direct, timing, eta):
-        from .adaptation import mixer_moments, output_moments, receiving_moments
+        if self.policy == "sign":
+            from .sign_history import mixer_sign_evidence as mixer_moments
+            from .sign_history import output_sign_evidence as output_moments
+            from .sign_history import receiving_sign_evidence as receiving_moments
+        else:
+            from .adaptation import mixer_moments, output_moments, receiving_moments
 
         started = process_time()
         families, evidence = {}, []
@@ -274,7 +313,10 @@ class ArrayTrainer:
             after_mixer = process_time()
             receiving = None
             if bank.activation_pressure is not None:
-                receiving = receiving_moments(trace, fitted, bank.activation.shape[1])
+                receiving_fitting = fitted
+                if isinstance(trace, ResidualTrace) and trace.receiving_direction is not None:
+                    receiving_fitting = fitted * trace.receiving_direction
+                receiving = receiving_moments(trace, receiving_fitting, bank.activation.shape[1])
                 families[f"bank{index}.receiving"] = (bank.activation, receiving)
             mixer_cpu += after_mixer - clock
             activation_cpu += process_time() - after_mixer
@@ -282,6 +324,8 @@ class ArrayTrainer:
         head_started = process_time()
         head_evidence = output_moments(frozen.head, direct)
         families["head"] = (self.head_bits, head_evidence)
+        head_cpu = process_time() - head_started
+        families = self._history_inputs(frozen, fitting, direct, families)
         after_evidence = process_time()
         entries = self.adaptation.step(families, eta=eta)
 
@@ -301,7 +345,7 @@ class ArrayTrainer:
             entry_evidence=after_evidence - started,
             mixer_entry_evidence=mixer_cpu,
             activation_entry_evidence=activation_cpu,
-            head_entry_evidence=after_evidence - head_started,
+            head_entry_evidence=head_cpu,
             optimizer=process_time() - after_evidence,
         )
         return ArrayUpdate(frozen, fitting, (*evidence, head_evidence), (), entries["head"], timing, entries)

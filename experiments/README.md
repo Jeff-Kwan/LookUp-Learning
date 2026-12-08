@@ -5,6 +5,12 @@ input files in `data/mnist` or pass `--data-dir PATH` to the training driver.
 
 | Tool | Function |
 | --- | --- |
+| [`step123_learning.py`](step123_learning.py), [`step123_curves.py`](step123_curves.py) | Matched training panels and trajectory plots |
+| [`step123_generalization.py`](step123_generalization.py) | Full-training and validation comparisons at epoch boundaries |
+| [`step123_profile.py`](step123_profile.py), [`step123_equivalence.py`](step123_equivalence.py), [`step123_chain_equivalence.py`](step123_chain_equivalence.py), [`step123_trace.py`](step123_trace.py) | Tagged profile, replay and scale comparisons, and per-update decision fingerprints |
+| [`step123_diagnostics.py`](step123_diagnostics.py), [`step123_initialization.py`](step123_initialization.py) | Read-only restorations, graph probes, and identity initialization checks |
+| [`step123_sign.py`](step123_sign.py), [`step123_interference.py`](step123_interference.py) | Frozen sign comparisons, interaction replays, and history probes |
+| [`step123_priority.py`](step123_priority.py), [`step123_forgetting.py`](step123_forgetting.py) | Frozen probability calibration, stochastic adaptation, and exposure weighting |
 | [`step122_learning.py`](step122_learning.py) | Matched objective, backward, initialization, batch, and adaptation experiments |
 | [`step122_checkpoint.py`](step122_checkpoint.py) | Atomic executable, FP32 moment, and RNG checkpoints |
 | [`step122_diagnostics.py`](step122_diagnostics.py), [`step122_evidence.py`](step122_evidence.py) | Frozen score, executable, and statistical memory assays |
