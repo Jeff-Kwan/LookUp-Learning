@@ -8,6 +8,7 @@
 | [`test_mnist.py`](test_mnist.py), [`test_training.py`](test_training.py) | IDX checks, encoding and split, epoch coverage, pressure persistence, and independent processes |
 | [`test_variable_lut.py`](test_variable_lut.py), [`test_aggregation.py`](test_aggregation.py), [`test_mixing.py`](test_mixing.py) | Variable-arity reference execution, exact threshold credit, dense coverage, and mixed-model serialization |
 | [`test_communication.py`](test_communication.py), [`test_fixed_ops.py`](test_fixed_ops.py), [`test_count_mixing.py`](test_count_mixing.py) | Grouped routing, reversibility, retention, XOR and binary/Gray sensitivity, and mixed serialization |
+| [`test_majority.py`](test_majority.py), [`test_composition.py`](test_composition.py), [`test_routing.py`](test_routing.py) | Independent exact credit checks, accumulating pools, static selectors, frozen route evidence, and resolved model equivalence |
 | [`test_step05_replay.py`](test_step05_replay.py), [`step05_replay.json`](step05_replay.json) | Historical fixture for checking the full Boolean and optimizer trajectory |
 
 Run the suite from the repository root with `python -m unittest discover -s tests -v`.

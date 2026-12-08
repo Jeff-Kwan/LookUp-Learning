@@ -40,6 +40,11 @@ class Condition:
     retain: bool = False
     shuffle_inputs: bool = False
     communication_diagnostics: bool = False
+    credit_merge: str = "consensus"
+    state_pool: str = "layered"
+    routing: str = "off"
+    composition_diagnostics: bool = False
+    exact_interventions: bool = False
 
 
 @dataclass(frozen=True)
@@ -123,6 +128,14 @@ def run_condition(condition: Condition, data: Prepared, model_path: Path | None 
             topology=condition.topology, reversible=condition.reversible, initialization=condition.initialization,
             retain=condition.retain, head_arity=condition.head_arity, **placement,
         )
+    elif condition.family == "composition":
+        from lrp.composition import build_composition
+
+        model = build_composition(
+            784, condition.hidden_widths, 10, condition.votes_per_class, condition.model_seed,
+            state=condition.state_pool, routing=condition.routing, arity=condition.arity,
+            head_arity=condition.head_arity,
+        )
     elif condition.family == "sparse":
         model = build_network(
             784, condition.hidden_widths, 10, condition.votes_per_class, condition.model_seed,
@@ -137,6 +150,8 @@ def run_condition(condition: Condition, data: Prepared, model_path: Path | None 
         model, data.train, data.validation, threshold=threshold, objective=condition.objective,
         study_diagnostics=condition.study_diagnostics,
         communication_diagnostics=condition.communication_diagnostics,
+        credit_merge=condition.credit_merge, composition_diagnostics=condition.composition_diagnostics,
+        exact_interventions=condition.exact_interventions,
     )
     if model_path is not None:
         model_path.parent.mkdir(parents=True, exist_ok=True)
@@ -146,6 +161,10 @@ def run_condition(condition: Condition, data: Prepared, model_path: Path | None 
         from lrp.communication import communication_summary
 
         architecture["communication"] = communication_summary(model)
+    if condition.family == "composition":
+        from lrp.composition import composition_summary
+
+        architecture["composition"] = composition_summary(model)
     configuration = asdict(condition) | {"threshold": threshold, "votes_per_class": model.votes_per_class}
     return {
         "configuration": configuration,

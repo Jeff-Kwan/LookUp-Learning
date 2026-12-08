@@ -4,10 +4,12 @@
 | --- | --- |
 | [`__init__.py`](__init__.py) | Public execution and local fitting exports |
 | [`bitvectors.py`](bitvectors.py), [`lut.py`](lut.py) | Packed signal conversions and scalar and packed LUT evaluation for arities 1–6 |
-| [`program.py`](program.py) | Feedforward routing for LUTs, fixed XORs and count encoders, execution, and table replacement |
-| [`credit.py`](credit.py) | Packed consensus credit across the forward trace |
-| [`optimization.py`](optimization.py) | LUT entry evidence, pressure accumulation, and simultaneous table updates |
+| [`program.py`](program.py) | Feedforward execution, static operand selectors, fixed nodes, and resolution to selected operand indices |
+| [`credit.py`](credit.py) | Packed consensus, majority, and 2:1 supermajority credit across the forward trace |
+| [`optimization.py`](optimization.py) | Frozen LUT entry and routing evidence, pressure, and simultaneous updates |
 | [`architecture.py`](architecture.py) | Layered networks, class populations, routing analysis, and model JSON |
+| [`composition.py`](composition.py) | Layered and accumulating operand pools, paired candidate banks, and selected graph summaries |
+| [`adaptive_diagnostics.py`](adaptive_diagnostics.py), [`interventions.py`](interventions.py) | Exact read-only loss probes, route turnover, and table/route cross-scoring |
 | [`mixing.py`](mixing.py) | Fixed input partitions, direct dense scores, and composed encoded mixing blocks |
 | [`communication.py`](communication.py) | Grouped and mixed-radix routing, reversible couplings, input retention, and inverses |
 | [`aggregation.py`](aggregation.py) | Packed count planes and exact signed sensitivity for threshold, binary, and Gray encoders |
@@ -27,5 +29,5 @@
   in topological order. Output grouping follows the model's declared order.
 - Credit is a pair of disjoint bit masks requesting zero and one. An observation
   mask can select examples independently for each declared output.
-- The optimizer associates one integer pressure with each truth-table entry.
+- The optimizer associates one integer pressure with each truth-table entry or enabled selector.
   Model JSON stores executable tables, routes, fixed operations, and architecture metadata.

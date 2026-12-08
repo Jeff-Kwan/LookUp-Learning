@@ -10,7 +10,9 @@ from .bitvectors import batch_mask
 from .credit import consensus_credit
 from .lut import _pattern_masks_variable
 from .objectives import classification_credit, classification_scores, evaluate_predictions
-from .optimization import OptimizerState, entry_evidence, initialize_state, propose_update
+from .optimization import (
+    OptimizerState, RoutingMetrics, entry_evidence, initialize_state, propose_update, routing_evidence,
+)
 from .program import Cell, forward
 
 Batch = tuple[Sequence[int], Sequence[int]]
@@ -27,6 +29,8 @@ class BatchUpdate:
     cpu_seconds: dict[str, float]
     aggregation_cache: dict[tuple[int, ...], tuple[int, ...]]
     conflicts: list[int] | None = None
+    routing_votes: tuple[tuple[int, ...], ...] = ()
+    routing_profile: RoutingMetrics | None = None
 
 
 def train_batch(
@@ -39,6 +43,7 @@ def train_batch(
     objective: str = "multiclass",
     margin: int | None = None,
     measure_conflicts: bool = False,
+    credit_merge: str = "consensus",
 ) -> BatchUpdate:
     """Produce one unconditional update, scoring and fitting the same frozen program."""
     program = state.program
@@ -56,11 +61,32 @@ def train_batch(
     conflicts = [] if measure_conflicts else None
     preferences = consensus_credit(
         program, trace, targets, size, masks, aggregation_cache=aggregation_cache, conflicts=conflicts,
+        merge=credit_merge,
     )
     after_backward = process_time()
     evidence = entry_evidence(program, trace, preferences, trainable, size)
     after_evidence = process_time()
-    updated = propose_update(state, trainable, evidence, threshold)
+    routing_votes = ()
+    routing_profile = None
+    timing = {}
+    if program.has_trainable_routes:
+        routing_profile = RoutingMetrics()
+        routing_votes = routing_evidence(
+            program, trace, preferences, trainable, size, profile=routing_profile,
+        )
+        routing_finished = process_time()
+        timing = {
+            "routing_alternative_evaluation": routing_profile.evaluation_cpu_seconds,
+            "routing_evidence": routing_profile.evidence_cpu_seconds,
+            "routing_support": max(
+                0.0, routing_finished - after_evidence
+                - routing_profile.evaluation_cpu_seconds - routing_profile.evidence_cpu_seconds,
+            ),
+        }
+        updated = propose_update(state, trainable, evidence, threshold, routing_votes=routing_votes)
+    else:
+        routing_finished = after_evidence
+        updated = propose_update(state, trainable, evidence, threshold)
     return BatchUpdate(
         updated, trace, evidence, preferences,
         {
@@ -68,10 +94,13 @@ def train_batch(
             "output_scores_and_credit": after_output - after_forward,
             "backward_consensus": after_backward - after_output,
             "entry_evidence": after_evidence - after_backward,
-            "optimizer": process_time() - after_evidence,
+            "optimizer": process_time() - routing_finished,
+            **timing,
         },
         aggregation_cache,
         conflicts,
+        routing_votes,
+        routing_profile,
     )
 
 
@@ -169,6 +198,7 @@ def _batch_diagnostics(
         stop = start + width
         layer_trace = trace[n_inputs + start:n_inputs + stop]
         informed = visited = layer_nonzero = luts = layer_bits = 0
+        informed_luts = 0
         for offset in range(start, stop):
             before = old.program.cells[offset]
             zero, one = preferences[n_inputs + offset]
@@ -183,7 +213,8 @@ def _batch_diagnostics(
             previous_flips[lut_index] = changes
             seen_flips[lut_index] |= changes
             votes = evidence[lut_index]
-            pressures = update.state.pressures[lut_index]
+            pressures = update.state.pressures[lut_index][:before.parameter_bits]
+            informed_luts += any(votes)
             layer_nonzero += sum(value != 0 for value in votes)
             evidence_total += sum(map(abs, votes))
             pressure_sum += sum(pressures)
@@ -211,6 +242,7 @@ def _batch_diagnostics(
             "trainable_luts": luts,
             "parameter_bits": layer_bits,
             "informative_cells": informed,
+            "luts_with_nonzero_table_evidence": informed_luts,
             "nonzero_evidence_entries": layer_nonzero,
             "visited_patterns": visited,
             "constant_signals": sum(value == 0 or value == full_mask for value in layer_trace),
@@ -241,6 +273,9 @@ def train_one_epoch(
     margin: int | None = None,
     study_diagnostics: bool = False,
     communication_diagnostics: bool = False,
+    credit_merge: str = "consensus",
+    composition_diagnostics: bool = False,
+    exact_interventions: bool = False,
 ) -> tuple[Model, dict]:
     """Consume all supplied training batches once and retain optimizer pressure across them."""
     started_wall = perf_counter()
@@ -269,6 +304,13 @@ def train_one_epoch(
 
     if study_diagnostics:
         from .diagnostics import frozen_snapshot, update_loss_change
+    if composition_diagnostics:
+        from .adaptive_diagnostics import composition_snapshot, cross_score_updates
+    route_history = None
+    if model.program.has_trainable_routes:
+        from .adaptive_diagnostics import RoutingHistory
+
+        route_history = RoutingHistory(model)
 
     def study_snapshot(current: Model) -> None:
         nonlocal study_cpu, study_wall
@@ -277,7 +319,13 @@ def train_one_epoch(
             current, train_batches[:4], objective=objective, margin=margin,
             probe_input=completed == examples, communication=communication_diagnostics,
             probe_perturbation=communication_diagnostics and completed in (0, examples),
+            merge=credit_merge,
         )
+        if composition_diagnostics:
+            sample["composition"] = composition_snapshot(
+                current, *train_batches[0], merge=credit_merge, objective=objective, margin=margin,
+                interventions=exact_interventions,
+            )
         study_checkpoints.append({"updates": len(batches), **sample})
         study_cpu += process_time() - cpu_started
         study_wall += perf_counter() - wall_started
@@ -301,15 +349,18 @@ def train_one_epoch(
         size = len(labels)
         update = train_batch(
             model, state, inputs, labels, threshold=threshold, objective=objective, margin=margin,
-            measure_conflicts=communication_diagnostics,
+            measure_conflicts=communication_diagnostics, credit_merge=credit_merge,
         )
         stage_cpu.update(update.cpu_seconds)
         diagnostics_started = process_time()
         diagnostics = _batch_diagnostics(
             model, state, update, size, seen_flips, previous_flips, repeated_flips, parameter_bits,
         )
+        if route_history is not None:
+            diagnostics["routing"] = route_history.observe(state, update)
         stage_cpu["diagnostics"] += process_time() - diagnostics_started
         completed += size
+        previous = state
         state = update.state
         batches.append({"examples": size, "examples_seen": completed, **diagnostics})
         training_cpu += process_time() - started_cpu
@@ -317,13 +368,15 @@ def train_one_epoch(
         if study_diagnostics and (len(batches) == 1 or len(batches) % 9 == 0 or completed == examples):
             cpu_started, wall_started = process_time(), perf_counter()
             current = replace(model, program=state.program)
-            objective_changes.append({
-                "updates": len(batches),
-                **update_loss_change(
-                    model, current, update.trace, inputs, labels, objective, margin,
-                    communication=communication_diagnostics,
-                ),
-            })
+            changes = update_loss_change(
+                model, current, update.trace, inputs, labels, objective, margin,
+                communication=communication_diagnostics,
+            )
+            if composition_diagnostics and route_history is not None:
+                changes["isolated_edits"] = cross_score_updates(
+                    model, previous.program, state.program, inputs, labels, objective, margin,
+                )
+            objective_changes.append({"updates": len(batches), **changes})
             study_cpu += process_time() - cpu_started
             study_wall += perf_counter() - wall_started
         if completed >= boundary:
@@ -349,6 +402,8 @@ def train_one_epoch(
         "parameter_fraction_flipped_repeatedly": sum(value.bit_count() for value in repeated_flips) / parameter_bits,
         "threshold": threshold,
         "objective": objective,
+        "credit_merge": credit_merge,
+        **({"routing_summary": route_history.summary(state)} if route_history is not None else {}),
         "margin": margin if margin is not None else (
             (model.votes_per_class + 3) // 4 if objective == "multiclass" else (3 * model.votes_per_class + 3) // 4
         ),

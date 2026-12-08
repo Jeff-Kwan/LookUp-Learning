@@ -1,4 +1,4 @@
-"""Generic fixed-routing classifiers and executable model serialization."""
+"""Boolean classifier architecture and executable model serialization."""
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -366,6 +366,13 @@ def architecture_summary(model: Model) -> dict:
     count_routes = sum(len(cell.sources) for cell in count_nodes)
     xor_routes = sum(len(cell.sources) for cell in xor_nodes)
     routing_indices = lut_routes + threshold_routes + count_routes + xor_routes
+    width_bits = max(0, len(fields) - 1).bit_length()
+    truth_table_bits = sum(cell.parameter_bits for cell in lut_nodes)
+    routing_bits = sum(cell.routing_bits for cell in lut_nodes)
+    candidate_ports = sum(
+        pair is not None for cell in lut_nodes for pair in cell.candidate_pairs
+    )
+    candidate_indices = 2 * candidate_ports
     states = model.metadata.get("state_signals", ()) if model.metadata is not None else ()
     return {
         "input_bits": program.n_inputs,
@@ -374,7 +381,11 @@ def architecture_summary(model: Model) -> dict:
         "votes_per_class": model.votes_per_class,
         "trainable_luts": len(lut_nodes),
         "lut_arities": dict(sorted(Counter(len(cell.sources) for cell in lut_nodes).items())),
-        "parameter_bits": sum(cell.parameter_bits for cell in lut_nodes),
+        "parameter_bits": truth_table_bits + routing_bits,
+        "truth_table_bits": truth_table_bits,
+        "routing_bits": routing_bits,
+        "optimizer_state_entries": truth_table_bits + routing_bits,
+        "candidate_ports": candidate_ports,
         "fixed_aggregate_groups": len({cell.sources for cell in (*threshold_nodes, *count_nodes)}),
         "fixed_operations": len(threshold_nodes) + len(count_nodes) + len(xor_nodes),
         "fixed_thresholds": len(threshold_nodes),
@@ -394,7 +405,11 @@ def architecture_summary(model: Model) -> dict:
         "count_bit_routing_indices": count_routes,
         "xor_routing_indices": xor_routes,
         "routing_indices": routing_indices,
-        "routing_bits_fixed_width": routing_indices * max(0, len(fields) - 1).bit_length(),
+        "routing_bits_fixed_width": routing_indices * width_bits,
+        "selected_routing_indices": routing_indices,
+        "selected_routing_storage_bits": routing_indices * width_bits,
+        "candidate_routing_indices": candidate_indices,
+        "candidate_routing_storage_bits": candidate_indices * width_bits,
         "layers": layers,
         "communication_states": [signal_summary(state) for state in states],
         "computational_depth": max(depth[signal] for signal in program.outputs),
@@ -409,12 +424,19 @@ def architecture_summary(model: Model) -> dict:
 def save_model(model: Model, path: str | Path) -> None:
     """Save the complete executable and encoding metadata as versioned JSON."""
     program = model.program
-    latest = model.metadata is not None or any(isinstance(cell, (Xor, CountBit)) for cell in program.cells)
-    legacy = not latest and not model.layer_labels and all(
+    routed = any(isinstance(cell, Cell) and cell.candidate_pairs for cell in program.cells)
+    extended = model.metadata is not None or any(isinstance(cell, (Xor, CountBit)) for cell in program.cells)
+    legacy = not routed and not extended and not model.layer_labels and all(
         isinstance(cell, Cell) and len(cell.sources) == 3 for cell in program.cells
     )
+    if routed:
+        version = 4
+    elif extended:
+        version = 3
+    else:
+        version = 1 if legacy else 2
     payload = {
-        "format": "lrp-classifier-v1" if legacy else "lrp-classifier-v3" if latest else "lrp-classifier-v2",
+        "format": f"lrp-classifier-v{version}",
         "input_bits": program.n_inputs,
         "input_encoding": {"kind": "uint8_threshold", "order": "row_major", "threshold": model.pixel_threshold},
         "hidden_widths": model.hidden_widths,
@@ -435,6 +457,8 @@ def save_model(model: Model, path: str | Path) -> None:
 
 def _encode_node(cell: Node) -> list:
     if isinstance(cell, Cell):
+        if cell.candidate_pairs:
+            return ["routed_lut", cell.table, cell.sources, cell.candidate_pairs, cell.selectors, cell.routing_trainable]
         return ["lut", cell.table, *cell.sources]
     if isinstance(cell, Threshold):
         return ["threshold", cell.threshold, *cell.sources]
@@ -443,15 +467,18 @@ def _encode_node(cell: Node) -> list:
     return ["xor", *cell.sources]
 
 
-def _decode_node(row: list, *, latest: bool) -> Node:
+def _decode_node(row: list, *, version: int) -> Node:
     kind, *args = row
+    if version == 4 and kind == "routed_lut":
+        table, sources, pairs, selectors, routing_trainable = args
+        return Cell(table, sources, pairs, selectors, routing_trainable)
     if kind == "lut":
         return Cell(args[0], tuple(args[1:]))
     if kind == "threshold":
         return Threshold(tuple(args[1:]), args[0])
-    if latest and kind == "count":
+    if version >= 3 and kind == "count":
         return CountBit(tuple(args[2:]), args[1], args[0])
-    if latest and kind == "xor":
+    if version >= 3 and kind == "xor":
         return Xor(tuple(args))
     raise ValueError(f"unsupported cell kind {kind!r}")
 
@@ -459,19 +486,20 @@ def _decode_node(row: list, *, latest: bool) -> Node:
 def load_model(path: str | Path) -> Model:
     """Restore a versioned executable, including legacy LUT or threshold models."""
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    version = payload["format"]
-    if version not in {"lrp-classifier-v1", "lrp-classifier-v2", "lrp-classifier-v3"}:
+    formats = {f"lrp-classifier-v{version}": version for version in range(1, 5)}
+    version = formats.get(payload["format"])
+    if version is None:
         raise ValueError("unsupported model format")
     encoding = payload["input_encoding"]
     if encoding["kind"] != "uint8_threshold" or encoding["order"] != "row_major":
         raise ValueError("unsupported input encoding")
-    if version == "lrp-classifier-v1":
+    if version == 1:
         cells = tuple(Cell(table, tuple(sources)) for table, *sources in payload["cells"])
     else:
-        cells = tuple(_decode_node(row, latest=(version == "lrp-classifier-v3")) for row in payload["cells"])
+        cells = tuple(_decode_node(row, version=version) for row in payload["cells"])
     program = Program(payload["input_bits"], cells, tuple(payload["outputs"]))
     return Model(
         program, payload["classes"], payload["votes_per_class"],
         tuple(payload["hidden_widths"]), encoding["threshold"], tuple(payload.get("layer_labels", ())),
-        payload.get("metadata") if version == "lrp-classifier-v3" else None,
+        payload.get("metadata") if version >= 3 else None,
     )

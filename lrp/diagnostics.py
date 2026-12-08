@@ -230,7 +230,7 @@ def _entry_damage(model, inputs, trace, scores, size):
 
 def frozen_snapshot(
     model, batches, *, objective="multiclass", margin=None, probe_input=False,
-    communication=False, probe_perturbation=False,
+    communication=False, probe_perturbation=False, merge="consensus",
 ):
     """Compare evidence across fixed batches without an optimizer update."""
     program = model.program
@@ -249,6 +249,7 @@ def frozen_snapshot(
         )
         preferences = consensus_credit(
             program, trace, targets, size, masks, aggregation_cache=planes, fixed_cpu=fixed_backward,
+            merge=merge,
         )
         evidence = entry_evidence(program, trace, preferences, signals, size)
         vectors.append(tuple(value for cell in evidence for value in cell))

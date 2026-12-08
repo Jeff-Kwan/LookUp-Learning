@@ -6,6 +6,8 @@
 | [`run_sweep.py`](run_sweep.py) | Run independent MNIST configurations using worker processes |
 | [`step06_mixing.py`](step06_mixing.py) | Select sparse, direct dense, hidden mixing, and composed MNIST conditions |
 | [`step07_communication.py`](step07_communication.py) | Run inertia, topology, information preservation, encoding, and depth comparisons |
+| [`step08_composition.py`](step08_composition.py), [`step08_credit_benchmark.py`](step08_credit_benchmark.py) | Run credit, state, and selector comparisons and packed fan-out timing |
+| [`step08_inference.py`](step08_inference.py) | Resolve static selectors and compare loaded inference traces and predictions |
 | [`results/`](results/README.md) | Machine-readable outputs |
 | [`__init__.py`](__init__.py) | Enables module execution from the repository root |
 

@@ -96,3 +96,95 @@ The narrow sparse LUT-5 model remains the efficient reference. Shallow
 random wiring and random grouping remain useful higher-budget cases.
 The depth trials leave open whether longer programmable stages can
 be made trainable under the same global update rule. [Step 7 report](../reports/step07-programmable-communication.md)
+
+## Step 8 — Broaden credit and let instructions reuse earlier computation
+
+### A better local wish can still produce a worse update
+
+Consensus used to cancel every disagreement, even when several consumers
+requested one value and only one requested its opposite. Packed majority
+kept those multiplicities until the final merge and then propagated
+one ternary wish per signal and example. Exact downstream interventions
+on frozen programs showed that the sign could improve. On the final
+consensus-trained deep LUT-5 program, agreement rose from 57.68% to
+76.43% of sampled examples with nonzero exact credit.
+
+The trained deep model moved in the opposite direction. Its mean
+validation accuracy across three seeds was 26.71% with consensus and
+10.17% with majority. Majority rewrote more than three times as many
+entries per update on seed 42. In the XOR control, majority restored
+wishes on 7,052 of 8,192 final feature–example positions and the model
+still finished around 10%. Credit starvation was real. Relieving it
+did not make the resulting simultaneous edits useful under the fixed
+H=32 rule.
+
+### Wider access inside the body helped more than a broader readout
+
+Keeping the head tied to the final stage and widening only the hidden
+operand pools changed four-layer learning. At the same 26,624 table
+bits, seed-42 validation went from 28.76% with layered routing to
+87.46% with body accumulation. The fourth stage could combine raw
+pixels with earlier learned results. A sampled first-stage signal
+affected all three later hidden banks and the head, so some learned
+results were functionally reused. Many head votes used shorter paths,
+and 161 of 512 learned body instructions still had no selected path
+to an output.
+
+An all-state head saw more earlier features and more raw pixels. In
+the four-stage model, raw coordinates filled about 61% of its head
+slots. It finished at 59.86% on seed 42 despite putting more features
+on selected output paths. The distinction became sharper at eight
+stages. At the same 43,008 table bits, the layered, accumulating
+body, and all-state-head models reached 10.10%, 86.92%, and 71.18%.
+Accumulation supported a larger nominal layout without proving that
+longer learned chains caused the gain.
+
+### Learning dependencies helped in the weaker readout
+
+Two fixed candidates per port made operand selection a trainable
+Boolean parameter. The optimizer compared an alternative operand
+under frozen output wishes, carried its pressure, and committed
+route and table changes together. Frozen controls used the same
+banks and initially selected routes. Learned dependencies raised
+mean all-state validation from **57.55% to 67.87%** over three
+paired seeds. Under the better final-stage readout the same addition
+moved mean validation from **87.07% to 87.70%**, with training CPU
+rising from 17.69 to 31.71 seconds on average.
+
+In the seed-42 all-state model, the sampled route edits alone lowered
+the same-batch margin by 4.05 units per example on average, while
+the actual joint table-and-route changes lowered it by 0.66.
+Functional route changes and exact useful isolated edits did not
+guarantee that the joint proposal would keep their gains. Resolved
+executables retained only the chosen operands and reproduced all
+5,000 validation predictions exactly.
+
+### The packed 2:1 extension
+
+A stricter merge accepts a conflicted request only when one side has
+at least twice the other's count. It uses the same packed count
+planes as majority and keeps unanimity and empty requests on the
+fast path. The extension tests whether abstaining on close
+disagreements preserves useful direction while reducing simultaneous
+rewrites.
+
+The 2:1 rule was tested on the same 16 architecture–seed combinations
+as majority. In the frozen four-stage accumulating body it raised
+mean validation from **78.29% to 86.17%**, close to consensus at
+**87.07%**. With adaptive selectors it reached **87.03%**, versus
+**85.68%** for majority and **87.70%** for consensus. It preserved
+most of majority's exact-direction agreement on frozen LUT-5
+programs. Ordinary deep LUT-5 and XOR still ended near chance.
+In XOR, 2:1 recovered many wishes and the final executable was
+identical to consensus. The result sharpened the distinction
+between a useful local request and changes that survive pressure
+and improve the whole program.
+
+The working architecture from Step 8 is a fixed accumulating
+body with a final-stage head under consensus. Earlier computation
+can contribute through explicit references, while the head still
+reads a concentrated learned representation. The present evidence
+supports making previous results accessible and does not yet show
+that learning creates progressively longer useful chains.
+
+[Step 8 report](../reports/step08-generalized-credit.md)

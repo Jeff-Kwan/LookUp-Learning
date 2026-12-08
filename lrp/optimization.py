@@ -2,25 +2,41 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from time import process_time
 
 from .bitvectors import _require_int, _validate_signal, batch_mask
 from .credit import _check_trace
-from .lut import _pattern_masks_variable
-from .program import Program, _cell_offset, replace_tables
+from .lut import _eval_lut_variable, _pattern_masks_variable
+from .program import Program, _cell_offset, replace_parameters
 
 
 @dataclass(frozen=True)
 class OptimizerState:
-    """Executable program and one pressure vector per trainable LUT."""
+    """Executable program and per-LUT pressures in table-then-routing order."""
 
     program: Program
     pressures: tuple[tuple[int, ...], ...]
 
     def fingerprint(self) -> tuple[tuple[int, ...], tuple[tuple[int, ...], ...]]:
-        """Give the complete deterministic state within fixed routing."""
-        tables = tuple(self.program.cells[index - self.program.n_inputs].table
-                       for index in self.program.trainable_signals)
-        return tables, self.pressures
+        """Give executable bits and pressures within the configured candidate banks."""
+        cells = (self.program.cells[index - self.program.n_inputs] for index in self.program.trainable_signals)
+        words = tuple(cell.table | (cell.selectors << cell.parameter_bits) for cell in cells)
+        return words, self.pressures
+
+
+@dataclass
+class RoutingMetrics:
+    """Per-port changed example counts and optional routing work measurements.
+
+    Rows follow the supplied trainable LUT order. An output count is None
+    when the alternate evaluation was skipped for lack of wishes.
+    """
+
+    evaluation_cpu_seconds: float = 0.0
+    evidence_cpu_seconds: float = 0.0
+    evaluated_alternatives: int = 0
+    operand_differences: tuple[tuple[int, ...], ...] = ()
+    output_differences: tuple[tuple[int | None, ...], ...] = ()
 
 
 def _offsets(program: Program, trainable: Sequence[int]) -> tuple[int, ...]:
@@ -33,7 +49,7 @@ def _offsets(program: Program, trainable: Sequence[int]) -> tuple[int, ...]:
 def initialize_state(program: Program, trainable: Sequence[int]) -> OptimizerState:
     """Attach zero pressures in the supplied order of trainable LUT signals."""
     offsets = _offsets(program, trainable)
-    return OptimizerState(program, tuple((0,) * program.cells[index].parameter_bits for index in offsets))
+    return OptimizerState(program, tuple((0,) * program.cells[index].adjustable_bits for index in offsets))
 
 
 def entry_evidence(
@@ -68,13 +84,102 @@ def entry_evidence(
     return tuple(result)
 
 
+def routing_evidence(
+    program: Program,
+    trace: Sequence[int],
+    preferences: Sequence[tuple[int, int]],
+    trainable: Sequence[int],
+    batch_size: int,
+    *,
+    profile: RoutingMetrics | None = None,
+) -> tuple[tuple[int, ...], ...]:
+    """Compare each selector's candidate outputs on a single frozen trace."""
+    mask = batch_mask(batch_size)
+    _check_trace(program, trace, mask)
+    if len(preferences) != len(trace):
+        raise ValueError("preferences must contain a mask pair for every signal")
+    offsets = _offsets(program, trainable)
+    result = []
+    operand_differences = []
+    output_differences = []
+    evaluation_time = evidence_time = 0.0
+    evaluated = 0
+
+    for signal, offset in zip(trainable, offsets, strict=True):
+        cell = program.cells[offset]
+        if not cell.routing_ports:
+            result.append(())
+            if profile is not None:
+                operand_differences.append(())
+                output_differences.append(())
+            continue
+
+        zero, one = preferences[signal]
+        _validate_signal(zero, mask, "zero preference")
+        _validate_signal(one, mask, "one preference")
+        if zero & one:
+            raise ValueError("preference masks must be disjoint")
+
+        started = process_time() if profile is not None else 0.0
+        current = trace[signal]
+        current_cost = (current & zero).bit_count() + ((current ^ mask) & one).bit_count()
+        inputs = tuple(trace[index] for index in cell.sources)
+        votes = []
+        operand_counts = []
+        output_counts = []
+        if profile is not None:
+            evidence_time += process_time() - started
+
+        for port in cell.routing_ports:
+            selected = (cell.selectors >> port) & 1
+            pair = cell.candidate_pairs[port]
+            alternative = trace[pair[1 - selected]]
+            same_operand = alternative == inputs[port]
+            if profile is not None:
+                operand_counts.append((alternative ^ inputs[port]).bit_count())
+            if same_operand or not (zero or one):
+                votes.append(0)
+                if profile is not None:
+                    output_counts.append(0 if same_operand else None)
+                continue
+            if profile is not None:
+                started = process_time()
+            other_inputs = inputs[:port] + (alternative,) + inputs[port + 1:]
+            other_output = _eval_lut_variable(cell.table, other_inputs, mask)
+            if profile is not None:
+                end = process_time()
+                evaluation_time += end - started
+                started = end
+                evaluated += 1
+            other_cost = (other_output & zero).bit_count() + ((other_output ^ mask) & one).bit_count()
+            votes.append(other_cost - current_cost if selected else current_cost - other_cost)
+            if profile is not None:
+                output_counts.append((current ^ other_output).bit_count())
+                evidence_time += process_time() - started
+
+        result.append(tuple(votes))
+        if profile is not None:
+            operand_differences.append(tuple(operand_counts))
+            output_differences.append(tuple(output_counts))
+
+    if profile is not None:
+        profile.evaluation_cpu_seconds = evaluation_time
+        profile.evidence_cpu_seconds = evidence_time
+        profile.evaluated_alternatives = evaluated
+        profile.operand_differences = tuple(operand_differences)
+        profile.output_differences = tuple(output_differences)
+    return tuple(result)
+
+
 def propose_update(
     state: OptimizerState,
     trainable: Sequence[int],
     evidence: Sequence[Sequence[int]],
     threshold: int,
+    *,
+    routing_votes: Sequence[Sequence[int]] | None = None,
 ) -> OptimizerState:
-    """Propose executable flips and pressure changes from the complete frozen state."""
+    """Propose all executable table and route flips from the complete frozen state."""
     _require_int(threshold, "threshold")
     if threshold < 1:
         raise ValueError("threshold must be positive")
@@ -82,37 +187,64 @@ def propose_update(
     offsets = _offsets(program, trainable)
     if len(evidence) != len(offsets) or len(state.pressures) != len(offsets):
         raise ValueError("evidence and pressures must match the trainable LUTs")
+    if routing_votes is None:
+        routing_votes = ((),) * len(offsets)
+    if len(routing_votes) != len(offsets):
+        raise ValueError("routing evidence must match the trainable LUTs")
 
-    replacements = {}
+    replacement_tables = {}
+    replacement_masks = {}
     pressures = []
-    for index, offset, votes, old_pressures in zip(
-        trainable, offsets, evidence, state.pressures, strict=True
+    for index, offset, votes, route_votes, old_pressures in zip(
+        trainable, offsets, evidence, routing_votes, state.pressures, strict=True
     ):
         cell = program.cells[offset]
         count = cell.parameter_bits
-        if len(votes) != count or len(old_pressures) != count:
-            raise ValueError(f"each {count}-entry LUT needs {count} evidence and pressure values")
-        table = cell.table
+        ports = cell.routing_ports
+        if len(votes) != count:
+            raise ValueError(f"each {count}-entry LUT needs {count} evidence values")
+        if len(route_votes) != len(ports):
+            raise ValueError(f"LUT {index} needs {len(ports)} routing evidence values")
+        if len(old_pressures) != count + len(ports):
+            raise ValueError(f"LUT {index} pressures must match its table and trainable routing entries")
+
+        # Put selected routing bits above the table, in the same order as their
+        # pressures. The inertia loop then treats the two parameter kinds alike.
+        word = cell.table
+        combined = votes
+        if ports:
+            word |= sum(
+                ((cell.selectors >> port) & 1) << (count + position)
+                for position, port in enumerate(ports)
+            )
+            combined = (*votes, *route_votes)
         flip = 0
         next_pressures = []
-        for entry, (value, pressure) in enumerate(zip(votes, old_pressures, strict=True)):
+        for entry, (value, pressure) in enumerate(zip(combined, old_pressures, strict=True)):
             _require_int(value, "evidence value")
             _require_int(pressure, "pressure value")
             if pressure < 0:
                 raise ValueError("pressure values must be nonnegative")
             bit = 1 << entry
-            opposition = -value if table & bit else value
+            opposition = -value if word & bit else value
             updated = max(0, pressure + opposition)
             if updated >= threshold:
                 flip |= bit
                 updated = 0
             next_pressures.append(updated)
+
         if flip:
-            replacements[index] = table ^ flip
+            table_flip = flip & ((1 << count) - 1)
+            route_flip = flip >> count
+            if table_flip:
+                replacement_tables[index] = cell.table ^ table_flip
+            if route_flip:
+                changed_ports = sum(1 << port for pos, port in enumerate(ports) if route_flip & (1 << pos))
+                replacement_masks[index] = cell.selectors ^ changed_ports
         pressures.append(tuple(next_pressures))
 
     next_pressures = tuple(pressures)
-    if not replacements and next_pressures == state.pressures:
+    if not replacement_tables and not replacement_masks and next_pressures == state.pressures:
         return state
-    candidate = replace_tables(program, replacements) if replacements else program
+    candidate = replace_parameters(program, replacement_tables, replacement_masks)
     return OptimizerState(candidate, next_pressures)

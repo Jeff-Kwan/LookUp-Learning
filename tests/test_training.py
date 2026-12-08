@@ -7,6 +7,7 @@ import unittest
 from experiments.mnist import Condition, Prepared
 from experiments.run_sweep import run_sweep
 from lrp.architecture import build_network
+from lrp.composition import build_composition
 from lrp.credit import consensus_credit
 from lrp.mixing import build_hidden_dense
 from lrp.objectives import classification_credit, classification_scores
@@ -86,6 +87,22 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(len(snapshot["sampled_pixel_influence"]), 4)
         self.assertEqual(len(studied_metrics["final_validation"]["class_conditional_score_means"]), 2)
 
+    def test_adaptive_probes_leave_joint_trajectory_unchanged(self):
+        model = build_composition(5, (4, 4), 2, 3, 11, state="all", routing="adaptive", arity=2, head_arity=2)
+        batches = (
+            ((0b10, 0b01, 0b11, 0, 0b10), bytes((0, 1))),
+            ((0b01, 0b11, 0b10, 0, 0b01), bytes((1, 0))),
+        )
+        plain, plain_data = train_one_epoch(model, batches, batches, threshold=1, credit_merge="majority")
+        studied, studied_data = train_one_epoch(
+            model, batches, batches, threshold=1, credit_merge="majority",
+            study_diagnostics=True, composition_diagnostics=True, exact_interventions=True,
+        )
+        self.assertEqual(plain, studied)
+        self.assertEqual(plain_data["routing_summary"], studied_data["routing_summary"])
+        self.assertIn("isolated_edits", studied_data["sampled_update_objectives"][-1])
+        self.assertTrue(studied_data["frozen_study"][-1]["composition"]["routing_interventions"])
+
     @unittest.skipIf((os.cpu_count() or 1) < 2, "requires at least two worker slots")
     def test_process_sweep_matches_serial_and_reports_failures(self):
         batch = ((0,) * 784, bytes((0, 1)))
@@ -100,6 +117,9 @@ class TrainingTests(unittest.TestCase):
             Condition("reversible", family="communication", radices=(5, 5, 4, 4, 2), stages=1,
                       topology="butterfly", reversible=True, votes_per_class=2, model_seed=11,
                       study_diagnostics=True, communication_diagnostics=True),
+            Condition("adaptive", family="composition", state_pool="all", routing="adaptive",
+                      credit_merge="majority", hidden_widths=(5, 5), votes_per_class=2, model_seed=11,
+                      study_diagnostics=True, communication_diagnostics=True, composition_diagnostics=True),
         )
         serial = run_sweep(conditions, data, 1, None)
         parallel = run_sweep(conditions, data, 2, None)

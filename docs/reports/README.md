@@ -16,6 +16,7 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 5.5 Consolidation and MNIST Migration](step05-5-consolidation-mnist.md)
 - [Step 6 Dense Programmable Mixing](step06-dense-programmable-mixing.md)
 - [Step 7 Programmable Communication and Information Preservation](step07-programmable-communication.md)
+- [Step 8 Generalized Credit and Adaptive Computational Composition](step08-generalized-credit.md)
 
 ## Historical checkout
 
@@ -34,7 +35,7 @@ git clone . /tmp/lrp-step05-5
 git -C /tmp/lrp-step05-5 checkout --detach step05-5-research
 ```
 
-The Step 6 source and results are available at `step06-research`. Use the
+Step 6 and Step 7 are available at `step06-research` and `step07-research`. Use the
 source links and commands inside the matching checkout. The
 [experiment archives](../../experiments/results/README.md) contain their saved
 outputs.

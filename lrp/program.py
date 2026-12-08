@@ -21,20 +21,68 @@ def _sources_tuple(sources: Sequence[int]) -> tuple[int, ...]:
 
 @dataclass(frozen=True)
 class Cell:
-    """A trainable Boolean truth table and its ordered input slots."""
+    """A Boolean truth table, selected operands, and optional static candidate banks."""
 
     table: int
     sources: tuple[int, ...]
+    candidate_pairs: tuple[tuple[int, int] | None, ...] = ()
+    selectors: int = 0
+    routing_trainable: bool = False
 
     def __post_init__(self) -> None:
         sources = _sources_tuple(self.sources)
         _validate_arity(len(sources))
         _validate_table(self.table, len(sources))
         object.__setattr__(self, "sources", sources)
+        _require_int(self.selectors, "selectors")
+        if not isinstance(self.routing_trainable, bool):
+            raise TypeError("routing_trainable must be a boolean")
+        pairs = tuple(None if pair is None else _sources_tuple(pair) for pair in self.candidate_pairs)
+        if pairs and len(pairs) != len(sources):
+            raise ValueError("candidate pairs must have one entry per operand slot")
+        allowed = 0
+        for port, pair in enumerate(pairs):
+            if pair is None:
+                continue
+            if len(pair) != 2 or pair[0] == pair[1]:
+                raise ValueError("a routing selector needs two distinct candidates")
+            allowed |= 1 << port
+        if self.selectors < 0 or self.selectors & ~allowed:
+            raise ValueError("selector mask must only address candidate ports")
+        if not allowed and self.routing_trainable:
+            raise ValueError("trainable routing requires candidate pairs")
+        object.__setattr__(self, "candidate_pairs", pairs if allowed else ())
+        if self.sources_for(self.selectors) != sources:
+            raise ValueError("selected sources must match the candidate choices")
+
+    def sources_for(self, selectors: int) -> tuple[int, ...]:
+        """Resolve static operands for a port-indexed selector mask."""
+        if not self.candidate_pairs:
+            return self.sources
+        return tuple(
+            source if pair is None else pair[(selectors >> port) & 1]
+            for port, (source, pair) in enumerate(zip(self.sources, self.candidate_pairs, strict=True))
+        )
 
     @property
     def parameter_bits(self) -> int:
+        """Number of truth-table entries."""
         return 1 << len(self.sources)
+
+    @cached_property
+    def routing_ports(self) -> tuple[int, ...]:
+        """Trainable candidate ports in pressure and routing-evidence order."""
+        if not self.routing_trainable:
+            return ()
+        return tuple(port for port, pair in enumerate(self.candidate_pairs) if pair is not None)
+
+    @property
+    def routing_bits(self) -> int:
+        return len(self.routing_ports)
+
+    @property
+    def adjustable_bits(self) -> int:
+        return self.parameter_bits + self.routing_bits
 
 
 @dataclass(frozen=True)
@@ -122,6 +170,10 @@ class Program:
                     raise ValueError(
                         f"cell {cell_index} source index {source} must reference an earlier signal"
                     )
+            if isinstance(cell, Cell):
+                for pair in cell.candidate_pairs:
+                    if pair is not None and max(pair) >= available:
+                        raise ValueError(f"cell {cell_index} candidates must reference earlier signals")
 
         outputs = tuple(self.outputs)
         for output in outputs:
@@ -141,12 +193,19 @@ class Program:
         )
 
 
+    @cached_property
+    def has_trainable_routes(self) -> bool:
+        """Whether any executable LUT has adjustable operand choices."""
+        return any(isinstance(cell, Cell) and cell.routing_trainable for cell in self.cells)
+
+
 def forward(
     program: Program, packed_inputs: Sequence[int], batch_size: int,
     *, aggregation_cache: AggregationCache | None = None,
     fixed_cpu: list[float] | None = None,
+    overrides: Mapping[int, int] | None = None,
 ) -> tuple[int, ...]:
-    """Return all signals with optional count caching and fixed-operation CPU timing."""
+    """Return the trace, forcing specified signal values for read-only interventions."""
     full_mask = batch_mask(batch_size)
     signals = list(packed_inputs)
     if len(signals) != program.n_inputs:
@@ -154,9 +213,21 @@ def forward(
     for index, signal in enumerate(signals):
         _validate_signal(signal, full_mask, f"input signal {index}")
 
+    if overrides is not None:
+        for index, signal in overrides.items():
+            _require_int(index, "intervention signal index")
+            if not 0 <= index < program.n_inputs + len(program.cells):
+                raise ValueError(f"intervention signal index {index} does not reference a signal")
+            _validate_signal(signal, full_mask, "intervention signal")
+            if index < program.n_inputs:
+                signals[index] = signal
+
     cache = {} if aggregation_cache is None else aggregation_cache
     cache.clear()
     for cell in program.cells:
+        if overrides and len(signals) in overrides:
+            signals.append(overrides[len(signals)])
+            continue
         timed = fixed_cpu is not None and not isinstance(cell, Cell)
         started = process_time() if timed else 0.0
         if isinstance(cell, Threshold):
@@ -198,10 +269,40 @@ def _cell_offset(program: Program, signal_index: int) -> int:
     return offset
 
 
-def replace_tables(program: Program, tables: Mapping[int, int]) -> Program:
-    """Return a program with selected LUTs replaced, indexed by cell signal."""
+def replace_parameters(
+    program: Program,
+    tables: Mapping[int, int] | None = None,
+    selectors: Mapping[int, int] | None = None,
+) -> Program:
+    """Replace tables and static selector masks simultaneously by absolute LUT signal."""
+    tables = {} if tables is None else tables
+    selectors = {} if selectors is None else selectors
+    changed = dict.fromkeys((*tables, *selectors))
+    if not changed:
+        return program
     cells = list(program.cells)
-    for signal_index, table in tables.items():
-        offset = _cell_offset(program, signal_index)
-        cells[offset] = replace(cells[offset], table=table)
+    for index in changed:
+        offset = _cell_offset(program, index)
+        cell = cells[offset]
+        mask = selectors.get(index, cell.selectors)
+        _require_int(mask, "selectors")
+        cells[offset] = replace(
+            cell, table=tables.get(index, cell.table), selectors=mask, sources=cell.sources_for(mask),
+        )
     return replace(program, cells=tuple(cells))
+
+
+def replace_tables(program: Program, tables: Mapping[int, int]) -> Program:
+    """Return a program with selected LUT tables replaced, indexed by cell signal."""
+    return replace_parameters(program, tables)
+
+
+def resolve_routing(program: Program) -> Program:
+    """Strip candidate banks and retain the executable's selected operand indices."""
+    if not any(isinstance(cell, Cell) and cell.candidate_pairs for cell in program.cells):
+        return program
+    cells = tuple(
+        Cell(cell.table, cell.sources) if isinstance(cell, Cell) and cell.candidate_pairs else cell
+        for cell in program.cells
+    )
+    return replace(program, cells=cells)

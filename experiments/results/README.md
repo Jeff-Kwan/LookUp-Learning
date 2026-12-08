@@ -1,5 +1,20 @@
 # Experiment output files
 
+## Step 8 MNIST
+
+- [`step08-credit.json.gz`](step08-credit.json.gz) contains the majority crossover and exact intervention probes.
+- [`step08-state.json.gz`](step08-state.json.gz) contains fixed accumulating-state controls.
+- [`step08-routing.json.gz`](step08-routing.json.gz) contains layered and all-state paired selector runs.
+- [`step08-combined.json.gz`](step08-combined.json.gz) contains the all-state majority and routing interaction.
+- [`step08-body-routing.json.gz`](step08-body-routing.json.gz) contains the final-stage-head routing and merge interaction.
+- [`step08-depth.json.gz`](step08-depth.json.gz) contains the eight-stage architectures.
+- [`step08-confirmation.json.gz`](step08-confirmation.json.gz) and [`step08-combined-confirmation.json.gz`](step08-combined-confirmation.json.gz) contain paired seed repetitions.
+- [`step08-credit-kernel.json.gz`](step08-credit-kernel.json.gz) contains CPU measurements across batch widths and fan-out.
+- [`step08-supermajority.json.gz`](step08-supermajority.json.gz) and [`step08-supermajority-confirmation.json.gz`](step08-supermajority-confirmation.json.gz) contain the paired 2:1 merge trials.
+- [`step08-credit-kernel-supermajority.json.gz`](step08-credit-kernel-supermajority.json.gz) contains matched three-rule timings and frozen model probes.
+- [`step08-inference.json.gz`](step08-inference.json.gz), [`step08-inference-combined.json.gz`](step08-inference-combined.json.gz) and [`step08-inference-supermajority.json.gz`](step08-inference-supermajority.json.gz) contain full versus resolved trace, prediction, and runtime measurements.
+- [`step08-models/`](step08-models/README.md) indexes executable model files.
+
 ## Step 7 MNIST
 
 - [`step07-granularity.json.gz`](step07-granularity.json.gz) contains the arity–inertia comparisons.
