@@ -39,3 +39,5 @@
   mask can select examples independently for each declared output.
 - The optimizer associates one integer pressure with each truth-table entry or enabled selector.
   Model JSON stores executable tables, routes, fixed operations, and architecture metadata.
+
+- [`kernels106.py`](kernels106.py), [`credit106.py`](credit106.py), [`optimizer106.py`](optimizer106.py), and [`learning106.py`](learning106.py) implement regular dense array execution, graded learning, and executable pressure transitions.

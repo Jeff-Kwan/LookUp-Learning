@@ -11,6 +11,11 @@
 | [`step09_learning.py`](step09_learning.py), [`step09_probe.py`](step09_probe.py) | Run packed credit, coherent instruction, and operand access comparisons and frozen probes |
 | [`step10_learning.py`](step10_learning.py), [`epoch_data.py`](epoch_data.py), [`training_checkpoint.py`](training_checkpoint.py) | Run fixed-protocol dense learning, prepare shared epoch orders, and persist executable and optimizer state |
 | [`step10_kernel.py`](step10_kernel.py), [`step10_diagnostics.py`](step10_diagnostics.py), [`step10_replay.py`](step10_replay.py), [`step10_curves.py`](step10_curves.py) | Benchmark dense arithmetic, reconstruct selected frozen and actual updates, and render curves |
+| [`step106_learning.py`](step106_learning.py), [`step106_metrics.py`](step106_metrics.py) | Run array learning, continuation, and matched local and global measurements |
+| [`step106_profile.py`](step106_profile.py), [`step106_kernel_probe.py`](step106_kernel_probe.py), [`step106_equivalence.py`](step106_equivalence.py) | Profile packed and array operations and compare exact Q16 updates |
+| [`step106_precision_probe.py`](step106_precision_probe.py), [`step106_staleness.py`](step106_staleness.py), [`step106_representation.py`](step106_representation.py) | Inspect frozen numerical precision, pressure reconciliation, and restored executable entries |
+| [`step106_curves.py`](step106_curves.py) | Normalize trajectory archives and render learning curves |
+| [`step106_pressure_probe.py`](step106_pressure_probe.py) | Compare memory policies from the same frozen optimizer state |
 | [`step105_learning.py`](step105_learning.py), [`step105_curves.py`](step105_curves.py) | Run or resume the matched dense and sparse conditions, export curve data, and render plots |
 | [`step105_objective_probe.py`](step105_objective_probe.py), [`step105_credit_probe.py`](step105_credit_probe.py), [`step105_adaptation_probe.py`](step105_adaptation_probe.py) | Inspect frozen output supervision and internal credit, and benchmark local mixer reconsideration |
 | [`step105_offset_probe.py`](step105_offset_probe.py), [`step105_centered_probe.py`](step105_centered_probe.py), [`step105_coherence_probe.py`](step105_coherence_probe.py) | Replay unary mixer, fixed-threshold centering, and joint mixer and activation proposals |

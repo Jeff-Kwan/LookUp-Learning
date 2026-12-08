@@ -18,3 +18,5 @@
 | [`test_adaptation105.py`](test_adaptation105.py), [`test_centered105.py`](test_centered105.py), [`test_learning105.py`](test_learning105.py) | Mixer edit selection, fixed-threshold centering, and graded training integration |
 
 Run the suite from the repository root with `python -m unittest discover -s tests -v`.
+
+- [`test_kernels106.py`](test_kernels106.py), [`test_credit106.py`](test_credit106.py), [`test_optimizer106.py`](test_optimizer106.py), and [`test_learning106.py`](test_learning106.py) cover exact array equivalence, float precision, optimizer rules, and continuation.

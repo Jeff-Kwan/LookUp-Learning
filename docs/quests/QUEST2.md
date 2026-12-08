@@ -426,3 +426,86 @@ key progression was from recovering hidden credit to managing
 competition among ways of acting on that credit.
 
 [Step 10.5 report](../reports/step10-5-dense-graded-adaptation.md)
+
+## Step 10.6 — Separate the cost of learning from the rules of learning
+
+### Make the same learner faster before replacing its arithmetic
+
+Step 10.5 had established useful dense mixer learning with graded
+supervision and a one-edit cap. The older packed learner now serves
+as the executable reference. Step 10.6 recognized that the dense
+receiver bank has regular matrix structure even though its
+computation is Boolean. Counts, adjacent sensitivities, and
+connection evidence became array operations. Small sparse circuits
+kept their packed path. The array learner reproduced complete Q16
+training epochs including final pressure. On the matched one-layer
+run, training CPU went from **37.20 to 2.52 seconds**. Reported
+worker memory rose, in part because array batches are unpacked.
+The speed comparison no longer required changing the learner.
+
+Float64 then made evidence more faithful to the same exact vote
+intervention. Q16 had erased over half of the weak initial hidden
+credit in the frozen single-bank assay. Even so, the float64
+independent mixer still collapsed. With a cap, float64 stayed
+productive but ended slightly below its paired Q16 run on seed 42.
+On the two-stage one-epoch check, float64 helped both full and
+bounded normalization. Their different weighting of computational
+paths remained visible. The precision question and the optimization
+question could now be tested independently.
+
+### Let the marginal objective determine the number of edits
+
+Greedy fitting assigns an eligible edit its remaining pressure
+requirement and recomputes the gain after each accepted change.
+When one edit already satisfies a local requirement, the next
+edit may cease to be worthwhile. When several effects are
+complementary, the same rule can install all of them. In the
+fixed-threshold model, Q16 greedy reached **83.86%–84.94%** over
+five epochs across three seeds, with growing mixer turnover.
+The older top-one range was **84.38%–85.48%**. A fixed count cap
+had been a useful control, and an objective-determined step
+now produced comparable sustained learning.
+
+This also made a stricter test of learned dependency utility
+possible. Restoring just the newly active contributions in the
+seed-42 Q16 greedy mixer lowered accuracy from **84.94% to
+72.20%** with the trained head fixed. Restoring all mixer entries
+lowered it to **32.78%**. The collapsed float64 independent
+mixer activated thousands of connections, yet restoring those
+connections left accuracy near chance. Greedy transferred to two
+dense stages and reached **71.30%**, while the matched top-one
+arm reached **74.56%**. Useful single-bank learning therefore
+extends partially to composition, with a different stability
+profile.
+
+### Historical evidence can become irrelevant and then useful again
+
+At a late frozen state, a greedy proposal took away the positive
+local gain of many high-pressure alternatives. Almost a fifth
+of retained mixer pressure was attached to that group. Global
+recredit and later examples could revive some of those alternatives.
+Eighteen of 24 sampled locally obsolete directions eventually
+committed, and each improved isolated same-batch cross-entropy
+at that later commit. Local staleness is measurable without
+making it a reliable signal for discarding history.
+
+Replacing the current batch's original fitting increment with a
+residual increment reduced edits. Resetting specifically
+invalidated pressure reduced them further. Both finished below
+ordinary greedy in the tested fixed-threshold comparisons.
+A one-epoch pressure half-life rescued otherwise collapsing
+independent float64 mixers across seeds, while ordinary greedy
+learned better. Decay constrains how much history can accumulate.
+Greedy fitting addresses overlap among edits that are useful on
+the present batch.
+
+The simplest supported cap-free learner now uses ordinary
+pressure retention and greedy marginal fitting on the regular
+array path. Q16 bounded credit is sufficient for the single bank.
+Float64 and alternative weighting remain meaningful at depth.
+The sparse reference still reached **87.74%**, while the
+accelerated dense greedy model used less training CPU in this
+comparison. Longer computational chains and a reliable benefit
+from jointly learning activations remain open.
+
+[Step 10.6 report](../reports/step10-6-computational-consolidation.md)

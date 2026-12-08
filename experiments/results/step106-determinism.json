@@ -1,0 +1,22 @@
+{
+  "workers": [
+    1,
+    2
+  ],
+  "runs": {
+    "q16-full-greedy-conditional-42": {
+      "model_and_pressure_exact": true,
+      "history_excluding_timings_exact": true,
+      "checkpoint_history_sha256": "8de5443bd23294338a22037f8f11fbff6f112c28d8fa70a84df88f06300716ca",
+      "examples": 20480,
+      "updates": 40
+    },
+    "float64-mixer-independent-decay-42": {
+      "model_and_pressure_exact": true,
+      "history_excluding_timings_exact": true,
+      "checkpoint_history_sha256": "30f0592ff985b347484643330f9881b167bb87402d6f91d991acbc0f2236d5f1",
+      "examples": 20480,
+      "updates": 40
+    }
+  }
+}

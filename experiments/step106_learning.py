@@ -53,11 +53,14 @@ def catalog():
     for representation in ("q16", "float64"):
         for merge in ("full", "bounded"):
             add(representation, "full", "independent", shape="dense2", merge=merge)
+    for instruction in ("top-one", "greedy"):
+        add("float64", "full", instruction, shape="dense2")
     for policy in ("residual", "invalidation", "decay"):
         for mode in ("mixer", "full"):
             add("float64", mode, "greedy", policy)
         add("float64", "full", "greedy-conditional", policy)
-    add("float64", "mixer", "independent", "decay")
+    for mode in ("mixer", "full"):
+        add("float64", mode, "independent", "decay")
     return {r.name: r for r in rows}
 
 

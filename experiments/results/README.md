@@ -1,5 +1,13 @@
 # Experiment output files
 
+## Step 10.6 MNIST
+
+- [Packed profile](step106-packed-profile.json), [packed epoch timing](step106-packed-epoch-timing.json), [array kernels](step106-kernel-probe.json), and [equivalence](step106-equivalence.json) index numerical checks and timing measurements.
+- [Frozen precision](step106-precision-probe.json.gz), [staleness](step106-staleness.json), [matched pressure](step106-matched-pressure.json), [representation](step106-representation.json.gz), and [worker determinism](step106-determinism.json) index diagnostic records.
+- [Precision](step106-precision.json.gz), [Q16 completion](step106-q16-completion.json.gz), [pressure reconciliation](step106-reconciliation.json.gz), [full-body controls](step106-full-controls.json.gz), and [full-body reconciliation](step106-full-reconciliation.json.gz) contain the matched experiment panels.
+- [Cap-free confirmations](step106-cap-free-confirmation.json.gz), [reconciliation confirmations](step106-reconciliation-confirmation.json.gz), [two-stage arithmetic](step106-depth-and-epoch.json.gz), [two-stage continuation](step106-depth-transfer.json.gz), and [sparse reference](step106-sparse-reference.json.gz) contain follow-up runs.
+- [Trajectory data](step106-curves.json.gz) combines archived learning curves. [Models](step106-models/README.md) and [checkpoints](step106-checkpoints/README.md) index executable and optimizer files.
+
 ## Step 10.5 MNIST
 
 - [Loss](step105-loss.json.gz) and [all-rival hinge](step105-allrival.json.gz) archive the supervision comparisons.

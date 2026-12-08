@@ -1,5 +1,6 @@
 # Research figures
 
+- [Step 10.6 greedy curves](step106-greedy-curves.png) and [reconciliation curves](step106-reconciliation-curves.png) show the learning trajectories indexed by the Step 10.6 report.
 - `step10-screening-curves.png` plots the fixed training-probe and validation loss for the one-transform activation and parameter-family panel.
 - `step10-five-epoch-curves.png` plots longer-run loss, validation accuracy, and training CPU trajectories.
 - [`step105-loss-curves.png`](step105-loss-curves.png) plots the one-epoch hinge and cross-entropy conditions on shared scoring axes.
