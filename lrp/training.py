@@ -1,9 +1,12 @@
 """One-pass supervised classification using packed credit and integer inertia."""
 
+from __future__ import annotations
+
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from time import perf_counter, process_time
+from typing import TYPE_CHECKING
 
 from .architecture import Model
 from .bitvectors import batch_mask
@@ -14,6 +17,9 @@ from .optimization import (
     OptimizerState, RoutingMetrics, entry_evidence, initialize_state, propose_update, routing_evidence,
 )
 from .program import Cell, forward
+
+if TYPE_CHECKING:
+    from .coherent import CoherentMetrics
 
 Batch = tuple[Sequence[int], Sequence[int]]
 
@@ -30,7 +36,11 @@ class BatchUpdate:
     aggregation_cache: dict[tuple[int, ...], tuple[int, ...]]
     conflicts: list[int] | None = None
     routing_votes: tuple[tuple[int, ...], ...] = ()
-    routing_profile: RoutingMetrics | None = None
+    routing_profile: RoutingMetrics | CoherentMetrics | None = None
+
+
+_WEIGHTED_MODES = {"signed-raw", "signed-normalized", "local-normalized"}
+_GRADED_MODES = _WEIGHTED_MODES | {"signed-sign"}
 
 
 def train_batch(
@@ -44,6 +54,7 @@ def train_batch(
     margin: int | None = None,
     measure_conflicts: bool = False,
     credit_merge: str = "consensus",
+    instruction_update: str = "independent",
 ) -> BatchUpdate:
     """Produce one unconditional update, scoring and fitting the same frozen program."""
     program = state.program
@@ -59,42 +70,89 @@ def train_batch(
     )
     after_output = process_time()
     conflicts = [] if measure_conflicts else None
-    preferences = consensus_credit(
-        program, trace, targets, size, masks, aggregation_cache=aggregation_cache, conflicts=conflicts,
-        merge=credit_merge,
-    )
+    weights = None
+    if credit_merge in _GRADED_MODES:
+        from .graded_credit import graded_credit
+
+        credit = graded_credit(
+            program, trace, targets, size, masks, mode=credit_merge, aggregation_cache=aggregation_cache,
+            conflicts=conflicts,
+        )
+        preferences = credit.preferences
+        threshold *= credit.unit_scale
+        if credit_merge in _WEIGHTED_MODES:
+            weights = credit.weights
+    else:
+        preferences = consensus_credit(
+            program, trace, targets, size, masks, aggregation_cache=aggregation_cache, conflicts=conflicts,
+            merge=credit_merge,
+        )
     after_backward = process_time()
-    evidence = entry_evidence(program, trace, preferences, trainable, size)
-    after_evidence = process_time()
     routing_votes = ()
     routing_profile = None
     timing = {}
-    if program.has_trainable_routes:
-        routing_profile = RoutingMetrics()
-        routing_votes = routing_evidence(
-            program, trace, preferences, trainable, size, profile=routing_profile,
+    if instruction_update != "independent":
+        from .coherent import CoherentMetrics, propose_coherent_update
+
+        if instruction_update not in ("coherent", "invalidate"):
+            raise ValueError("instruction update must be independent, coherent, or invalidate")
+        routing_profile = CoherentMetrics()
+        updated = propose_coherent_update(
+            state, trace, preferences, trainable, size, threshold, weights=weights,
+            invalidate_pressure=instruction_update == "invalidate", profile=routing_profile,
         )
-        routing_finished = process_time()
+        evidence = routing_profile.table_votes
+        routing_votes = routing_profile.routing_votes
         timing = {
-            "routing_alternative_evaluation": routing_profile.evaluation_cpu_seconds,
-            "routing_evidence": routing_profile.evidence_cpu_seconds,
-            "routing_support": max(
-                0.0, routing_finished - after_evidence
-                - routing_profile.evaluation_cpu_seconds - routing_profile.evidence_cpu_seconds,
+            "conditional_patterns": routing_profile.pattern_cpu_seconds,
+            "conditional_profiles": routing_profile.profile_cpu_seconds,
+            "optimizer": routing_profile.optimizer_cpu_seconds,
+            "coherent_support": max(
+                0.0, process_time() - after_backward - routing_profile.pattern_cpu_seconds
+                - routing_profile.profile_cpu_seconds - routing_profile.optimizer_cpu_seconds,
             ),
         }
-        updated = propose_update(state, trainable, evidence, threshold, routing_votes=routing_votes)
     else:
+        if weights is None:
+            evidence = entry_evidence(program, trace, preferences, trainable, size)
+        else:
+            from .graded_credit import weighted_entry_evidence
+
+            evidence = weighted_entry_evidence(program, trace, weights, trainable, size)
+        after_evidence = process_time()
+        timing["entry_evidence"] = after_evidence - after_backward
         routing_finished = after_evidence
-        updated = propose_update(state, trainable, evidence, threshold)
+        if program.has_trainable_routes:
+            routing_profile = RoutingMetrics()
+            if weights is None:
+                routing_votes = routing_evidence(
+                    program, trace, preferences, trainable, size, profile=routing_profile,
+                )
+            else:
+                from .coherent import weighted_routing_evidence
+
+                routing_votes = weighted_routing_evidence(
+                    program, trace, weights, trainable, size, profile=routing_profile,
+                )
+            routing_finished = process_time()
+            timing.update({
+                "routing_alternative_evaluation": routing_profile.evaluation_cpu_seconds,
+                "routing_evidence": routing_profile.evidence_cpu_seconds,
+                "routing_support": max(
+                    0.0, routing_finished - after_evidence
+                    - routing_profile.evaluation_cpu_seconds - routing_profile.evidence_cpu_seconds,
+                ),
+            })
+            updated = propose_update(state, trainable, evidence, threshold, routing_votes=routing_votes)
+        else:
+            updated = propose_update(state, trainable, evidence, threshold)
+        timing["optimizer"] = process_time() - routing_finished
     return BatchUpdate(
         updated, trace, evidence, preferences,
         {
             "forward": after_forward - started,
             "output_scores_and_credit": after_output - after_forward,
             "backward_consensus": after_backward - after_output,
-            "entry_evidence": after_evidence - after_backward,
-            "optimizer": process_time() - routing_finished,
             **timing,
         },
         aggregation_cache,
@@ -276,6 +334,8 @@ def train_one_epoch(
     credit_merge: str = "consensus",
     composition_diagnostics: bool = False,
     exact_interventions: bool = False,
+    instruction_update: str = "independent",
+    coherence_diagnostics: bool = False,
 ) -> tuple[Model, dict]:
     """Consume all supplied training batches once and retain optimizer pressure across them."""
     started_wall = perf_counter()
@@ -304,15 +364,19 @@ def train_one_epoch(
 
     if study_diagnostics:
         from .diagnostics import frozen_snapshot, update_loss_change
+    if composition_diagnostics or coherence_diagnostics:
+        from .adaptive_diagnostics import cross_score_updates
     if composition_diagnostics:
-        from .adaptive_diagnostics import composition_snapshot, cross_score_updates
+        from .adaptive_diagnostics import composition_snapshot
+    if coherence_diagnostics:
+        from .coherence_study import learning_snapshot
     route_history = None
     if model.program.has_trainable_routes:
         from .adaptive_diagnostics import RoutingHistory
 
         route_history = RoutingHistory(model)
 
-    def study_snapshot(current: Model) -> None:
+    def study_snapshot(current: Model, frozen_state: OptimizerState) -> None:
         nonlocal study_cpu, study_wall
         cpu_started, wall_started = process_time(), perf_counter()
         sample = frozen_snapshot(
@@ -321,6 +385,13 @@ def train_one_epoch(
             probe_perturbation=communication_diagnostics and completed in (0, examples),
             merge=credit_merge,
         )
+        if coherence_diagnostics:
+            sample["coherence"] = learning_snapshot(
+                current, frozen_state, *train_batches[0], mode=credit_merge, threshold=threshold,
+                objective=objective, margin=margin,
+                intervention_probe=completed in (0, examples),
+                invalidate_pressure=instruction_update == "invalidate",
+            )
         if composition_diagnostics:
             sample["composition"] = composition_snapshot(
                 current, *train_batches[0], merge=credit_merge, objective=objective, margin=margin,
@@ -341,15 +412,16 @@ def train_one_epoch(
         })
 
     record_checkpoint(model)
-    if study_diagnostics:
-        study_snapshot(model)
     state = initialize_state(model.program, trainable)
+    if study_diagnostics:
+        study_snapshot(model, state)
     for inputs, labels in train_batches:
         started_cpu, batch_wall = process_time(), perf_counter()
         size = len(labels)
         update = train_batch(
             model, state, inputs, labels, threshold=threshold, objective=objective, margin=margin,
             measure_conflicts=communication_diagnostics, credit_merge=credit_merge,
+            instruction_update=instruction_update,
         )
         stage_cpu.update(update.cpu_seconds)
         diagnostics_started = process_time()
@@ -358,6 +430,12 @@ def train_one_epoch(
         )
         if route_history is not None:
             diagnostics["routing"] = route_history.observe(state, update)
+        if coherence_diagnostics and update.routing_profile is not None:
+            profile = update.routing_profile
+            diagnostics["candidate_evaluations"] = profile.evaluated_alternatives
+            if instruction_update != "independent":
+                diagnostics["conditional_profiles"] = profile.candidate_profiles
+                diagnostics["frozen_local_disagreement_reduction"] = profile.local_disagreement_reduction
         stage_cpu["diagnostics"] += process_time() - diagnostics_started
         completed += size
         previous = state
@@ -372,7 +450,7 @@ def train_one_epoch(
                 model, current, update.trace, inputs, labels, objective, margin,
                 communication=communication_diagnostics,
             )
-            if composition_diagnostics and route_history is not None:
+            if (composition_diagnostics or coherence_diagnostics) and route_history is not None:
                 changes["isolated_edits"] = cross_score_updates(
                     model, previous.program, state.program, inputs, labels, objective, margin,
                 )
@@ -383,7 +461,7 @@ def train_one_epoch(
             current = replace(model, program=state.program)
             record_checkpoint(current)
             if study_diagnostics and (len(checkpoints) == 3 or completed == examples):
-                study_snapshot(current)
+                study_snapshot(current, state)
             while completed >= boundary:
                 boundary = next(reached, examples + 1)
 
@@ -391,6 +469,12 @@ def train_one_epoch(
     final_train = evaluate(
         trained, train_batches, objective=objective, margin=margin, class_diagnostics=study_diagnostics,
     )
+    evidence_scale = 1
+    if coherence_diagnostics:
+        from .graded_credit import AGREEMENT_SCALE
+
+        if credit_merge.endswith("-normalized"):
+            evidence_scale = AGREEMENT_SCALE
     return trained, {
         "checkpoints": checkpoints,
         "final_train": final_train,
@@ -403,6 +487,11 @@ def train_one_epoch(
         "threshold": threshold,
         "objective": objective,
         "credit_merge": credit_merge,
+        **({
+            "instruction_update": instruction_update,
+            "evidence_unit_scale": evidence_scale,
+            "encoded_threshold": threshold * evidence_scale,
+        } if coherence_diagnostics else {}),
         **({"routing_summary": route_history.summary(state)} if route_history is not None else {}),
         "margin": margin if margin is not None else (
             (model.votes_per_class + 3) // 4 if objective == "multiclass" else (3 * model.votes_per_class + 3) // 4

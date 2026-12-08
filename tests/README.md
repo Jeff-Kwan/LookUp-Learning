@@ -9,6 +9,8 @@
 | [`test_variable_lut.py`](test_variable_lut.py), [`test_aggregation.py`](test_aggregation.py), [`test_mixing.py`](test_mixing.py) | Variable-arity reference execution, exact threshold credit, dense coverage, and mixed-model serialization |
 | [`test_communication.py`](test_communication.py), [`test_fixed_ops.py`](test_fixed_ops.py), [`test_count_mixing.py`](test_count_mixing.py) | Grouped routing, reversibility, retention, XOR and binary/Gray sensitivity, and mixed serialization |
 | [`test_majority.py`](test_majority.py), [`test_composition.py`](test_composition.py), [`test_routing.py`](test_routing.py) | Independent exact credit checks, accumulating pools, static selectors, frozen route evidence, and resolved model equivalence |
+| [`test_graded_credit.py`](test_graded_credit.py), [`test_coherent.py`](test_coherent.py) | Signed path arithmetic, weighted evidence, exact joint proposals, and pressure transitions |
+| [`test_composition9.py`](test_composition9.py), [`test_coherent_diagnostics.py`](test_coherent_diagnostics.py), [`test_hierarchy.py`](test_hierarchy.py) | Bank-balanced operands, frozen instruction replays, and path-sensitive reuse |
 | [`test_step05_replay.py`](test_step05_replay.py), [`step05_replay.json`](step05_replay.json) | Historical fixture for checking the full Boolean and optimizer trajectory |
 
 Run the suite from the repository root with `python -m unittest discover -s tests -v`.

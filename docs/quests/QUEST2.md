@@ -188,3 +188,78 @@ supports making previous results accessible and does not yet show
 that learning creates progressively longer useful chains.
 
 [Step 8 report](../reports/step08-generalized-credit.md)
+
+## Step 9 — Preserve evidence, then resolve coupled edits locally
+
+### Magnitude is useful in transit and risky at the point of execution
+
+Step 8 showed that rescuing correct directions from consensus could
+make the optimizer less productive. Step 9 asked which information
+should survive a backward merge and how strongly it should influence
+an executable edit. Packed positive and negative path counts keep
+multiplicity through the whole DAG. They can then be interpreted as a
+unit sign, a raw magnitude, or signed agreement divided by active
+path mass. The last option gives every example at most the original
+unit strength. Local agreement is a separate control that still sends
+only a sign to the preceding stage.
+
+The exact direction probes found more useful signs in the layered
+networks. In the deep frozen circuit, majority recovered 77.2% of
+nonzero exact directions and signed propagation recovered 86.7%.
+Unit sign fitting nevertheless finished near chance, while raw
+weights rewrote roughly 972 entries per update and also learned poorly.
+The same propagated paths with bounded agreement reached **57.31%
+mean validation versus 26.71% with consensus** over three paired starts.
+On seed 42, bounded agreement supplied evidence to more table entries
+while cutting the fraction of perturbed head votes from 20.0% to 1.8%
+on sampled same-batch updates. Local normalization reached 19.18%
+on that start. Preserving signed information and controlling what
+reaches inertia were distinct contributors in the tested deep geometry.
+On the shallow and accumulating references, the effect was smaller
+and varied with the comparison.
+
+### The function and its operands form one exact local problem
+
+Step 8 learned routes by measuring an alternative with the original
+truth table. That test cannot see a route's value when the instruction
+needs a different function to use it. Conditioning on each candidate
+route makes the best LUT a separable fit of its input patterns.
+Representing remaining inertia as an edit cost turns the conditional
+fit into the actual table proposal. For the two fixed alternatives of
+one port, the same rule selects the route and its table together.
+
+In two Step 8 executables, ideal refitting exposed 378 and 253
+alternatives that were tied or worse under the existing table. Few
+could supply enough gain under executable edit costs. On matched
+starting states across three circuit seeds, coherence avoided the
+destructive dual edits produced by independent table and route
+proposals. Between-instruction interference remained in exact
+replays. In the accumulating body, consensus with coherent routing
+averaged **87.00%**, versus **86.87%** with independent routing and
+**87.07%** with frozen routing. Resetting old table pressure on changed
+routes reduced turnover and helped early on seed 42. The normalized
+coherent arm improved over its normalized independent control on
+that seed, with additional CPU cost.
+
+### More usable intermediate signals did not establish better hierarchy
+
+Accumulation makes older signals available. Bank balance makes them
+likely to be selected even when raw pixels greatly outnumber any
+learned stage. In the four-stage fixed body, varying earlier LUTs
+with multiple path-sensitive consumers rose from 57 to 222 after
+training when moving from signal to bank sampling. Forcing sampled
+earlier outputs changed more head votes and margin-loss values under
+bank balance. A large reuse advantage was already present before
+learning, and extra reuse did not translate into higher validation
+accuracy in the tested four- and eight-stage pairs. Whether the
+learner can create increasingly useful long chains is still open.
+
+The fixed accumulating body with a final-stage head and consensus
+remains the inexpensive reference. Full-path normalization is the
+promising bounded credit mechanism for the ordinary deep geometry.
+Conditional fitting gives a verifiable way to assess an operand and
+a precise tool for locating one source of edit interference. The
+next conceptual question is when independently useful instruction
+updates remain useful after they are composed.
+
+[Step 9 report](../reports/step09-coherent-programmable-learning.md)

@@ -8,6 +8,7 @@
 | [`step07_communication.py`](step07_communication.py) | Run inertia, topology, information preservation, encoding, and depth comparisons |
 | [`step08_composition.py`](step08_composition.py), [`step08_credit_benchmark.py`](step08_credit_benchmark.py) | Run credit, state, and selector comparisons and packed fan-out timing |
 | [`step08_inference.py`](step08_inference.py) | Resolve static selectors and compare loaded inference traces and predictions |
+| [`step09_learning.py`](step09_learning.py), [`step09_probe.py`](step09_probe.py) | Run packed credit, coherent instruction, and operand access comparisons and frozen probes |
 | [`results/`](results/README.md) | Machine-readable outputs |
 | [`__init__.py`](__init__.py) | Enables module execution from the repository root |
 

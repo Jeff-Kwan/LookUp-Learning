@@ -1,13 +1,19 @@
 """Frozen-program evidence collection and integer pressure updates."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 from dataclasses import dataclass
 from time import process_time
+from typing import TYPE_CHECKING
 
 from .bitvectors import _require_int, _validate_signal, batch_mask
 from .credit import _check_trace
 from .lut import _eval_lut_variable, _pattern_masks_variable
 from .program import Program, _cell_offset, replace_parameters
+
+if TYPE_CHECKING:
+    from .graded_credit import PackedWeight
 
 
 @dataclass(frozen=True)
@@ -87,17 +93,24 @@ def entry_evidence(
 def routing_evidence(
     program: Program,
     trace: Sequence[int],
-    preferences: Sequence[tuple[int, int]],
+    preferences: Sequence[tuple[int, int]] | None,
     trainable: Sequence[int],
     batch_size: int,
     *,
     profile: RoutingMetrics | None = None,
+    weights: Sequence[PackedWeight] | None = None,
 ) -> tuple[tuple[int, ...], ...]:
     """Compare each selector's candidate outputs on a single frozen trace."""
     mask = batch_mask(batch_size)
     _check_trace(program, trace, mask)
-    if len(preferences) != len(trace):
-        raise ValueError("preferences must contain a mask pair for every signal")
+    if weights is None:
+        if preferences is None or len(preferences) != len(trace):
+            raise ValueError("preferences must contain a mask pair for every signal")
+    else:
+        from .graded_credit import weight_difference
+
+        if len(weights) != len(trace):
+            raise ValueError("packed weights must match the forward trace")
     offsets = _offsets(program, trainable)
     result = []
     operand_differences = []
@@ -114,15 +127,19 @@ def routing_evidence(
                 output_differences.append(())
             continue
 
-        zero, one = preferences[signal]
-        _validate_signal(zero, mask, "zero preference")
-        _validate_signal(one, mask, "one preference")
-        if zero & one:
-            raise ValueError("preference masks must be disjoint")
-
         started = process_time() if profile is not None else 0.0
         current = trace[signal]
-        current_cost = (current & zero).bit_count() + ((current ^ mask) & one).bit_count()
+        if weights is None:
+            zero, one = preferences[signal]
+            _validate_signal(zero, mask, "zero preference")
+            _validate_signal(one, mask, "one preference")
+            if zero & one:
+                raise ValueError("preference masks must be disjoint")
+            informed = zero or one
+            current_cost = (current & zero).bit_count() + ((current ^ mask) & one).bit_count()
+        else:
+            weight = weights[signal]
+            informed = weight.negative or weight.positive
         inputs = tuple(trace[index] for index in cell.sources)
         votes = []
         operand_counts = []
@@ -137,7 +154,7 @@ def routing_evidence(
             same_operand = alternative == inputs[port]
             if profile is not None:
                 operand_counts.append((alternative ^ inputs[port]).bit_count())
-            if same_operand or not (zero or one):
+            if same_operand or not informed:
                 votes.append(0)
                 if profile is not None:
                     output_counts.append(0 if same_operand else None)
@@ -151,8 +168,12 @@ def routing_evidence(
                 evaluation_time += end - started
                 started = end
                 evaluated += 1
-            other_cost = (other_output & zero).bit_count() + ((other_output ^ mask) & one).bit_count()
-            votes.append(other_cost - current_cost if selected else current_cost - other_cost)
+            if weights is None:
+                other_cost = (other_output & zero).bit_count() + ((other_output ^ mask) & one).bit_count()
+                improvement = current_cost - other_cost
+            else:
+                improvement = weight_difference(current, other_output, weight, mask)
+            votes.append(-improvement if selected else improvement)
             if profile is not None:
                 output_counts.append((current ^ other_output).bit_count())
                 evidence_time += process_time() - started
@@ -169,6 +190,27 @@ def routing_evidence(
         profile.operand_differences = tuple(operand_differences)
         profile.output_differences = tuple(output_differences)
     return tuple(result)
+
+
+def _advance(
+    word: int, evidence: Sequence[int], pressures: Sequence[int], threshold: int,
+) -> tuple[int, tuple[int, ...]]:
+    """Apply the same clamped inertia independently to packed executable parameters."""
+    flip = 0
+    next_pressures = []
+    for entry, (value, pressure) in enumerate(zip(evidence, pressures, strict=True)):
+        _require_int(value, "evidence value")
+        _require_int(pressure, "pressure value")
+        if pressure < 0:
+            raise ValueError("pressure values must be nonnegative")
+        bit = 1 << entry
+        opposition = -value if word & bit else value
+        updated = max(0, pressure + opposition)
+        if updated >= threshold:
+            flip |= bit
+            updated = 0
+        next_pressures.append(updated)
+    return word ^ flip, tuple(next_pressures)
 
 
 def propose_update(
@@ -218,20 +260,8 @@ def propose_update(
                 for position, port in enumerate(ports)
             )
             combined = (*votes, *route_votes)
-        flip = 0
-        next_pressures = []
-        for entry, (value, pressure) in enumerate(zip(combined, old_pressures, strict=True)):
-            _require_int(value, "evidence value")
-            _require_int(pressure, "pressure value")
-            if pressure < 0:
-                raise ValueError("pressure values must be nonnegative")
-            bit = 1 << entry
-            opposition = -value if word & bit else value
-            updated = max(0, pressure + opposition)
-            if updated >= threshold:
-                flip |= bit
-                updated = 0
-            next_pressures.append(updated)
+        updated_word, next_pressures = _advance(word, combined, old_pressures, threshold)
+        flip = word ^ updated_word
 
         if flip:
             table_flip = flip & ((1 << count) - 1)
@@ -241,7 +271,7 @@ def propose_update(
             if route_flip:
                 changed_ports = sum(1 << port for pos, port in enumerate(ports) if route_flip & (1 << pos))
                 replacement_masks[index] = cell.selectors ^ changed_ports
-        pressures.append(tuple(next_pressures))
+        pressures.append(next_pressures)
 
     next_pressures = tuple(pressures)
     if not replacement_tables and not replacement_masks and next_pressures == state.pressures:

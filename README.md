@@ -1,9 +1,10 @@
 # Lookup–Routing–Popcount
 
-Boolean Learning implements fixed-routing programs with variable-arity
-Boolean lookup tables, fixed count encoders, and XOR operations. It includes packed execution,
-consensus, majority, and 2:1 supermajority credit, static operand selectors,
-integer inertia, and one-epoch MNIST experiment drivers.
+Boolean Learning implements discrete programs with variable-arity Boolean
+lookup tables, fixed count encoders, and XOR operations. It includes packed
+execution, ternary and signed path credit, static operand selectors,
+integer inertia, joint table-and-selector updates, and one-epoch MNIST
+experiment drivers.
 
 | Path | Contents |
 | --- | --- |

@@ -228,6 +228,22 @@ def _xor_sensitivities(
         yield source, negative, full_mask ^ negative
 
 
+def _local_sensitivities(
+    cell: Cell | Threshold | CountBit | Xor, trace: Sequence[int], output: int,
+    full_mask: int, cache: AggregationCache,
+) -> Iterator[tuple[int, int, int]]:
+    """Yield the signed local effect of each distinct source on one cell."""
+    if isinstance(cell, Threshold):
+        planes = _population_planes(cell.sources, trace, cache)
+        boundary = threshold_boundary(planes, cell.threshold, full_mask)
+        return ((signal, 0, pivotal_mask(trace[signal], boundary)) for signal in cell.sources)
+    if isinstance(cell, CountBit):
+        return _count_bit_sensitivities(cell, trace, output, full_mask, cache)
+    if isinstance(cell, Xor):
+        return _xor_sensitivities(cell, trace, output, full_mask)
+    return _sensitivities(cell.table, cell.sources, trace, output, full_mask)
+
+
 def consensus_credit(
     program: Program,
     trace: Sequence[int],
@@ -282,20 +298,7 @@ def consensus_credit(
         cell = program.cells[index]
         timed = fixed_cpu is not None and not isinstance(cell, Cell)
         started = process_time() if timed else 0.0
-        if isinstance(cell, Threshold):
-            planes = _population_planes(cell.sources, trace, cache)
-            boundary = threshold_boundary(planes, cell.threshold, full_mask)
-            sensitivities = (
-                (signal, 0, pivotal_mask(trace[signal], boundary)) for signal in cell.sources
-            )
-        elif isinstance(cell, CountBit):
-            sensitivities = _count_bit_sensitivities(cell, trace, trace[signal_index], full_mask, cache)
-        elif isinstance(cell, Xor):
-            sensitivities = _xor_sensitivities(cell, trace, trace[signal_index], full_mask)
-        else:
-            sensitivities = _sensitivities(
-                cell.table, cell.sources, trace, trace[signal_index], full_mask
-            )
+        sensitivities = _local_sensitivities(cell, trace, trace[signal_index], full_mask, cache)
         for signal, negative, positive in sensitivities:
             incoming_zero = (positive & zero) | (negative & one)
             incoming_one = (positive & one) | (negative & zero)

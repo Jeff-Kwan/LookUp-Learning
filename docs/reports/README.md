@@ -17,6 +17,7 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 6 Dense Programmable Mixing](step06-dense-programmable-mixing.md)
 - [Step 7 Programmable Communication and Information Preservation](step07-programmable-communication.md)
 - [Step 8 Generalized Credit and Adaptive Computational Composition](step08-generalized-credit.md)
+- [Step 9 Coherent Programmable Learning](step09-coherent-programmable-learning.md)
 
 ## Historical checkout
 
@@ -35,8 +36,8 @@ git clone . /tmp/lrp-step05-5
 git -C /tmp/lrp-step05-5 checkout --detach step05-5-research
 ```
 
-Step 6 and Step 7 are available at `step06-research` and `step07-research`. Use the
-source links and commands inside the matching checkout. The
+Steps 6–8 are available at `step06-research`, `step07-research`, and
+`step08-research`. Use the source links and commands inside the matching checkout. The
 [experiment archives](../../experiments/results/README.md) contain their saved
 outputs.
 

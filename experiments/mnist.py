@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 import gzip
 import json
 from pathlib import Path
+import platform
 from random import Random
 from time import perf_counter, process_time
 
@@ -45,6 +46,10 @@ class Condition:
     routing: str = "off"
     composition_diagnostics: bool = False
     exact_interventions: bool = False
+    operand_policy: str = "signals"
+    route_ports: str = "all"
+    instruction_update: str = "independent"
+    coherence_diagnostics: bool = False
 
 
 @dataclass(frozen=True)
@@ -131,10 +136,15 @@ def run_condition(condition: Condition, data: Prepared, model_path: Path | None 
     elif condition.family == "composition":
         from lrp.composition import build_composition
 
+        composition_options = {}
+        if condition.operand_policy != "signals":
+            composition_options["operand_policy"] = condition.operand_policy
+        if condition.route_ports != "all":
+            composition_options["route_ports"] = condition.route_ports
         model = build_composition(
             784, condition.hidden_widths, 10, condition.votes_per_class, condition.model_seed,
             state=condition.state_pool, routing=condition.routing, arity=condition.arity,
-            head_arity=condition.head_arity,
+            head_arity=condition.head_arity, **composition_options,
         )
     elif condition.family == "sparse":
         model = build_network(
@@ -152,6 +162,7 @@ def run_condition(condition: Condition, data: Prepared, model_path: Path | None 
         communication_diagnostics=condition.communication_diagnostics,
         credit_merge=condition.credit_merge, composition_diagnostics=condition.composition_diagnostics,
         exact_interventions=condition.exact_interventions,
+        instruction_update=condition.instruction_update, coherence_diagnostics=condition.coherence_diagnostics,
     )
     if model_path is not None:
         model_path.parent.mkdir(parents=True, exist_ok=True)
@@ -166,8 +177,14 @@ def run_condition(condition: Condition, data: Prepared, model_path: Path | None 
 
         architecture["composition"] = composition_summary(model)
     configuration = asdict(condition) | {"threshold": threshold, "votes_per_class": model.votes_per_class}
+    memory = {}
+    if condition.coherence_diagnostics and platform.system() == "Linux":
+        from resource import RUSAGE_SELF, getrusage
+
+        memory["worker_peak_rss_kib"] = getrusage(RUSAGE_SELF).ru_maxrss
     return {
         "configuration": configuration,
+        **memory,
         "architecture": architecture,
         "model_path": str(model_path) if model_path is not None else None,
         "model_json_bytes": model_path.stat().st_size if model_path is not None else None,

@@ -21,21 +21,52 @@ def _operand_pool(stages: tuple[range, ...], stage: int, state: str) -> range:
     return stages[stage - 1]
 
 
+def _operand_banks(stages: tuple[range, ...], stage: int, pool: range) -> tuple[range, ...]:
+    return tuple(bank for bank in stages[:stage] if bank.start in pool)
+
+
+def _bank_draw(banks: tuple[range, ...], rng: Random, excluded: Sequence[int]) -> int:
+    eligible = []
+    for bank in banks:
+        unavailable = sorted(signal for signal in excluded if signal in bank)
+        if len(unavailable) < len(bank):
+            eligible.append((bank, unavailable))
+    bank, unavailable = rng.choice(eligible)
+    signal = rng.randrange(bank.start, bank.stop - len(unavailable))
+    for skipped in unavailable:
+        signal += signal >= skipped
+    return signal
+
+
+def _bank_routes(banks: tuple[range, ...], arity: int, rng: Random) -> tuple[int, ...]:
+    sources = []
+    capacity = sum(map(len, banks))
+    for _ in range(arity):
+        sources.append(_bank_draw(banks, rng, sources if len(sources) < capacity else ()))
+    return tuple(sources)
+
+
 def _routes(pool: range, arity: int, rng: Random) -> tuple[int, ...]:
     distinct = rng.sample(pool, min(len(pool), arity))
     return (*distinct, *rng.choices(pool, k=arity - len(distinct)))
 
 
 def _candidate_pairs(
-    sources: tuple[int, ...], pool: range, rng: Random,
-) -> tuple[tuple[int, int], ...]:
+    sources: tuple[int, ...], pool: range, rng: Random, *,
+    route_ports: str = "all", banks: tuple[range, ...] = (),
+) -> tuple[tuple[int, int] | None, ...]:
     if len(pool) < 2:
         return ()
     pairs = []
-    for source in sources:
-        # Draw from the pool with this selected source removed.
-        alternative = rng.randrange(pool.start, pool.stop - 1)
-        alternative += alternative >= source
+    for port, source in enumerate(sources):
+        if route_ports == "first" and port != 0:
+            pairs.append(None)
+            continue
+        if banks:
+            alternative = _bank_draw(banks, rng, (source,))
+        else:
+            alternative = rng.randrange(pool.start, pool.stop - 1)
+            alternative += alternative >= source
         pairs.append((source, alternative))
     return tuple(pairs)
 
@@ -51,42 +82,64 @@ def build_composition(
     routing: str = "off",
     arity: int = 5,
     head_arity: int = 3,
+    operand_policy: str = "signals",
+    route_ports: str = "all",
 ) -> Model:
     """Build staged LUTs with layered or accumulating absolute operand references.
 
     The three state controls draw the same tables. Where the admissible pool
     has not changed, they also keep the existing baseline's balanced wiring.
-    Newly accessible pools are sampled uniformly with distinct slots when
-    possible. Frozen and adaptive routing controls start with the same
-    candidate pairs and select candidate zero on every port.
+    Newly accessible pools sample distinct slots where possible. The
+    signals policy samples uniformly over the pool. The banks policy
+    chooses an eligible source bank uniformly before selecting a signal.
+    Frozen and adaptive controls have identical candidate banks and
+    select candidate zero on each enabled port. The first-port policy
+    exposes one selector per instruction in pools with two or more signals.
     """
     if state not in ("layered", "body", "all"):
         raise ValueError("state must be layered, body, or all")
     if routing not in ("off", "frozen", "adaptive"):
         raise ValueError("routing must be off, frozen, or adaptive")
+    if operand_policy not in ("signals", "banks"):
+        raise ValueError("operand_policy must be signals or banks")
+    if route_ports not in ("all", "first"):
+        raise ValueError("route_ports must be all or first")
 
     model = build_network(
         input_bits, widths, classes, votes_per_class, seed, arity=arity, head_arity=head_arity,
     )
-    if state == "layered" and routing == "off":
+    if state == "layered" and routing == "off" and operand_policy == "signals" and route_ports == "all":
         return model
 
     # Independent streams keep sampling new candidate ports from changing
     # the initial executable or the tables that the controls share.
     route_rng = Random(f"composition selected operands {seed}")
     candidate_rng = Random(f"composition alternative operands {seed}")
+    bank_candidate_rng = Random(f"composition alternative bank operands {seed}")
     stages = _stages(model)
     cells = list(model.program.cells)
     for stage, signals in enumerate(stages[1:], 1):
         pool = _operand_pool(stages, stage, state)
+        expanded = pool != stages[stage - 1]
+        banks = _operand_banks(stages, stage, pool) if operand_policy == "banks" and expanded else ()
         for signal in signals:
             offset = signal - input_bits
             original = cells[offset]
-            sources = (
-                original.sources if pool == stages[stage - 1]
-                else _routes(pool, len(original.sources), route_rng)
-            )
-            pairs = () if routing == "off" else _candidate_pairs(sources, pool, candidate_rng)
+            if not expanded:
+                sources = original.sources
+            elif banks:
+                sources = _bank_routes(banks, len(original.sources), route_rng)
+            else:
+                sources = _routes(pool, len(original.sources), route_rng)
+            pairs = ()
+            if routing != "off":
+                # Preserve first-stage and final-stage routes when only banks in
+                # the body differ. Consume matching uniform candidate draws.
+                pairs = _candidate_pairs(sources, pool, candidate_rng, route_ports=route_ports)
+                if banks:
+                    pairs = _candidate_pairs(
+                        sources, pool, bank_candidate_rng, route_ports=route_ports, banks=banks,
+                    )
             if pairs:
                 cells[offset] = Cell(
                     original.table, sources, candidate_pairs=pairs,
@@ -95,11 +148,12 @@ def build_composition(
             elif sources != original.sources:
                 cells[offset] = Cell(original.table, sources)
 
-    return replace(
-        model,
-        program=replace(model.program, cells=tuple(cells)),
-        metadata={"composition": True, "state": state, "routing": routing},
-    )
+    metadata = {"composition": True, "state": state, "routing": routing}
+    if operand_policy != "signals":
+        metadata["operand_policy"] = operand_policy
+    if route_ports != "all":
+        metadata["route_ports"] = route_ports
+    return replace(model, program=replace(model.program, cells=tuple(cells)), metadata=metadata)
 
 
 def _histogram(values: Iterable[int]) -> dict[int, int]:
@@ -167,6 +221,8 @@ def composition_summary(model: Model) -> dict:
     candidate_accessible = set()
     for stage, signals in enumerate(stages[1:], 1):
         selected_counts: Counter[int] = Counter()
+        candidate_counts: Counter[int] = Counter()
+        alternative_counts: Counter[int] = Counter()
         lengths: Counter[int] = Counter()
         skipped_instructions = skipped_learned = 0
         candidate_pairs = selector_ones = trainable_selectors = 0
@@ -183,7 +239,12 @@ def composition_summary(model: Model) -> dict:
                 skipped_learned += any(0 < source < stage - 1 for source in sources)
             stage_candidates.update(candidate_sources[signal - start])
             if isinstance(cell, Cell) and cell.candidate_pairs:
-                pairs = sum(pair is not None for pair in cell.candidate_pairs)
+                pairs = 0
+                for chosen, pair in zip(cell.sources, cell.candidate_pairs, strict=True):
+                    if pair is not None:
+                        pairs += 1
+                        candidate_counts.update(stage_of[source] for source in pair)
+                        alternative_counts[stage_of[pair[0] if pair[1] == chosen else pair[1]]] += 1
                 candidate_pairs += pairs
                 selector_ones += cell.selectors.bit_count()
                 trainable_selectors += pairs if cell.routing_trainable else 0
@@ -200,6 +261,10 @@ def composition_summary(model: Model) -> dict:
             "structurally_active_instructions": len(stage_active),
             "potentially_active_instructions": len(potential_active.intersection(stage_trainable)),
             "operand_pool_size": len(pool) if has_pools else None,
+            "available_bank_sizes": {
+                names[origin]: len(bank)
+                for origin, bank in enumerate(stages[:stage]) if bank.start in pool
+            } if has_pools else None,
             "available_raw_inputs": available_inputs if has_pools else None,
             "available_previous_learned_signals": available_previous if has_pools else None,
             "available_earlier_learned_signals": available_earlier if has_pools else None,
@@ -216,6 +281,12 @@ def composition_summary(model: Model) -> dict:
             "selected_depth_histogram": _histogram(depths[signal] for signal in stage_trainable),
             "active_depth_histogram": _histogram(depths[signal] for signal in stage_active),
             "candidate_pairs": candidate_pairs,
+            "candidate_slots_by_source_stage": {
+                names[origin]: candidate_counts[origin] for origin in range(stage)
+            },
+            "alternate_slots_by_source_stage": {
+                names[origin]: alternative_counts[origin] for origin in range(stage)
+            },
             "trainable_selectors": trainable_selectors,
             "selector_ones": selector_ones,
         })
@@ -233,6 +304,8 @@ def composition_summary(model: Model) -> dict:
     return {
         "state": state if has_pools else None,
         "routing": routing,
+        "operand_policy": metadata.get("operand_policy", "signals") if has_pools else None,
+        "route_ports": metadata.get("route_ports", "all") if has_pools else None,
         "layers": layers,
         "available_instructions": len(trainable),
         "available_body_instructions": len(body_trainable),

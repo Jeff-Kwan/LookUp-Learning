@@ -247,11 +247,21 @@ def frozen_snapshot(
         targets, masks = classification_credit(
             model, trace, labels, size, scores=scores, objective=objective, margin=margin,
         )
-        preferences = consensus_credit(
-            program, trace, targets, size, masks, aggregation_cache=planes, fixed_cpu=fixed_backward,
-            merge=merge,
-        )
-        evidence = entry_evidence(program, trace, preferences, signals, size)
+        if merge.startswith("signed-") or merge == "local-normalized":
+            from .graded_credit import graded_credit, weighted_entry_evidence
+
+            credit = graded_credit(program, trace, targets, size, masks, mode=merge, aggregation_cache=planes)
+            preferences = credit.preferences
+            if merge == "signed-sign":
+                evidence = entry_evidence(program, trace, preferences, signals, size)
+            else:
+                evidence = weighted_entry_evidence(program, trace, credit.weights, signals, size)
+        else:
+            preferences = consensus_credit(
+                program, trace, targets, size, masks, aggregation_cache=planes, fixed_cpu=fixed_backward,
+                merge=merge,
+            )
+            evidence = entry_evidence(program, trace, preferences, signals, size)
         vectors.append(tuple(value for cell in evidence for value in cell))
         if index == 0:
             representation = {

@@ -1,5 +1,17 @@
 # Experiment output files
 
+## Step 9 MNIST
+
+- [`step09-credit-probe.json.gz`](step09-credit-probe.json.gz) contains packed arithmetic timings, frozen credit, and checkpoint digests.
+- [`step09-credit.json.gz`](step09-credit.json.gz) and [`step09-credit-confirmation.json.gz`](step09-credit-confirmation.json.gz) contain the credit comparisons and seed repetitions.
+- [`step09-opportunities.json.gz`](step09-opportunities.json.gz) contains frozen candidate profiles and exact proposal replay.
+- [`step09-coherent.json.gz`](step09-coherent.json.gz) and [`step09-coherent-graded.json.gz`](step09-coherent-graded.json.gz) contain the consensus and graded optimizer comparisons.
+- [`step09-access-fixed.json.gz`](step09-access-fixed.json.gz) and [`step09-access-coherent.json.gz`](step09-access-coherent.json.gz) contain the operand-access comparisons.
+- [`step09-confirmation.json.gz`](step09-confirmation.json.gz) contains the optimizer and access repeats.
+- [`step09-hierarchy-initial.json.gz`](step09-hierarchy-initial.json.gz) and [`step09-hierarchy.json.gz`](step09-hierarchy.json.gz) contain read-only reuse probes for initial and trained circuits.
+- [`step09-inference.json`](step09-inference.json) compares the serialized full and resolved executables.
+- [`step09-models/`](step09-models/README.md) indexes executable model files.
+
 ## Step 8 MNIST
 
 - [`step08-credit.json.gz`](step08-credit.json.gz) contains the majority crossover and exact intervention probes.

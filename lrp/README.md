@@ -6,6 +6,9 @@
 | [`bitvectors.py`](bitvectors.py), [`lut.py`](lut.py) | Packed signal conversions and scalar and packed LUT evaluation for arities 1–6 |
 | [`program.py`](program.py) | Feedforward execution, static operand selectors, fixed nodes, and resolution to selected operand indices |
 | [`credit.py`](credit.py) | Packed consensus, majority, and 2:1 supermajority credit across the forward trace |
+| [`graded_credit.py`](graded_credit.py) | Packed signed paths, fixed-point directional agreement, and weighted evidence |
+| [`coherent.py`](coherent.py) | Conditional LUT profiles and joint table-and-selector proposals |
+| [`coherent_diagnostics.py`](coherent_diagnostics.py), [`coherence_study.py`](coherence_study.py), [`hierarchy.py`](hierarchy.py) | Frozen credit, conditional route, instruction-interaction, and reuse probes |
 | [`optimization.py`](optimization.py) | Frozen LUT entry and routing evidence, pressure, and simultaneous updates |
 | [`architecture.py`](architecture.py) | Layered networks, class populations, routing analysis, and model JSON |
 | [`composition.py`](composition.py) | Layered and accumulating operand pools, paired candidate banks, and selected graph summaries |
