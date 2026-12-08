@@ -5,6 +5,9 @@ input files in `data/mnist` or pass `--data-dir PATH` to the training driver.
 
 | Tool | Function |
 | --- | --- |
+| [`step124_learning.py`](step124_learning.py), [`step124_curves.py`](step124_curves.py), [`step124_generalization.py`](step124_generalization.py) | Training panels, within-epoch trajectories, and paired full-training and validation metrics |
+| [`step124_shallow.py`](step124_shallow.py), [`step124_basis_diagnostics.py`](step124_basis_diagnostics.py) | Shallow utilization, grouped evidence, receiving-basis replays, and threshold replacements |
+| [`step124_composition.py`](step124_composition.py), [`step124_mechanisms.py`](step124_mechanisms.py) | Connected-graph probes, path ablations, frozen priority calibration, and continued exposure weighting |
 | [`step123_learning.py`](step123_learning.py), [`step123_curves.py`](step123_curves.py) | Matched training panels and trajectory plots |
 | [`step123_generalization.py`](step123_generalization.py) | Full-training and validation comparisons at epoch boundaries |
 | [`step123_profile.py`](step123_profile.py), [`step123_equivalence.py`](step123_equivalence.py), [`step123_chain_equivalence.py`](step123_chain_equivalence.py), [`step123_trace.py`](step123_trace.py) | Tagged profile, replay and scale comparisons, and per-update decision fingerprints |

@@ -106,7 +106,8 @@ def _frozen_families(trainer, batch):
         if bits.activation_pressure is not None:
             receiving_direction = getattr(trace, "receiving_direction", None)
             receiving = fitted if receiving_direction is None else fitted * receiving_direction
-            yield f"bank{index}.receiving", bits.activation, receiving_moments(trace, receiving, bits.activation.shape[1])
+            entries, moments = trainer._receiving_family(trace, receiving, bits.activation, receiving_moments)
+            yield f"bank{index}.receiving", entries, moments
     yield "head", trainer.head_bits, output_moments(frozen.head, direct)
 
 

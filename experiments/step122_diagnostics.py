@@ -422,9 +422,10 @@ def _sample_masks(masks, max_isolated):
     return sample
 
 
-def probe_update(trainer, before, update, batch, holdout, *, objective, max_examples=64, max_isolated=12):
+def probe_update(trainer, before, update, batch, holdout, *, objective, max_examples=64, max_isolated=12,
+                 families=None, edit=_edit):
     """Replay exact hard commits, eligible edits, and isolated counterfactuals."""
-    families = _families(before, trainer, update)
+    families = _families(before, trainer, update) if families is None else families
     committed = {key: pair[0] for key, pair in families.items()}
     eligible = {key: pair[1] for key, pair in families.items()}
     isolated = _sample_masks(committed if any(x.any() for x in committed.values()) else eligible, max_isolated)
@@ -442,15 +443,15 @@ def probe_update(trainer, before, update, batch, holdout, *, objective, max_exam
         labels = np.asarray(labels[:max_examples], dtype=np.intp)
         baseline = _apply(trainer, inputs, before)
         actual = trainer.forward(inputs)
-        all_eligible = _apply(trainer, inputs, _edit(before, eligible)) if any(x.any() for x in eligible.values()) else baseline
+        all_eligible = _apply(trainer, inputs, edit(before, eligible)) if any(x.any() for x in eligible.values()) else baseline
         baselines = {kind: cross_entropy(baseline.head.scores, labels, kind) for kind in ("count", "raw")}
         def gains(changed):
             return {kind: float((base - cross_entropy(changed.head.scores, labels, kind)).mean())
                     for kind, base in baselines.items()}
         interactions = None
         if isolated:
-            each = [gains(_apply(trainer, inputs, _edit(before, {family: mask}))) for family, mask in isolated]
-            total = gains(_apply(trainer, inputs, _edit(before, combined)))
+            each = [gains(_apply(trainer, inputs, edit(before, {family: mask}))) for family, mask in isolated]
+            total = gains(_apply(trainer, inputs, edit(before, combined)))
             sums = {kind: sum(value[kind] for value in each) for kind in baselines}
             interactions = {
                 "sampled_joint_gain": total,

@@ -7,7 +7,7 @@ import numpy as np
 
 from .architecture import build_programmable_classifier
 from .behavior import dense_backward, fit_credit
-from .connectivity import ResidualTrace, connected_backward, trace_residual
+from .connectivity import ResidualTrace, connected_backward, trace_coupling, trace_residual
 from .inertia import OptimizerState, fit_dense, fit_entries
 from .kernels import activation_evidence, mixer_evidence, pack_columns, trace_bank, unpack_columns, unpack_words
 from .unary_head import UnaryHead
@@ -27,10 +27,28 @@ class BankState:
 class ArrayForward:
     banks: tuple
     head: object
+    connectivity: str = "sequential"
 
     def packed(self):
         layers = (self.banks[0].inputs, *(bank.outputs for bank in self.banks), self.head.votes)
         return tuple(mask for layer in layers for mask in pack_columns(layer))
+
+    def states(self):
+        """Return each logical state in its readout order."""
+        outputs = tuple(bank.outputs for bank in self.banks)
+        if self.connectivity == "persistent":
+            return tuple(np.concatenate(outputs[:i], axis=1) for i in range(1, len(outputs) + 1))
+        if self.connectivity == "coupling":
+            a, b = np.split(outputs[0], 2, axis=1)
+            states = [outputs[0]]
+            for index, correction in enumerate(outputs[1:], 1):
+                if index % 2:
+                    b = correction
+                else:
+                    a = correction
+                states.append(np.concatenate((a, b), axis=1))
+            return tuple(states)
+        return outputs
 
 
 @dataclass(frozen=True)
@@ -147,30 +165,68 @@ class ArrayTrainer:
                     raise ValueError("statistical state requires a matching editable receiving table")
 
         self.head_cells = program.cells[cursor:]
-        first = program.n_inputs + cursor - model.votes_per_class
-        sources = tuple(range(first, first + model.votes_per_class))
+        sources = model.readout_sources
         self.head = UnaryHead(self.head_cells, sources, model.classes, model.votes_per_class)
         self.head_bits = unpack_words([cell.table for cell in self.head_cells], 2)
         self.head_pressure = read_pressure(program.outputs, 2)
+        if model.connectivity in ("persistent", "coupling"):
+            offsets = np.cumsum((0, *model.hidden_widths))
+            self._bank_slices = tuple(slice(start, end) for start, end in zip(offsets[:-1], offsets[1:], strict=True))
+            self._hidden_width = cursor
+            self._readout_columns = np.asarray(sources) - program.n_inputs
+            self._mixer_columns = tuple(np.asarray(bank[0].sources) - program.n_inputs for bank in self._bank_cells)
+            if model.connectivity == "coupling":
+                self._shortcut_columns = tuple(np.asarray([cell.shortcut for cell in bank]) - program.n_inputs
+                                               for bank in self._bank_cells[1:])
 
-    def forward(self, inputs, *, banks=None, head_bits=None, timing=None, disabled_shortcuts=()):
-        """Trace executable banks and optionally zero selected fixed shortcuts."""
+    def forward(self, inputs, *, banks=None, head_bits=None, timing=None, disabled_shortcuts=(), forced_feature=None):
+        """Trace executable banks, optionally intervening on a shortcut or bank feature."""
         connectivity = self.model.connectivity
         disabled = frozenset(disabled_shortcuts)
         residual = connectivity in ("xor", "count_additive")
-        if disabled and (not residual or not disabled.issubset(range(1, len(self.banks)))):
+        coupling = connectivity == "coupling"
+        if disabled and (not (residual or coupling) or not disabled.issubset(range(1, len(self.banks)))):
             raise ValueError("only later residual banks have fixed shortcuts")
+        graph = connectivity in ("persistent", "coupling")
+        if graph:
+            if banks is not None:
+                banks = tuple(banks)
+                if len(banks) != len(self.banks):
+                    raise ValueError("a connected state requires every configured bank")
+            hidden = np.empty((len(inputs), self._hidden_width), dtype=np.int8)
+        if forced_feature is not None:
+            target, columns, value = forced_feature
+            columns = np.asarray(columns)
+            if (not 0 <= target < len(self.banks) or columns.shape != (len(inputs),)
+                    or columns.dtype.kind not in "iu" or np.any(columns < 0)
+                    or np.any(columns >= self.model.hidden_widths[target]) or value not in (0, 1)):
+                raise ValueError("force one valid feature per example in the requested bank")
         traces = []
         for index, bank in enumerate(self.banks if banks is None else banks):
             if index and connectivity == "accumulating":
                 inputs = np.concatenate([trace.outputs for trace in traces], axis=1)
-            if index and residual:
+            elif index and graph:
+                inputs = hidden[:, self._mixer_columns[index]]
+            if index and coupling:
+                shortcut = hidden[:, self._shortcut_columns[index - 1]]
+                trace = trace_coupling(inputs, shortcut, bank.mixer, bank.activation,
+                                       use_shortcut=index not in disabled)
+            elif index and residual:
                 trace = trace_residual(inputs, bank.mixer, bank.activation, connectivity,
                                        use_shortcut=index not in disabled)
             else:
                 trace = trace_bank(inputs, bank.mixer, bank.activation)
+            if forced_feature is not None and index == target:
+                outputs = trace.outputs.copy()
+                outputs[np.arange(len(outputs)), columns] = value
+                trace = replace(trace, outputs=outputs)
             traces.append(trace)
             inputs = trace.outputs
+            if graph:
+                hidden[:, self._bank_slices[index]] = inputs
+
+        if graph:
+            inputs = hidden[:, self._readout_columns]
 
         if timing is not None:
             start = process_time()
@@ -180,7 +236,7 @@ class ArrayTrainer:
         head = self.head.trace(inputs, words)
         if timing is not None:
             timing["head_forward"] = process_time() - start
-        return ArrayForward(tuple(traces), head)
+        return ArrayForward(tuple(traces), head, connectivity)
 
     def snapshot(self):
         """Export the packed executable and a separate snapshot of ordinary pressure."""
@@ -203,6 +259,8 @@ class ArrayTrainer:
         if self.model.connectivity != "sequential":
             if self.backward != "additive":
                 raise ValueError("connected banks require additive backward evidence")
+            if self.model.connectivity in ("persistent", "coupling"):
+                return self._state_backward(frozen, terminal)
             return connected_backward(frozen.banks, terminal, accumulating=self.model.connectivity == "accumulating")
         fitting = [terminal]
         for downstream in reversed(frozen.banks[1:]):
@@ -213,6 +271,21 @@ class ArrayTrainer:
                 numerator /= np.float32(downstream.outputs.shape[1])
             fitting.append(numerator)
         return tuple(reversed(fitting))
+
+    def _state_backward(self, frozen, terminal):
+        """Merge direct readout and additive local wishes in shared units."""
+        if terminal.shape != frozen.head.features.shape:
+            raise ValueError("terminal wishes must match the connected readout features")
+        wishes = np.zeros((len(terminal), self._hidden_width), dtype=terminal.dtype)
+        wishes[:, self._readout_columns] = terminal
+        for index in range(len(frozen.banks) - 1, 0, -1):
+            trace = frozen.banks[index]
+            outgoing = wishes[:, self._bank_slices[index]]
+            numerator, _ = dense_backward(trace, outgoing, sensitive_counts=False)
+            wishes[:, self._mixer_columns[index]] += numerator
+            if self.model.connectivity == "coupling":
+                wishes[:, self._shortcut_columns[index - 1]] += outgoing * trace.joint_source_sensitivity
+        return tuple(wishes[:, bank] for bank in self._bank_slices)
 
     def step(self, batch, *, eta=None):
         if self.model.connectivity != "sequential" and self.adaptation is None:
@@ -293,6 +366,14 @@ class ArrayTrainer:
         """Return the default, unweighted observations for global adaptation."""
         return families
 
+    def _receiving_family(self, trace, fitting, activation, moments):
+        """Prepare the receiving entries described by one frozen bank."""
+        return activation, moments(trace, fitting, activation.shape[1])
+
+    def _compile_receiving(self, activation, proposal):
+        """Return the ordinary count-indexed table after receiving adaptation."""
+        return proposal.bits
+
     def _global_step(self, frozen, fitting, direct, timing, eta):
         if self.policy == "sign":
             from .sign_history import mixer_sign_evidence as mixer_moments
@@ -316,8 +397,10 @@ class ArrayTrainer:
                 receiving_fitting = fitted
                 if isinstance(trace, ResidualTrace) and trace.receiving_direction is not None:
                     receiving_fitting = fitted * trace.receiving_direction
-                receiving = receiving_moments(trace, receiving_fitting, bank.activation.shape[1])
-                families[f"bank{index}.receiving"] = (bank.activation, receiving)
+                coefficients, receiving = self._receiving_family(
+                    trace, receiving_fitting, bank.activation, receiving_moments,
+                )
+                families[f"bank{index}.receiving"] = (coefficients, receiving)
             mixer_cpu += after_mixer - clock
             activation_cpu += process_time() - after_mixer
             evidence.append((mixer, receiving))
@@ -337,7 +420,7 @@ class ArrayTrainer:
             receiving = entries.get(f"bank{index}.receiving")
             updated_banks.append(replace(
                 bank, mixer=bank.mixer if mixer is None else mixer.bits,
-                activation=bank.activation if receiving is None else receiving.bits,
+                activation=bank.activation if receiving is None else self._compile_receiving(bank.activation, receiving),
             ))
         self.banks = updated_banks
         self.head_bits = entries["head"].bits

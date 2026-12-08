@@ -5,12 +5,12 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from .behavior import dense_backward
-from .kernels import DenseBank, _bit_array, adjacent, unary_counts
+from .kernels import DenseBank, _bit_array, adjacent, trace_bank, unary_counts
 
 
 @dataclass(frozen=True)
 class ResidualTrace(DenseBank):
-    """Record the joint shortcut sensitivity and the receiving LUT polarity."""
+    """Record shortcut-source sensitivity and receiving LUT polarity."""
 
     branch_outputs: np.ndarray
     receiving_direction: np.ndarray | None
@@ -57,6 +57,33 @@ def trace_residual(inputs, mixer, activation, kind, *, use_shortcut=True) -> Res
         joint = 1 - branch_one - branch_zero
 
     return ResidualTrace(examples, u0, u1, counts, outputs, d0, d1, branch, direction, joint)
+
+
+def trace_coupling(inputs, shortcut, mixer, activation, *, use_shortcut=True) -> ResidualTrace:
+    """Compute a correction and its sensitivities on disjoint input halves."""
+    branch = trace_bank(inputs, mixer, activation)
+    fixed = _bit_array(shortcut, ndim=2).view(np.int8)
+    if fixed.shape != branch.outputs.shape:
+        raise ValueError("the shortcut must match the coupling correction width")
+    direction = 1 - 2 * fixed if use_shortcut else None
+    outputs = branch.outputs ^ fixed if use_shortcut else branch.outputs
+    sensitivity = 1 - 2 * branch.outputs if use_shortcut else np.zeros_like(branch.outputs)
+    return ResidualTrace(
+        branch.inputs, branch.u0, branch.u1, branch.counts, outputs,
+        branch.d0 * direction if use_shortcut else branch.d0,
+        branch.d1 * direction if use_shortcut else branch.d1,
+        branch.outputs, direction, sensitivity,
+    )
+
+
+def invert_coupling(state, mixer, activation, *, update_left=False):
+    """Recover the input by evaluating the correction on the preserved half."""
+    a, b = np.split(_bit_array(state, ndim=2), 2, axis=1)
+    if update_left:
+        recovered = trace_coupling(b, a, mixer, activation).outputs
+        return np.concatenate((recovered, b), axis=1)
+    recovered = trace_coupling(a, b, mixer, activation).outputs
+    return np.concatenate((a, recovered), axis=1)
 
 
 def connected_backward(banks, terminal, *, accumulating):

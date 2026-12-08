@@ -58,6 +58,8 @@ class Program:
                 raise TypeError("program cells must be dense receivers or unary contributions")
             if any(source >= signal for source in cell.sources):
                 raise ValueError("each source must reference an earlier signal")
+            if isinstance(cell, DenseReceiver) and cell.shortcut is not None and cell.shortcut >= signal:
+                raise ValueError("each shortcut must reference an earlier signal")
         outputs = tuple(self.outputs)
         for signal in outputs:
             _require_int(signal, "output index")

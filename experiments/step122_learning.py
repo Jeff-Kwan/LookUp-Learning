@@ -226,10 +226,13 @@ def _stat_restore(data):
 
 
 def run(condition, data, *, checkpoints, models, early, resume, probes=True,
-        builder=build_for, factory=trainer_for, objective_probe=None, restore=True):
+        builder=build_for, factory=trainer_for, objective_probe=None, restore=True,
+        update_probe=None, representation_probe=None, epoch_probe=None):
     from .step122_diagnostics import evaluate, probe_objectives, probe_update, representation, restore_identity
 
     objective_probe = objective_probe or probe_objectives
+    update_probe = update_probe or probe_update
+    representation_probe = representation_probe or representation
     start_wall = perf_counter()
     config = asdict(condition)
     train_probe = _prepared_window(data.train[0], 0, 2048)
@@ -249,7 +252,7 @@ def run(condition, data, *, checkpoints, models, early, resume, probes=True,
         history, tracker = [], Turnover()
         initial = {
             "construction": init_geometry,
-            "representation": representation(trainer, train_probe, reference_banks=reference_banks),
+            "representation": representation_probe(trainer, train_probe, reference_banks=reference_banks),
             "frozen_objectives": objective_probe(trainer, initial_batch),
         }
     if len(history) > len(data.train):
@@ -295,7 +298,7 @@ def run(condition, data, *, checkpoints, models, early, resume, probes=True,
             if override is not None:
                 row["eta"] = override
             if sample:
-                row["functional"] = probe_update(trainer, before, update, batch, separate, objective=condition.objective)
+                row["functional"] = update_probe(trainer, before, update, batch, separate, objective=condition.objective)
             diagnosis += process_time() - assay
             observations.append(row)
             if number in quarters:
@@ -312,8 +315,10 @@ def run(condition, data, *, checkpoints, models, early, resume, probes=True,
             "training_cpu_seconds": train_cpu, "training_wall_seconds": train_wall, "diagnostic_cpu_seconds": diagnosis,
             "training_cpu_by_stage": dict(timing), "batches": observations, "turnover_state": _stat_pack(tracker),
             "training": full_training, "validation": curves[-1]["validation"],
-            "representation": representation(trainer, train_probe, reference_banks=reference_banks),
+            "representation": representation_probe(trainer, train_probe, reference_banks=reference_banks),
         })
+        if epoch_probe is not None:
+            history[-1]["frozen_computation"] = epoch_probe(trainer, initial_batch)
         save_checkpoint(checkpoint, trainer, config, data.metadata, initial, history)
         if early is not None and epoch == 0:
             save_checkpoint(early / checkpoint.name, trainer, config, data.metadata, initial, history)

@@ -1,5 +1,12 @@
 # Research figures
 
+- Step 12.4 [combined reference](step124-reference.png), [shallow widths](step124-scaling.png),
+  [shallow activity](step124-shallow-activity.png), and [receiving bases](step124-bases.png) index the shallow panels.
+- Step 12.4 [persistent state](step124-persistent.png), [reversible coupling](step124-reversible.png),
+  [healthy stochastic commitment](step124-healthy-priority.png), [algebraic stochastic commitment](step124-algebraic-priority.png),
+  and [continuation](step124-continuation.png) index composition and adaptation panels.
+- Step 12.4 [paired training and validation](step124-training-validation.png) plots full-partition accuracy at epoch boundaries.
+
 - Step 12.3 [supervision](step123-supervision.png), [support](step123-support.png),
   [batches](step123-batch.png), [sign history](step123-sign-history.png), and
   [initialization](step123-initialization.png) plot the one-bank panels.

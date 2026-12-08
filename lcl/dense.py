@@ -37,8 +37,10 @@ class DenseReceiver:
                 raise ValueError("a shortcut source requires a shortcut operation")
         else:
             _require_int(self.shortcut, "shortcut source")
-            if self.shortcut not in sources:
-                raise ValueError("the fixed shortcut must share a mixer source")
+            if self.shortcut < 0:
+                raise ValueError("shortcut sources must be nonnegative")
+            if self.shortcut_kind == "count_additive" and self.shortcut not in sources:
+                raise ValueError("the fixed count shortcut must share a mixer source")
         if not isinstance(self.train_mixer, bool) or not isinstance(self.train_activation, bool):
             raise TypeError("dense family flags must be Boolean")
         for word, width in ((self.mixer, self.mixer_bits), (self.activation, self.activation_bits)):

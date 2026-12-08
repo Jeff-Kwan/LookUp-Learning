@@ -1,5 +1,20 @@
 # Experiment output files
 
+## Step 12.4 MNIST
+
+- [Combined reference](step124-reference.json.gz), [shallow widths](step124-scaling.json.gz), [scaling assays](step124-shallow-assays.json.gz),
+  and [archived reference verification](step124-reference-reproducibility.json) index the reference and scaling records.
+- [Receiving bases](step124-bases.json.gz) and [basis assays](step124-basis-assays.json.gz) index coefficient and decoded-function traces.
+- [Persistent state](step124-persistent.json.gz), [wider persistent state](step124-persistent-wide.json.gz), [reversible composition](step124-reversible.json.gz), [matched initialization](step124-reversible-initialization.json),
+  and [persistent](step124-persistent-assays.json.gz) and [reversible](step124-reversible-assays.json.gz) assays index composition and path ablations.
+- [Healthy priority](step124-priority.json.gz), [targeted algebraic priority](step124-algebraic-priority.json.gz), [retained reference](step124-retained.json.gz),
+  [exposure forgetting](step124-forgetting.json.gz), and [paired forgetting predictions](step124-forgetting-paired.json) contain calibration, optimizer, and continuation records.
+- [Shallow confirmation](step124-confirmation-shallow.json.gz), [composition confirmation](step124-confirmation-composition.json.gz),
+  [continuation](step124-continuation.json.gz), and [continued coupling assay](step124-reversible-continuation-assay.json.gz) index follow-up trajectories and interventions.
+- [Plot data](step124-curves.json.gz), [paired full-training and validation metrics](step124-generalization.json.gz),
+  [interaction summaries](step124-interference.json), [executables](step124-models/README.md), and
+  [optimizer checkpoints](step124-checkpoints/README.md) index plots, diagnostics, and fitted states.
+
 ## Step 12.3 MNIST
 
 - [Kernel profile](step123-profile.json), [tagged replay](step123-tagged-replay.json.gz),

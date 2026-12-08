@@ -22,6 +22,12 @@ training checks require NumPy.
   current gating, scaled-state resets, and resumed draws.
 - [`test_step123_forgetting.py`](test_step123_forgetting.py) covers example-level weights,
   frozen-stream repartitioning, unchanged current gating, and optimizer continuation.
+- [`test_receiving_basis.py`](test_receiving_basis.py) covers invertible count-domain transforms,
+  scalar coefficient interventions, grouped moments, numerical range, and checkpoint continuation.
+- [`test_step124_composition.py`](test_step124_composition.py) covers fixed-state information preservation,
+  exact packed execution, and graph intervention and continuation fixtures.
+- [`test_step124_mechanisms.py`](test_step124_mechanisms.py) covers matched frozen calibration,
+  inherited history, and resumed stochastic and exposure-weighted updates.
 - [`step05_replay.json`](step05_replay.json) is a historical replay fixture.
   Its runner is available at `step05-research`.
 

@@ -13,7 +13,37 @@ from .program import Cell, Program
 _FORMAT = "lcl-classifier-v1"
 _STEP12_FORMAT = "lrp-classifier-v5"
 _SHORTCUTS = ("xor", "count_additive")
-_CONNECTIVITY = ("sequential", "accumulating", *_SHORTCUTS)
+_ACCUMULATING = ("accumulating", "persistent")
+_CONNECTIVITY = ("sequential", *_ACCUMULATING, *_SHORTCUTS, "coupling")
+
+
+def _wiring(n_inputs, widths, connectivity):
+    """Describe programmable sources, fixed shortcuts, and the class readout."""
+    coupling = connectivity == "coupling"
+    if coupling and (widths[0] % 2 or any(width != widths[0] // 2 for width in widths[1:])):
+        raise ValueError("each reversible block must update half of the even-width initial bank")
+    previous = tuple(range(n_inputs))
+    cursor = n_inputs
+    banks = []
+    for layer, width in enumerate(widths):
+        outputs = tuple(range(cursor, cursor + width))
+        if layer and coupling:
+            kept, updated = slice(None, width), slice(width, None)
+            if layer % 2 == 0:
+                kept, updated = updated, kept
+            banks.append((previous[kept], previous[updated], "xor"))
+            previous = previous[kept] + outputs if layer % 2 else outputs + previous[kept]
+        else:
+            sources = tuple(range(n_inputs, cursor)) if layer and connectivity in _ACCUMULATING else previous
+            kind = connectivity if layer and connectivity in _SHORTCUTS else None
+            if kind is not None and len(previous) != width:
+                raise ValueError("fixed shortcuts require equal bank widths")
+            banks.append((sources, previous if kind else (None,) * width, kind))
+            previous = outputs
+        cursor += width
+    if connectivity == "persistent":
+        previous = tuple(range(n_inputs, cursor))
+    return tuple(banks), previous
 
 
 @dataclass(frozen=True)
@@ -36,42 +66,40 @@ class Model:
         widths = _widths(self.hidden_widths)
         object.__setattr__(self, "hidden_widths", widths)
 
-        previous = tuple(range(self.program.n_inputs))
+        wiring, readout = _wiring(self.program.n_inputs, widths, self.connectivity)
         cursor = 0
-        for layer, width in enumerate(widths):
-            start = self.program.n_inputs + cursor
-            sources = (tuple(range(self.program.n_inputs, start))
-                       if layer and self.connectivity == "accumulating" else previous)
+        for width, (sources, shortcuts, kind) in zip(widths, wiring, strict=True):
             bank = self.program.cells[cursor:cursor + width]
             if len(bank) != width or any(not isinstance(cell, DenseReceiver) or cell.sources != sources
                                          for cell in bank):
                 raise ValueError("receiver inputs must match the declared bank connectivity")
-            kind = self.connectivity if layer and self.connectivity in _SHORTCUTS else None
-            if kind is not None and len(previous) != width:
-                raise ValueError("fixed shortcuts require equal bank widths")
-            shortcuts = previous if kind is not None else (None,) * width
             if any(cell.shortcut != shortcut or cell.shortcut_kind != kind
                    for cell, shortcut in zip(bank, shortcuts, strict=True)):
                 raise ValueError("receiver shortcuts must match the declared bank connectivity")
             if len({(cell.train_mixer, cell.train_activation) for cell in bank}) != 1:
                 raise ValueError("all receivers in a layer must train the same families")
-            previous = tuple(range(start, start + width))
             cursor += width
 
         cells = self.program.cells[cursor:]
         first = self.program.n_inputs + cursor
-        sources = previous * self.classes
+        sources = readout * self.classes
         if len(cells) != len(sources) or any(
             not isinstance(cell, Cell) or cell.sources != (source,)
             for cell, source in zip(cells, sources, strict=True)
         ):
-            raise ValueError("the output projection must read every final feature once per class")
+            raise ValueError("the output projection must read every final feature in the configured state once per class")
         if self.program.outputs != tuple(range(first, first + len(cells))):
             raise ValueError("all and only output contributions must be returned in class order")
 
     @property
     def votes_per_class(self) -> int:
-        return self.hidden_widths[-1]
+        return len(self.program.outputs) // self.classes
+
+    @property
+    def readout_sources(self) -> tuple[int, ...]:
+        """Return the signal order used by each class population."""
+        first = self.program.outputs[0] - self.program.n_inputs
+        return tuple(cell.sources[0] for cell in self.program.cells[first:first + self.votes_per_class])
 
     @property
     def populations(self) -> tuple[tuple[int, ...], ...]:
@@ -130,8 +158,9 @@ def build_programmable_classifier(
     Unoccupied addresses use the chosen identity background. Later random
     banks can select their own receiving initializer without changing the
     first bank or output head.
-    Accumulating banks read prior hidden outputs only. Residual variants add
-    a fixed shortcut in the receiving count or XOR it with the correction.
+    Accumulating banks read prior hidden outputs. Persistent readout uses all
+    such features. Coupling alternates which half of the state receives an
+    XOR correction computed solely from the other half.
     """
     _require_int(n_inputs, "n_inputs")
     _require_int(classes, "classes")
@@ -143,7 +172,7 @@ def build_programmable_classifier(
         raise ValueError("initialization must be random or identity")
     if connectivity not in _CONNECTIVITY:
         raise ValueError("unknown bank connectivity")
-    if (initialization == "identity" or connectivity in _SHORTCUTS) and len(set(widths)) > 1:
+    if ((initialization == "identity" and connectivity != "coupling") or connectivity in _SHORTCUTS) and len(set(widths)) > 1:
         raise ValueError("identity initialization and fixed shortcuts require matching hidden widths")
     if identity_background not in ("threshold", "random", "parity"):
         raise ValueError("choose threshold, random, or parity for the identity background")
@@ -167,20 +196,17 @@ def build_programmable_classifier(
     receivers = Random(f"dense receiving LUTs {seed}")
     latent = Random(f"dense latent identity LUTs {seed}")
     cells = []
-    previous = tuple(range(n_inputs))
-    for layer, width in enumerate(widths):
-        first = n_inputs + len(cells)
-        sources = tuple(range(n_inputs, first)) if layer and connectivity == "accumulating" else previous
+    wiring, readout = _wiring(n_inputs, widths, connectivity)
+    for layer, (width, (sources, shortcuts, kind)) in enumerate(zip(widths, wiring, strict=True)):
         fan_in = len(sources)
-        kind = connectivity if layer and connectivity in _SHORTCUTS else None
         count_fan_in = fan_in + (kind == "count_additive")
-        for receiver in range(width):
+        for receiver, shortcut in enumerate(shortcuts):
             if layer and initialization == "identity":
                 ones = (count_fan_in + 1) // 2 - 1
                 mixer = 0
                 positions = range(fan_in)
                 if kind is None:
-                    diagonal = fan_in - len(previous) + receiver
+                    diagonal = fan_in - width + receiver
                     positions = [source for source in positions if source != diagonal]
                     mixer = 2 << (2 * diagonal)
                 mixer |= sum(3 << (2 * source) for source in constants.sample(positions, ones))
@@ -189,11 +215,9 @@ def build_programmable_classifier(
                 mixer = mixers.getrandbits(2 * fan_in)
                 family = later_receiving_init if layer and later_receiving_init is not None else receiving_init
                 table = _receiving_table(count_fan_in, family, receivers, transition_probability)
-            shortcut = previous[receiver] if kind is not None else None
             cells.append(DenseReceiver(sources, mixer, table, train_mixer, train_activation, shortcut, kind))
-        previous = tuple(range(first, first + width))
     first_vote = n_inputs + len(cells)
-    cells.extend(Cell(output.getrandbits(2), (source,)) for source in previous * classes)
+    cells.extend(Cell(output.getrandbits(2), (source,)) for source in readout * classes)
     program = Program(n_inputs, tuple(cells), tuple(range(first_vote, n_inputs + len(cells))))
     return Model(program, classes, widths, connectivity=connectivity)
 
@@ -227,6 +251,10 @@ def architecture_summary(model: Model) -> dict:
     }
     if model.connectivity != "sequential":
         summary["connectivity"] = model.connectivity
+    if model.connectivity == "coupling":
+        summary["state_width"] = model.hidden_widths[0]
+    if model.connectivity in ("persistent", "coupling"):
+        summary["readout_width"] = model.votes_per_class
     return summary
 
 
@@ -281,7 +309,7 @@ def model_from_payload(payload: Mapping) -> Model:
     width = payload["votes_per_class"]
     _require_int(width, "stored output width")
     if width != model.votes_per_class:
-        raise ValueError("stored output width differs from the final hidden width")
+        raise ValueError("stored output width differs from the configured readout")
     return model
 
 

@@ -64,8 +64,8 @@ class ExposureAdaptation(GlobalAdaptation):
     """Commit deterministically using decayed history and the raw current gate."""
 
     def __init__(self, memory="statistical", threshold=4, eta=1, seed=42, *, commitment="fixed"):
-        if (memory, threshold, eta, commitment) != ("statistical", 4, 1, "fixed"):
-            raise ValueError("the exposure study fixes deterministic statistical adaptation at H=4")
+        if (memory, eta, commitment) != ("statistical", 1, "fixed"):
+            raise ValueError("exposure weighting requires deterministic statistical adaptation")
         super().__init__(memory, threshold, eta, seed, commitment=commitment)
         self.examples_processed = 0
 
@@ -102,6 +102,14 @@ class ExposureAdaptation(GlobalAdaptation):
         adapter = super().from_payload({**payload, "format": _STATISTICAL_FORMAT})
         adapter.examples_processed = size
         return adapter
+
+    @classmethod
+    def from_reference(cls, payload, examples_processed):
+        """Start weighting future evidence while retaining the entire branch-point history."""
+        if payload.get("format") != _STATISTICAL_FORMAT:
+            raise ValueError("exposure weighting requires a statistical reference checkpoint")
+        return cls.from_payload({**payload, "format": _FORMAT, "half_life_examples": HALF_LIFE_EXAMPLES,
+                                 "examples_processed": examples_processed})
 
 
 class ForgettingTrainer(ArrayTrainer):
@@ -157,12 +165,12 @@ def study_summary(history):
     return summary
 
 
-def frozen_forecast(trainer, batches, holdout):
-    """Replay two future history laws on a single epoch-one executable."""
+def frozen_forecast(trainer, batches, holdout, *, detailed=False):
+    """Replay two future history laws on a single frozen reference executable."""
     fingerprint = trainer.snapshot(), _adaptation_fingerprint(trainer)
     initial = trainer.adaptation.states
     retained, decayed = dict(initial), dict(initial)
-    totals, samples = Counter(), []
+    totals, by_family, samples = Counter(), {}, []
     exposures = 0
     for number, batch in enumerate(batches, 1):
         frozen = trainer.forward(batch[0])
@@ -187,16 +195,27 @@ def frozen_forecast(trainer, batches, holdout):
                       "gained_with_initial_negative_history": gains & (initial[family].signed < 0),
                       "lost_with_initial_positive_history": losses & (initial[family].signed > 0),
                       "retained_eligible": old & new}
-            for key, mask in counts.items():
-                totals[key] += int(np.count_nonzero(mask))
+            if detailed:
+                current_only = deterministic_eligibility(current, trainer.threshold, gate)
+                counts["lost_enabled_by_retained_history"] = losses & ~current_only
+                counts["gained_enabled_by_weighted_history"] = gains & ~current_only
+                counts["retained_eligibility_over_current_only"] = old & ~current_only
+                counts["initial_negative_history_with_positive_current"] = (initial[family].signed < 0) & gate
+            counts = {key: int(np.count_nonzero(mask)) for key, mask in counts.items()}
+            totals.update(counts)
+            if detailed:
+                by_family.setdefault(family, Counter()).update(counts)
             groups["gained"][family], groups["lost"][family] = gains, losses
         if number in (1, 8, 16, 32, 64):
             for kind, family, index, gains in _probe_edits(trainer, batch, holdout, groups, limit=6):
                 samples.append({"batch": number, "group": kind, "family": family, "index": index, "gains": gains})
     if (trainer.snapshot(), _adaptation_fingerprint(trainer)) != fingerprint:
         raise AssertionError("frozen forecasting changed the reference executable or history")
-    return {"exposures": exposures, "batches": len(batches), "optimizer_updates": 0,
-            "pooled_eligibility_events": totals, "isolated_loss_changes": samples}
+    result = {"exposures": exposures, "batches": len(batches), "optimizer_updates": 0,
+              "pooled_eligibility_events": totals, "isolated_loss_changes": samples}
+    if detailed:
+        result["eligibility_events_by_family"] = by_family
+    return result
 
 
 def main():

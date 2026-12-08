@@ -117,7 +117,7 @@ def restorations(trainer, initial_model, fitting, independent, validation):
             state[i] = bank
             row[name] = _paired(trainer, base, validation, independent, replacement=state)
         effects.append(row)
-        if i and trainer.model.connectivity in ("xor", "count_additive"):
+        if i and trainer.model.connectivity in ("xor", "count_additive", "coupling"):
             shortcuts.append({"bank": i + 1,
                               "effect": _paired(trainer, base, validation, independent, disabled=(i,))})
     if (trainer.snapshot(), _adaptation_fingerprint(trainer)) != before:
