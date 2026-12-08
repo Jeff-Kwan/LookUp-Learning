@@ -12,6 +12,8 @@
 | [`optimization.py`](optimization.py) | Frozen LUT entry and routing evidence, pressure, and simultaneous updates |
 | [`architecture.py`](architecture.py) | Layered networks, class populations, routing analysis, and model JSON |
 | [`composition.py`](composition.py) | Layered and accumulating operand pools, paired candidate banks, and selected graph summaries |
+| [`dense.py`](dense.py), [`dense_architecture.py`](dense_architecture.py) | Packed count-indexed receivers, weighted connection and activation fitting, and dense classifier composition |
+| [`dense_diagnostics.py`](dense_diagnostics.py) | Count geometry, functional dependencies, frozen credit, and actual edit replays |
 | [`adaptive_diagnostics.py`](adaptive_diagnostics.py), [`interventions.py`](interventions.py) | Exact read-only loss probes, route turnover, and table/route cross-scoring |
 | [`mixing.py`](mixing.py) | Fixed input partitions, direct dense scores, and composed encoded mixing blocks |
 | [`communication.py`](communication.py) | Grouped and mixed-radix routing, reversible couplings, input retention, and inverses |

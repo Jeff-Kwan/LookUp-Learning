@@ -7,9 +7,10 @@ from time import process_time
 
 from .aggregation import count_bit_pivots, count_planes, pivotal_mask, threshold_boundary
 from .bitvectors import _validate_signal, batch_mask
+from .dense import DenseReceiver, dense_sensitivities
 from .loss import _observed_bits
 from .lut import _eval_lut, _eval_lut_variable
-from .program import AggregationCache, Cell, CountBit, Program, Threshold, Xor, _population_planes
+from .program import AggregationCache, Cell, CountBit, Node, Program, Threshold, Xor, _dense_state, _population_planes
 
 
 ObservationMask = int | Sequence[int] | None
@@ -229,10 +230,12 @@ def _xor_sensitivities(
 
 
 def _local_sensitivities(
-    cell: Cell | Threshold | CountBit | Xor, trace: Sequence[int], output: int,
-    full_mask: int, cache: AggregationCache,
+    cell: Node, trace: Sequence[int], output: int,
+    full_mask: int, cache: AggregationCache, first_source: int = 0,
 ) -> Iterator[tuple[int, int, int]]:
     """Yield the signed local effect of each distinct source on one cell."""
+    if first_source and not any(source >= first_source for source in cell.sources):
+        return iter(())
     if isinstance(cell, Threshold):
         planes = _population_planes(cell.sources, trace, cache)
         boundary = threshold_boundary(planes, cell.threshold, full_mask)
@@ -241,6 +244,8 @@ def _local_sensitivities(
         return _count_bit_sensitivities(cell, trace, output, full_mask, cache)
     if isinstance(cell, Xor):
         return _xor_sensitivities(cell, trace, output, full_mask)
+    if isinstance(cell, DenseReceiver):
+        return dense_sensitivities(cell, trace, _dense_state(cell, trace, full_mask, cache), full_mask)
     return _sensitivities(cell.table, cell.sources, trace, output, full_mask)
 
 
@@ -256,18 +261,21 @@ def consensus_credit(
     fixed_cpu: list[float] | None = None,
     merge: str = "consensus",
     metrics: CreditMetrics | None = None,
+    propagate_inputs: bool = True,
 ) -> tuple[tuple[int, int], ...]:
     """Propagate one ternary preference per signal-example after each local merge.
 
     The optional conflict masks show all rows with opposing requests before
     the merge, including positions retained by majority or supermajority.
     Supermajority requires a nonzero count at least twice its opposite.
+    Set propagate_inputs to false when external-input wishes are unused.
     """
     if merge not in ("consensus", "majority", "supermajority"):
         raise ValueError("credit merge must be consensus, majority, or supermajority")
     full_mask, desired, observed = _supervision(program, targets, batch_size, observation_mask)
     _check_trace(program, trace, full_mask)
     cache = {} if aggregation_cache is None else aggregation_cache
+    first_source = 0 if propagate_inputs else program.n_inputs
     requests = [(0, 0)] * len(trace)
     pending = [None] * len(trace) if merge != "consensus" or metrics is not None else None
     canceled = [0] * len(trace) if conflicts is not None else None
@@ -298,8 +306,10 @@ def consensus_credit(
         cell = program.cells[index]
         timed = fixed_cpu is not None and not isinstance(cell, Cell)
         started = process_time() if timed else 0.0
-        sensitivities = _local_sensitivities(cell, trace, trace[signal_index], full_mask, cache)
+        sensitivities = _local_sensitivities(cell, trace, trace[signal_index], full_mask, cache, first_source)
         for signal, negative, positive in sensitivities:
+            if signal < first_source:
+                continue
             incoming_zero = (positive & zero) | (negative & one)
             incoming_one = (positive & one) | (negative & zero)
             old_zero, old_one = requests[signal]

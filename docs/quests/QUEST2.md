@@ -263,3 +263,74 @@ next conceptual question is when independently useful instruction
 updates remain useful after they are composed.
 
 [Step 9 report](../reports/step09-coherent-programmable-learning.md)
+
+## Step 10 — Make the transformation itself dense and programmable
+
+### Let each connection choose its contribution
+
+Earlier steps controlled which signals could meet through sparse
+edges, fixed groups, or learned candidate selectors. Step 10 gave
+each receiver a unary LUT on every source, added their Boolean
+contributions, and indexed a second programmable table by the count.
+Identity and negation make a source relevant to the count. Either
+constant removes that dependency while leaving both connection bits
+adjustable. The construction is exactly a ternary-weight integer
+affine calculation with a constrained offset and a programmable
+finite activation. Two adjacent-count sensitivities per receiver
+suffice to form connection-specific evidence. Independent scalar
+and masked-Hamming execution agreed with packed execution.
+
+### Separate how a receiver mixes from how it interprets its count
+
+The Step 9 result about improving credit directions without necessarily
+improving optimization returned at dense fan-out. On one frozen
+threshold start, consensus captured 2 of 908 useful sampled receiver
+directions and normalized signed paths captured 843. This produced
+a positive learning result when only activation tables could change.
+The threshold activation-only arm reached 51.42% on seed 42 with
+consensus and 56.22% with normalized evidence. Full threshold
+normalization produced much more mixer turnover and ended at 13.98%.
+
+Universal sensitivity did not rescue parity. The consensus parity
+arms all finished at 10.34% and made no dense edits in the first
+epoch despite widespread nonzero entry evidence. With threshold
+mixer learning, many dependencies appeared or disappeared while
+representation diversity collapsed. In one actual full update,
+hundreds of individually fitted mixer edits all reinforced count
+displacement. The movement across count addresses erased the benefit
+from editing the activation at the old addresses. This coupling is
+different from evaluating the function and route choices in Step 9.
+Here a single table receives the sum of many independently
+adjustable connection values.
+
+### Architecture and duration remained independent tests
+
+Dense access alone did not restore two- or four-stage sequential
+learning. Accumulation supplied every earlier signal as a candidate,
+yet the tested architectures remained weak even with many
+parameter bits. XOR residual composition at the same width and
+stored budget improved the seed-42 four-stage threshold
+activation-only control from 10.06% to 25.70% in one epoch. It also
+damped the observed head perturbations substantially. The
+comparison supplies evidence for the shortcut and leaves the role
+of learned long chains open.
+
+Five epochs clarified contrasting outcomes. The ordinary deep sparse
+signed-normalized model rose from **59.52% to 86.44%**, much closer to the
+shallow sparse reference at **87.74%**. The one-layer dense
+threshold activation-only arm finished at **62.62%**, while the
+centered mixer-only control remained near 16%. The random
+fully programmable body's edits eventually stopped even though
+the head kept lowering the hinge loss. Frozen parity kept its
+distinct, sensitive representations and stayed near chance.
+
+The simplest supported dense arm learns how to interpret the
+counts of fixed random projections. It can discover useful
+nonmonotonic receiving functions. The dense alternating roles of
+connection choice and count interpretation remain difficult to
+learn simultaneously. Sparse LUTs still lead the comparable
+classification results and remain the inexpensive reference.
+The next question is whether locally coherent receiver edits can
+keep their benefits when many contributions move the same count.
+
+[Step 10 report](../reports/step10-dense-programmable-transformations.md)

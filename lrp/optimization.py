@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING
 
 from .bitvectors import _require_int, _validate_signal, batch_mask
 from .credit import _check_trace
+from .dense import DenseReceiver, dense_evidence
 from .lut import _eval_lut_variable, _pattern_masks_variable
-from .program import Program, _cell_offset, replace_parameters
+from .program import AggregationCache, Program, _cell_offset, _dense_state, replace_parameters
 
 if TYPE_CHECKING:
     from .graded_credit import PackedWeight
@@ -64,6 +65,8 @@ def entry_evidence(
     preferences: Sequence[tuple[int, int]],
     trainable: Sequence[int],
     batch_size: int,
+    *,
+    aggregation_cache: AggregationCache | None = None,
 ) -> tuple[tuple[int, ...], ...]:
     """Compute signed wants-one minus wants-zero counts from one frozen trace."""
     mask = batch_mask(batch_size)
@@ -71,6 +74,7 @@ def entry_evidence(
     if len(preferences) != len(trace):
         raise ValueError("preferences must contain a mask pair for every signal")
     offsets = _offsets(program, trainable)
+    cache = {} if aggregation_cache is None else aggregation_cache
     result = []
     for signal, offset in zip(trainable, offsets, strict=True):
         zero, one = preferences[signal]
@@ -81,6 +85,10 @@ def entry_evidence(
         cell = program.cells[offset]
         if not (zero or one):
             result.append((0,) * cell.parameter_bits)
+            continue
+        if isinstance(cell, DenseReceiver):
+            frozen = _dense_state(cell, trace, mask, cache)
+            result.append(dense_evidence(cell, trace, frozen, mask, preferences=(zero, one)))
             continue
         inputs = tuple(trace[index] for index in cell.sources)
         result.append(tuple(

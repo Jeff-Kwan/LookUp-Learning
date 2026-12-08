@@ -1,5 +1,19 @@
 # Experiment output files
 
+## Step 10 MNIST
+
+- [`step10-kernel.json.gz`](step10-kernel.json.gz) contains packed kernel timings, scalar comparisons, and storage accounting.
+- [`step10-screen.json.gz`](step10-screen.json.gz) contains the activation and mixer ablations.
+- [`step10-screen-diagnostics.json.gz`](step10-screen-diagnostics.json.gz) and [`step10-screen-perturbation.json.gz`](step10-screen-perturbation.json.gz) contain frozen probes and verified actual update replays.
+- [`step10-credit.json.gz`](step10-credit.json.gz) and [`step10-centered.json.gz`](step10-centered.json.gz) contain the backward credit, immediate fit, and count calibration comparisons.
+- [`step10-composition.json.gz`](step10-composition.json.gz) and [`step10-composition-activation.json.gz`](step10-composition-activation.json.gz) contain sequential, accumulating, and residual controls.
+- [`step10-capacity.json.gz`](step10-capacity.json.gz), [`step10-sparse-matching.json.gz`](step10-sparse-matching.json.gz), and [`step10-sparse-matching-perturbation.json.gz`](step10-sparse-matching-perturbation.json.gz) contain width and readout comparisons, matched sparse controls, and exact perturbations.
+- [`step10-confirmation.json.gz`](step10-confirmation.json.gz) contains the extra seed comparisons.
+- The five-epoch trajectories are recorded in [sparse controls](step10-sparse-long.json.gz), [activation and parity](step10-dense-long-a.json.gz), [random full](step10-dense-long-b.json.gz), [centered mixer](step10-dense-long-mixer.json.gz), [sequential and accumulating](step10-dense-long-topology.json.gz), and [residual](step10-dense-long-residual.json.gz).
+- [`step10-sparse-long-perturbation.json.gz`](step10-sparse-long-perturbation.json.gz) contains verified sparse trajectory perturbations.
+- [`step10-screen-curves.json`](step10-screen-curves.json) and [`step10-five-epoch-curves.json`](step10-five-epoch-curves.json) contain normalized checkpoint axes and metrics for rendering.
+- [Model files](step10-models/README.md) and [training checkpoints](step10-checkpoints/README.md) index executables and optimizer states.
+
 ## Step 9 MNIST
 
 - [`step09-credit-probe.json.gz`](step09-credit-probe.json.gz) contains packed arithmetic timings, frozen credit, and checkpoint digests.

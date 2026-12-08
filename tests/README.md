@@ -12,5 +12,7 @@
 | [`test_graded_credit.py`](test_graded_credit.py), [`test_coherent.py`](test_coherent.py) | Signed path arithmetic, weighted evidence, exact joint proposals, and pressure transitions |
 | [`test_composition9.py`](test_composition9.py), [`test_coherent_diagnostics.py`](test_coherent_diagnostics.py), [`test_hierarchy.py`](test_hierarchy.py) | Bank-balanced operands, frozen instruction replays, and path-sensitive reuse |
 | [`test_step05_replay.py`](test_step05_replay.py), [`step05_replay.json`](step05_replay.json) | Historical fixture for checking the full Boolean and optimizer trajectory |
+| [`test_dense_kernel.py`](test_dense_kernel.py), [`test_dense_architecture10.py`](test_dense_architecture10.py), [`test_dense_diagnostics.py`](test_dense_diagnostics.py) | Scalar equivalence, dense stage composition and serialization, frozen-family updates, and exact diagnostic replays |
+| [`test_training_checkpoint.py`](test_training_checkpoint.py) | Training order, pressure persistence, and checkpoint continuation |
 
 Run the suite from the repository root with `python -m unittest discover -s tests -v`.

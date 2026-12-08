@@ -6,9 +6,10 @@ from itertools import zip_longest
 from time import process_time
 
 from .bitvectors import batch_mask
+from .dense import DenseReceiver, dense_evidence
 from .credit import ObservationMask, _check_trace, _local_sensitivities, _supervision
 from .lut import _pattern_masks_variable
-from .program import AggregationCache, Program, _cell_offset
+from .program import AggregationCache, Program, _cell_offset, _dense_state
 
 AGREEMENT_SCALE = 16
 GRADED_MODES = ("signed-sign", "signed-raw", "signed-normalized", "local-normalized")
@@ -252,6 +253,7 @@ def graded_credit(
     aggregation_cache: AggregationCache | None = None,
     mode: str = "signed-sign", metrics: GradedCreditMetrics | None = None,
     conflicts: list[int] | None = None,
+    propagate_inputs: bool = True,
 ) -> GradedCredit:
     """Propagate full signed path counts or a locally normalized majority."""
 
@@ -260,6 +262,7 @@ def graded_credit(
     full, targets, observed = _supervision(program, targets, batch_size, observation_mask)
     _check_trace(program, trace, full)
     cache = {} if aggregation_cache is None else aggregation_cache
+    first_source = 0 if propagate_inputs else program.n_inputs
     counts: list[tuple[list[int], list[int]] | None] = [None] * len(trace)
     weights = [_EMPTY] * len(trace)
     preferences = [(0, 0)] * len(trace)
@@ -338,14 +341,17 @@ def graded_credit(
             positive = (one,) if one else ()
         cell = program.cells[signal - program.n_inputs]
         if metrics is None:
-            for source, swap, keep in _local_sensitivities(cell, trace, trace[signal], full, cache):
-                accumulate(source, negative, positive, swap, keep)
+            for source, swap, keep in _local_sensitivities(cell, trace, trace[signal], full, cache, first_source):
+                if source >= first_source:
+                    accumulate(source, negative, positive, swap, keep)
         else:
             stamp = process_time()
-            sensitivities = tuple(_local_sensitivities(cell, trace, trace[signal], full, cache))
+            sensitivities = tuple(_local_sensitivities(cell, trace, trace[signal], full, cache, first_source))
             metrics.sensitivity_cpu_seconds += process_time() - stamp
             stamp = process_time()
             for source, swap, keep in sensitivities:
+                if source < first_source:
+                    continue
                 metrics.consumer_requests += bool(swap or keep)
                 accumulate(source, negative, positive, swap, keep)
             metrics.aggregation_cpu_seconds += process_time() - stamp
@@ -379,7 +385,7 @@ def weight_difference(current: int, alternate: int, weight: PackedWeight, full_m
 
 def weighted_entry_evidence(
     program: Program, trace: Sequence[int], weights: Sequence[PackedWeight],
-    trainable: Sequence[int], batch_size: int,
+    trainable: Sequence[int], batch_size: int, *, aggregation_cache: AggregationCache | None = None,
 ) -> tuple[tuple[int, ...], ...]:
     """Compute signed weighted pattern evidence without iterating over examples."""
     full = batch_mask(batch_size)
@@ -389,12 +395,17 @@ def weighted_entry_evidence(
     offsets = [_cell_offset(program, signal) for signal in trainable]
     if len(set(offsets)) != len(offsets):
         raise ValueError("trainable indices must be distinct")
+    cache = {} if aggregation_cache is None else aggregation_cache
     evidence = []
     for signal, offset in zip(trainable, offsets, strict=True):
         cell = program.cells[offset]
         weight = weights[signal]
         if not (weight.negative or weight.positive):
             evidence.append((0,) * cell.parameter_bits)
+            continue
+        if isinstance(cell, DenseReceiver):
+            frozen = _dense_state(cell, trace, full, cache)
+            evidence.append(dense_evidence(cell, trace, frozen, full, weight=weight))
             continue
         sources = tuple(trace[source] for source in cell.sources)
         negative, positive = weighted_pattern_profile(_pattern_masks_variable(sources, full), weight)

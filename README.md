@@ -3,8 +3,9 @@
 Boolean Learning implements discrete programs with variable-arity Boolean
 lookup tables, fixed count encoders, and XOR operations. It includes packed
 execution, ternary and signed path credit, static operand selectors,
-integer inertia, joint table-and-selector updates, and one-epoch MNIST
-experiment drivers.
+integer inertia, joint table-and-selector updates, and dense
+unary lookup, count, and activation receivers. The MNIST drivers
+support single-epoch sweeps and checkpointed continuation.
 
 | Path | Contents |
 | --- | --- |

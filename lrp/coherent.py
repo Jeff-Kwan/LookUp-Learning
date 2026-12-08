@@ -176,6 +176,8 @@ def propose_coherent_update(
     if threshold < 1:
         raise ValueError("threshold must be positive")
     program = state.program
+    if program.has_dense_receivers:
+        raise ValueError("coherent selector optimization does not support dense receivers")
     full = batch_mask(batch_size)
     _check_trace(program, trace, full)
     offsets = _offsets(program, trainable)

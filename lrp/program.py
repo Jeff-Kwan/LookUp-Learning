@@ -7,6 +7,7 @@ from time import process_time
 
 from .aggregation import count_bit, count_planes, threshold_mask
 from .bitvectors import _require_int, _validate_signal, batch_mask
+from .dense import DenseReceiver, DenseTrace, dense_trace
 from .lut import _eval_lut, _eval_lut_variable, _validate_arity, _validate_table
 
 
@@ -135,8 +136,8 @@ class CountBit:
         object.__setattr__(self, "sources", sources)
 
 
-AggregationCache = dict[tuple[int, ...], tuple[int, ...]]
-Node = Cell | Threshold | CountBit | Xor
+AggregationCache = dict[tuple[int, ...] | DenseReceiver, tuple[int, ...] | DenseTrace]
+Node = Cell | Threshold | CountBit | Xor | DenseReceiver
 
 
 def _population_planes(
@@ -145,6 +146,14 @@ def _population_planes(
     if sources not in cache:
         cache[sources] = count_planes(signals[index] for index in sources)
     return cache[sources]
+
+
+def _dense_state(
+    cell: DenseReceiver, signals: Sequence[int], full_mask: int, cache: AggregationCache,
+) -> DenseTrace:
+    if cell not in cache:
+        cache[cell] = dense_trace(cell, signals, full_mask)
+    return cache[cell]
 
 
 @dataclass(frozen=True)
@@ -162,8 +171,8 @@ class Program:
 
         cells = tuple(self.cells)
         for cell_index, cell in enumerate(cells):
-            if not isinstance(cell, (Cell, Threshold, CountBit, Xor)):
-                raise TypeError(f"cell {cell_index} must be a LUT or fixed operation")
+            if not isinstance(cell, (Cell, Threshold, CountBit, Xor, DenseReceiver)):
+                raise TypeError(f"cell {cell_index} must be a LUT, dense receiver, or fixed operation")
             available = self.n_inputs + cell_index
             for source in cell.sources:
                 if source >= available:
@@ -189,9 +198,12 @@ class Program:
         """Absolute signal indices of the program's executable LUT tables."""
         return tuple(
             index for index, cell in enumerate(self.cells, self.n_inputs)
-            if isinstance(cell, Cell)
+            if isinstance(cell, Cell) or isinstance(cell, DenseReceiver) and cell.adjustable_bits
         )
 
+    @cached_property
+    def has_dense_receivers(self) -> bool:
+        return any(isinstance(cell, DenseReceiver) for cell in self.cells)
 
     @cached_property
     def has_trainable_routes(self) -> bool:
@@ -240,6 +252,8 @@ def forward(
             output = 0
             for source in cell.sources:
                 output ^= signals[source]
+        elif isinstance(cell, DenseReceiver):
+            output = _dense_state(cell, signals, full_mask, cache).output
         elif len(cell.sources) == 3:
             a, b, c = cell.sources
             output = _eval_lut(cell.table, signals[a], signals[b], signals[c], full_mask)
@@ -264,8 +278,9 @@ def _cell_offset(program: Program, signal_index: int) -> int:
     offset = signal_index - program.n_inputs
     if not 0 <= offset < len(program.cells):
         raise ValueError(f"signal index {signal_index} must name a cell output")
-    if not isinstance(program.cells[offset], Cell):
-        raise ValueError(f"signal index {signal_index} must name a trainable LUT")
+    cell = program.cells[offset]
+    if not (isinstance(cell, Cell) or isinstance(cell, DenseReceiver) and cell.adjustable_bits):
+        raise ValueError(f"signal index {signal_index} must name a trainable LUT or adjustable dense receiver")
     return offset
 
 
@@ -286,9 +301,13 @@ def replace_parameters(
         cell = cells[offset]
         mask = selectors.get(index, cell.selectors)
         _require_int(mask, "selectors")
-        cells[offset] = replace(
-            cell, table=tables.get(index, cell.table), selectors=mask, sources=cell.sources_for(mask),
-        )
+        table = tables.get(index, cell.table)
+        if isinstance(cell, DenseReceiver):
+            if mask:
+                raise ValueError("dense receivers have no operand selectors")
+            cells[offset] = cell.with_table(table)
+        else:
+            cells[offset] = replace(cell, table=table, selectors=mask, sources=cell.sources_for(mask))
     return replace(program, cells=tuple(cells))
 
 

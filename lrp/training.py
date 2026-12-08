@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from time import perf_counter, process_time
 from typing import TYPE_CHECKING
@@ -16,7 +16,7 @@ from .objectives import classification_credit, classification_scores, evaluate_p
 from .optimization import (
     OptimizerState, RoutingMetrics, entry_evidence, initialize_state, propose_update, routing_evidence,
 )
-from .program import Cell, forward
+from .program import AggregationCache, Cell, forward
 
 if TYPE_CHECKING:
     from .coherent import CoherentMetrics
@@ -33,7 +33,7 @@ class BatchUpdate:
     evidence: tuple[tuple[int, ...], ...]
     preferences: tuple[tuple[int, int], ...]
     cpu_seconds: dict[str, float]
-    aggregation_cache: dict[tuple[int, ...], tuple[int, ...]]
+    aggregation_cache: AggregationCache
     conflicts: list[int] | None = None
     routing_votes: tuple[tuple[int, ...], ...] = ()
     routing_profile: RoutingMetrics | CoherentMetrics | None = None
@@ -55,13 +55,14 @@ def train_batch(
     measure_conflicts: bool = False,
     credit_merge: str = "consensus",
     instruction_update: str = "independent",
+    propagate_inputs: bool = True,
 ) -> BatchUpdate:
     """Produce one unconditional update, scoring and fitting the same frozen program."""
     program = state.program
     size = len(labels)
     trainable = program.trainable_signals
     started = process_time()
-    aggregation_cache: dict[tuple[int, ...], tuple[int, ...]] = {}
+    aggregation_cache: AggregationCache = {}
     trace = forward(program, packed_inputs, size, aggregation_cache=aggregation_cache)
     after_forward = process_time()
     scores = classification_scores(model, trace, size)
@@ -76,7 +77,7 @@ def train_batch(
 
         credit = graded_credit(
             program, trace, targets, size, masks, mode=credit_merge, aggregation_cache=aggregation_cache,
-            conflicts=conflicts,
+            conflicts=conflicts, propagate_inputs=propagate_inputs,
         )
         preferences = credit.preferences
         threshold *= credit.unit_scale
@@ -85,7 +86,7 @@ def train_batch(
     else:
         preferences = consensus_credit(
             program, trace, targets, size, masks, aggregation_cache=aggregation_cache, conflicts=conflicts,
-            merge=credit_merge,
+            merge=credit_merge, propagate_inputs=propagate_inputs,
         )
     after_backward = process_time()
     routing_votes = ()
@@ -114,11 +115,11 @@ def train_batch(
         }
     else:
         if weights is None:
-            evidence = entry_evidence(program, trace, preferences, trainable, size)
+            evidence = entry_evidence(program, trace, preferences, trainable, size, aggregation_cache=aggregation_cache)
         else:
             from .graded_credit import weighted_entry_evidence
 
-            evidence = weighted_entry_evidence(program, trace, weights, trainable, size)
+            evidence = weighted_entry_evidence(program, trace, weights, trainable, size, aggregation_cache=aggregation_cache)
         after_evidence = process_time()
         timing["entry_evidence"] = after_evidence - after_backward
         routing_finished = after_evidence
@@ -235,6 +236,45 @@ def evaluate(
     }
 
 
+def _dense_batch_counts(
+    receiver, candidate, votes, pressures, changes, seen, previous, statistics,
+) -> None:
+    """Accumulate per-family dynamics in compact adjustable word order."""
+    n = len(receiver.sources)
+    cursor = 0
+    for family, count, enabled in (
+        ("mixer", 2 * n, receiver.train_mixer), ("activation", n + 1, receiver.train_activation),
+    ):
+        stats = statistics[family]
+        stats["stored_entries"] += count
+        stats["adjustable_entries"] += count if enabled else 0
+        if not enabled:
+            continue
+        stop = cursor + count
+        region = ((1 << count) - 1) << cursor
+        family_votes = votes[cursor:stop]
+        family_pressures = pressures[cursor:stop]
+        changed = changes & region
+        stats["flipped_entries"] += changed.bit_count()
+        stats["first_modifications"] += (changed & ~seen).bit_count()
+        stats["previously_modified_flips"] += (changed & seen).bit_count()
+        stats["consecutive_reversals"] += (changed & previous).bit_count()
+        stats["never_modified_entries"] += count - ((seen | changed) & region).bit_count()
+        stats["nonzero_evidence_entries"] += sum(value != 0 for value in family_votes)
+        stats["absolute_evidence_sum"] += sum(map(abs, family_votes))
+        stats["positive_pressure_entries"] += sum(value > 0 for value in family_pressures)
+        stats["pressure_sum"] += sum(family_pressures)
+        cursor = stop
+    lane_mask = ((1 << (2 * n)) - 1) // 3
+    previous_active = (receiver.mixer ^ (receiver.mixer >> 1)) & lane_mask
+    current_active = (candidate.mixer ^ (candidate.mixer >> 1)) & lane_mask
+    stats = statistics["mixer"]
+    stats["potential_connections"] += n
+    stats["active_connections"] += current_active.bit_count()
+    stats["activated_connections"] += (current_active & ~previous_active).bit_count()
+    stats["removed_connections"] += (previous_active & ~current_active).bit_count()
+
+
 def _batch_diagnostics(
     model: Model,
     old: OptimizerState,
@@ -245,7 +285,10 @@ def _batch_diagnostics(
     repeated_flips: list[int],
     parameter_bits: int,
 ) -> dict:
+    from .dense import DenseReceiver
+
     trace, evidence, preferences = update.trace, update.evidence, update.preferences
+    dense = {"mixer": Counter(), "activation": Counter()}
     full_mask = batch_mask(size)
     flipped = prior_flips = consecutive = nonzero = evidence_total = 0
     pressure_sum = pressure_entries = 0
@@ -261,24 +304,39 @@ def _batch_diagnostics(
             before = old.program.cells[offset]
             zero, one = preferences[n_inputs + offset]
             informed += bool(zero or one)
-            if not isinstance(before, Cell):
+            candidate = update.state.program.cells[offset]
+            if isinstance(before, DenseReceiver):
+                frozen = update.aggregation_cache.get(before)
+                if frozen is not None:
+                    dense["activation"]["visited_addresses"] += len(frozen.occupied)
+                    visited += len(frozen.occupied)
+                if not before.parameter_bits:
+                    _dense_batch_counts(before, candidate, (), (), 0, 0, 0, dense)
+                    continue
+            elif not isinstance(before, Cell):
                 continue
-            changes = before.table ^ update.state.program.cells[offset].table
+            changes = before.table ^ candidate.table
+            votes = evidence[lut_index]
+            pressures = update.state.pressures[lut_index][:before.parameter_bits]
+            if isinstance(before, DenseReceiver):
+                _dense_batch_counts(
+                    before, candidate, votes, pressures, changes,
+                    seen_flips[lut_index], previous_flips[lut_index], dense,
+                )
             flipped += changes.bit_count()
             repeated_flips[lut_index] |= changes & seen_flips[lut_index]
             prior_flips += (changes & seen_flips[lut_index]).bit_count()
             consecutive += (changes & previous_flips[lut_index]).bit_count()
             previous_flips[lut_index] = changes
             seen_flips[lut_index] |= changes
-            votes = evidence[lut_index]
-            pressures = update.state.pressures[lut_index][:before.parameter_bits]
             informed_luts += any(votes)
             layer_nonzero += sum(value != 0 for value in votes)
             evidence_total += sum(map(abs, votes))
             pressure_sum += sum(pressures)
             pressure_entries += sum(value > 0 for value in pressures)
-            inputs = tuple(trace[index] for index in before.sources)
-            visited += sum(map(bool, _pattern_masks_variable(inputs, full_mask)))
+            if isinstance(before, Cell):
+                inputs = tuple(trace[index] for index in before.sources)
+                visited += sum(map(bool, _pattern_masks_variable(inputs, full_mask)))
             luts += 1
             layer_bits += before.parameter_bits
             lut_index += 1
@@ -309,6 +367,8 @@ def _batch_diagnostics(
         })
         start = stop
     return {
+        **({"dense_families": {name: dict(counts) for name, counts in dense.items()}}
+           if dense["activation"] else {}),
         "flipped_entries": flipped,
         "reversals": prior_flips,
         "consecutive_reversals": consecutive,
@@ -336,8 +396,17 @@ def train_one_epoch(
     exact_interventions: bool = False,
     instruction_update: str = "independent",
     coherence_diagnostics: bool = False,
-) -> tuple[Model, dict]:
-    """Consume all supplied training batches once and retain optimizer pressure across them."""
+    initial_state: OptimizerState | None = None,
+    return_state: bool = False,
+    flip_history: dict[str, list[str]] | None = None,
+    class_diagnostics: bool | None = None,
+    curve_train_batches: Iterable[Batch] | None = None,
+    observe_update: Callable[[Model, OptimizerState, BatchUpdate, Batch, int], dict | None] | None = None,
+    propagate_inputs: bool = True,
+) -> tuple[Model, dict] | tuple[Model, dict, OptimizerState]:
+    """Train one pass, optionally resuming pressure and returning a continuation state."""
+    class_diagnostics = study_diagnostics if class_diagnostics is None else class_diagnostics
+    training_probe = None if curve_train_batches is None else tuple(curve_train_batches)
     started_wall = perf_counter()
     train_batches = tuple(train_batches)
     validation_batches = tuple(validation_batches)
@@ -347,7 +416,8 @@ def train_one_epoch(
     trainable = model.program.trainable_signals
     if not trainable or sum(model.layer_widths) != len(model.program.cells):
         raise ValueError("epoch diagnostics require the model's layer widths and trainable cells")
-    parameter_bits = sum(model.program.cells[i - model.program.n_inputs].parameter_bits for i in trainable)
+    table_widths = tuple(model.program.cells[i - model.program.n_inputs].parameter_bits for i in trainable)
+    parameter_bits = sum(table_widths)
     checkpoints: list[dict] = []
     completed = 0
     batches = []
@@ -355,9 +425,19 @@ def train_one_epoch(
     boundary = next(reached)
     training_cpu = training_wall = 0.0
     stage_cpu: Counter = Counter()
-    seen_flips = [0] * len(trainable)
-    previous_flips = seen_flips.copy()
-    repeated_flips = seen_flips.copy()
+    if flip_history is None:
+        seen_flips = [0] * len(trainable)
+        previous_flips = seen_flips.copy()
+        repeated_flips = seen_flips.copy()
+    else:
+        seen_flips, previous_flips, repeated_flips = (
+            [int(word, 16) for word in flip_history[key]] for key in ("seen", "previous", "repeated")
+        )
+        for values in (seen_flips, previous_flips, repeated_flips):
+            if len(values) != len(table_widths) or any(
+                word < 0 or word.bit_length() > width for word, width in zip(values, table_widths, strict=True)
+            ):
+                raise ValueError("flip history must match the adjustable tables")
     study_checkpoints: list[dict] = []
     objective_changes: list[dict] = []
     study_cpu = study_wall = 0.0
@@ -402,17 +482,26 @@ def train_one_epoch(
         study_wall += perf_counter() - wall_started
 
     def record_checkpoint(current: Model) -> None:
-        checkpoints.append({
+        checkpoint = {
             "examples_seen": completed,
             "updates": len(batches),
             "fraction": completed / examples,
             "validation": evaluate(
-                current, validation_batches, objective=objective, margin=margin, class_diagnostics=study_diagnostics,
+                current, validation_batches, objective=objective, margin=margin, class_diagnostics=class_diagnostics,
             ),
-        })
+        }
+        if training_probe is not None:
+            checkpoint["training_probe"] = evaluate(current, training_probe, objective=objective, margin=margin)
+            checkpoint["cumulative_training_cpu_seconds"] = training_cpu
+        checkpoints.append(checkpoint)
 
+    if initial_state is None:
+        state = initialize_state(model.program, trainable)
+    elif initial_state.program != model.program:
+        raise ValueError("initial optimizer state must describe the supplied executable")
+    else:
+        state = initial_state
     record_checkpoint(model)
-    state = initialize_state(model.program, trainable)
     if study_diagnostics:
         study_snapshot(model, state)
     for inputs, labels in train_batches:
@@ -421,7 +510,7 @@ def train_one_epoch(
         update = train_batch(
             model, state, inputs, labels, threshold=threshold, objective=objective, margin=margin,
             measure_conflicts=communication_diagnostics, credit_merge=credit_merge,
-            instruction_update=instruction_update,
+            instruction_update=instruction_update, propagate_inputs=propagate_inputs,
         )
         stage_cpu.update(update.cpu_seconds)
         diagnostics_started = process_time()
@@ -443,6 +532,13 @@ def train_one_epoch(
         batches.append({"examples": size, "examples_seen": completed, **diagnostics})
         training_cpu += process_time() - started_cpu
         training_wall += perf_counter() - batch_wall
+        if observe_update is not None:
+            cpu_started, wall_started = process_time(), perf_counter()
+            observations = observe_update(model, previous, update, (inputs, labels), len(batches))
+            if observations:
+                batches[-1]["observations"] = observations
+            study_cpu += process_time() - cpu_started
+            study_wall += perf_counter() - wall_started
         if study_diagnostics and (len(batches) == 1 or len(batches) % 9 == 0 or completed == examples):
             cpu_started, wall_started = process_time(), perf_counter()
             current = replace(model, program=state.program)
@@ -467,15 +563,16 @@ def train_one_epoch(
 
     trained = replace(model, program=state.program)
     final_train = evaluate(
-        trained, train_batches, objective=objective, margin=margin, class_diagnostics=study_diagnostics,
+        trained, train_batches, objective=objective, margin=margin, class_diagnostics=class_diagnostics,
     )
     evidence_scale = 1
-    if coherence_diagnostics:
+    if coherence_diagnostics or return_state:
         from .graded_credit import AGREEMENT_SCALE
 
         if credit_merge.endswith("-normalized"):
             evidence_scale = AGREEMENT_SCALE
-    return trained, {
+    curve_metrics = tuple(c["training_probe"] for c in checkpoints) if training_probe is not None else ()
+    report = {
         "checkpoints": checkpoints,
         "final_train": final_train,
         "final_validation": checkpoints[-1]["validation"],
@@ -491,7 +588,7 @@ def train_one_epoch(
             "instruction_update": instruction_update,
             "evidence_unit_scale": evidence_scale,
             "encoded_threshold": threshold * evidence_scale,
-        } if coherence_diagnostics else {}),
+        } if coherence_diagnostics or return_state else {}),
         **({"routing_summary": route_history.summary(state)} if route_history is not None else {}),
         "margin": margin if margin is not None else (
             (model.votes_per_class + 3) // 4 if objective == "multiclass" else (3 * model.votes_per_class + 3) // 4
@@ -500,13 +597,26 @@ def train_one_epoch(
         "training_wall_seconds": training_wall,
         "training_examples_per_second": completed / training_wall,
         "training_cpu_by_stage": dict(stage_cpu),
-        "evaluation_cpu_seconds": final_train["cpu_seconds"] + sum(row["validation"]["cpu_seconds"] for row in checkpoints),
-        "evaluation_wall_seconds": final_train["wall_seconds"] + sum(row["validation"]["wall_seconds"] for row in checkpoints),
+        "evaluation_cpu_seconds": (
+            final_train["cpu_seconds"] + sum(row["validation"]["cpu_seconds"] for row in checkpoints)
+            + sum(row["cpu_seconds"] for row in curve_metrics)
+        ),
+        "evaluation_wall_seconds": (
+            final_train["wall_seconds"] + sum(row["validation"]["wall_seconds"] for row in checkpoints)
+            + sum(row["wall_seconds"] for row in curve_metrics)
+        ),
         "epoch_wall_seconds": perf_counter() - started_wall,
         **({
             "frozen_study": study_checkpoints,
             "sampled_update_objectives": objective_changes,
-            "study_cpu_seconds": study_cpu,
-            "study_wall_seconds": study_wall,
         } if study_diagnostics else {}),
+        **({"study_cpu_seconds": study_cpu, "study_wall_seconds": study_wall}
+           if study_diagnostics or observe_update is not None else {}),
     }
+    if return_state:
+        report["flip_history"] = {
+            name: [format(word, "x") for word in words]
+            for name, words in (("seen", seen_flips), ("previous", previous_flips), ("repeated", repeated_flips))
+        }
+        return trained, report, state
+    return trained, report

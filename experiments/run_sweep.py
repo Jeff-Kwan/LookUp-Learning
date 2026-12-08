@@ -8,23 +8,25 @@ from pathlib import Path
 import platform
 from time import perf_counter
 
-from .mnist import Condition, Prepared, add_data_arguments, prepare, run_condition, write_report
+from .mnist import Condition, add_data_arguments, prepare, run_condition, write_report
 
-_WORKER_DATA: Prepared | None = None
+_WORKER_DATA = None
+_WORKER_RUN = run_condition
 
 
-def _initialize(data: Prepared) -> None:
-    global _WORKER_DATA
+def _initialize(data, run) -> None:
+    global _WORKER_DATA, _WORKER_RUN
     _WORKER_DATA = data
+    _WORKER_RUN = run
 
 
 def _work(condition: Condition, model_path: Path | None) -> dict:
     if _WORKER_DATA is None:
         raise RuntimeError("worker received no packed data")
-    return run_condition(condition, _WORKER_DATA, model_path)
+    return _WORKER_RUN(condition, _WORKER_DATA, model_path)
 
 
-def run_sweep(conditions: tuple[Condition, ...], data: Prepared, workers: int, models_dir: Path | None):
+def run_sweep(conditions: tuple, data, workers: int, models_dir: Path | None, *, run=run_condition):
     """Execute paired starts on shared read-only packed inputs and propagate worker failures."""
     if workers < 1 or not conditions:
         raise ValueError("sweep requires positive workers and at least one condition")
@@ -34,12 +36,12 @@ def run_sweep(conditions: tuple[Condition, ...], data: Prepared, workers: int, m
              for condition in conditions]
     if workers == 1:
         method = "serial"
-        runs = [run_condition(condition, data, path) for condition, path in zip(conditions, paths, strict=True)]
+        runs = [run(condition, data, path) for condition, path in zip(conditions, paths, strict=True)]
     else:
         method = "fork" if "fork" in multiprocessing.get_all_start_methods() else "spawn"
         with ProcessPoolExecutor(
             max_workers=workers, mp_context=multiprocessing.get_context(method),
-            initializer=_initialize, initargs=(data,),
+            initializer=_initialize, initargs=(data, run),
         ) as pool:
             jobs = [pool.submit(_work, condition, path) for condition, path in zip(conditions, paths, strict=True)]
             runs = []

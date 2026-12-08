@@ -11,6 +11,7 @@ from statistics import median
 from types import MappingProxyType
 
 from .bitvectors import _require_int
+from .dense import DenseReceiver
 from .program import Cell, CountBit, Node, Program, Threshold, Xor
 
 
@@ -270,6 +271,7 @@ def architecture_summary(model: Model) -> dict:
     threshold_nodes = [cell for cell in program.cells if isinstance(cell, Threshold)]
     count_nodes = [cell for cell in program.cells if isinstance(cell, CountBit)]
     xor_nodes = [cell for cell in program.cells if isinstance(cell, Xor)]
+    receivers = [cell for cell in program.cells if isinstance(cell, DenseReceiver)]
     fields = [1 << index for index in range(program.n_inputs)]
     input_paths = [1] * program.n_inputs
     depth = [0] * program.n_inputs
@@ -288,7 +290,7 @@ def architecture_summary(model: Model) -> dict:
         reconvergent.append(converges)
         input_paths.append(sum(input_paths[source] for source in parents))
         depth.append(1 + max(depth[source] for source in parents) if parents else 0)
-        lut_depth.append(max((lut_depth[source] for source in parents), default=0) + isinstance(cell, Cell))
+        lut_depth.append(max((lut_depth[source] for source in parents), default=0) + isinstance(cell, (Cell, DenseReceiver)))
 
     def signal_summary(signals: Sequence[int]) -> dict:
         receptive_fields = [fields[signal].bit_count() for signal in signals]
@@ -365,9 +367,12 @@ def architecture_summary(model: Model) -> dict:
     threshold_routes = sum(len(cell.sources) for cell in threshold_nodes)
     count_routes = sum(len(cell.sources) for cell in count_nodes)
     xor_routes = sum(len(cell.sources) for cell in xor_nodes)
-    routing_indices = lut_routes + threshold_routes + count_routes + xor_routes
+    dense_routes = sum(len(cell.sources) for cell in receivers)
+    routing_indices = lut_routes + threshold_routes + count_routes + xor_routes + dense_routes
     width_bits = max(0, len(fields) - 1).bit_length()
-    truth_table_bits = sum(cell.parameter_bits for cell in lut_nodes)
+    truth_table_bits = sum(cell.parameter_bits for cell in lut_nodes) + sum(
+        cell.adjustable_bits for cell in receivers
+    )
     routing_bits = sum(cell.routing_bits for cell in lut_nodes)
     candidate_ports = sum(
         pair is not None for cell in lut_nodes for pair in cell.candidate_pairs
@@ -416,20 +421,35 @@ def architecture_summary(model: Model) -> dict:
         "sequential_lut_depth": max(lut_depth[signal] for signal in program.outputs),
         "reused_signals": sum(consumers > 1 for consumers in fanout),
         "dense_blocks": blocks,
+        **({
+            "dense_receivers": len(receivers),
+            "dense_mixer_bits": 2 * dense_routes,
+            "dense_activation_bits": dense_routes + len(receivers),
+            "dense_potential_dependencies": dense_routes,
+            "dense_nonconstant_connections": sum(
+                ((cell.mixer ^ (cell.mixer >> 1)) & ((1 << (2 * len(cell.sources))) // 3)).bit_count()
+                for cell in receivers
+            ),
+            "stored_executable_bits": sum(cell.stored_bits for cell in receivers)
+                + sum(cell.adjustable_bits for cell in lut_nodes),
+            "frozen_executable_bits": sum(cell.stored_bits - cell.adjustable_bits for cell in receivers),
+        } if receivers else {}),
         "vote_receptive_fields": _distribution([fields[signal].bit_count() for signal in program.outputs]),
         "class_receptive_fields": [_input_field(fields, group).bit_count() for group in model.populations],
     }
 
 
-def save_model(model: Model, path: str | Path) -> None:
-    """Save the complete executable and encoding metadata as versioned JSON."""
+def model_to_payload(model: Model) -> dict:
+    """Encode the executable and its metadata, without optimizer state."""
     program = model.program
     routed = any(isinstance(cell, Cell) and cell.candidate_pairs for cell in program.cells)
     extended = model.metadata is not None or any(isinstance(cell, (Xor, CountBit)) for cell in program.cells)
     legacy = not routed and not extended and not model.layer_labels and all(
         isinstance(cell, Cell) and len(cell.sources) == 3 for cell in program.cells
     )
-    if routed:
+    if any(isinstance(cell, DenseReceiver) for cell in program.cells):
+        version = 5
+    elif routed:
         version = 4
     elif extended:
         version = 3
@@ -452,7 +472,12 @@ def save_model(model: Model, path: str | Path) -> None:
         payload["layer_labels"] = model.layer_labels
     if model.metadata is not None:
         payload["metadata"] = _json_metadata(model.metadata)
-    Path(path).write_text(json.dumps(payload, separators=(",", ":")) + "\n", encoding="utf-8")
+    return payload
+
+
+def save_model(model: Model, path: str | Path) -> None:
+    """Save the complete executable and encoding metadata as versioned JSON."""
+    Path(path).write_text(json.dumps(model_to_payload(model), separators=(",", ":")) + "\n", encoding="utf-8")
 
 
 def _encode_node(cell: Node) -> list:
@@ -464,12 +489,14 @@ def _encode_node(cell: Node) -> list:
         return ["threshold", cell.threshold, *cell.sources]
     if isinstance(cell, CountBit):
         return ["count", cell.encoding, cell.bit, *cell.sources]
+    if isinstance(cell, DenseReceiver):
+        return ["dense", cell.sources, hex(cell.mixer), hex(cell.activation), cell.train_mixer, cell.train_activation]
     return ["xor", *cell.sources]
 
 
 def _decode_node(row: list, *, version: int) -> Node:
     kind, *args = row
-    if version == 4 and kind == "routed_lut":
+    if version >= 4 and kind == "routed_lut":
         table, sources, pairs, selectors, routing_trainable = args
         return Cell(table, sources, pairs, selectors, routing_trainable)
     if kind == "lut":
@@ -480,13 +507,15 @@ def _decode_node(row: list, *, version: int) -> Node:
         return CountBit(tuple(args[2:]), args[1], args[0])
     if version >= 3 and kind == "xor":
         return Xor(tuple(args))
+    if version >= 5 and kind == "dense":
+        sources, mixer, activation, train_mixer, train_activation = args
+        return DenseReceiver(tuple(sources), int(mixer, 16), int(activation, 16), train_mixer, train_activation)
     raise ValueError(f"unsupported cell kind {kind!r}")
 
 
-def load_model(path: str | Path) -> Model:
-    """Restore a versioned executable, including legacy LUT or threshold models."""
-    payload = json.loads(Path(path).read_text(encoding="utf-8"))
-    formats = {f"lrp-classifier-v{version}": version for version in range(1, 5)}
+def model_from_payload(payload: Mapping) -> Model:
+    """Restore a model from a decoded versioned executable payload."""
+    formats = {f"lrp-classifier-v{version}": version for version in range(1, 6)}
     version = formats.get(payload["format"])
     if version is None:
         raise ValueError("unsupported model format")
@@ -503,3 +532,9 @@ def load_model(path: str | Path) -> Model:
         tuple(payload["hidden_widths"]), encoding["threshold"], tuple(payload.get("layer_labels", ())),
         payload.get("metadata") if version >= 3 else None,
     )
+
+
+
+def load_model(path: str | Path) -> Model:
+    """Restore a versioned executable, including legacy LUT or threshold models."""
+    return model_from_payload(json.loads(Path(path).read_text(encoding="utf-8")))

@@ -1,13 +1,11 @@
 """Prepare, train, and score executable LUT networks on canonical MNIST."""
 
 import argparse
-from collections import Counter
 from dataclasses import asdict, dataclass
 import gzip
 import json
 from pathlib import Path
 import platform
-from random import Random
 from time import perf_counter, process_time
 
 from lrp.architecture import architecture_summary, build_network, load_model, save_model
@@ -72,43 +70,14 @@ def prepare(
     validation_limit: int | None = None,
 ) -> Prepared:
     """Split once, shuffle the training partition once, and pack both partitions."""
-    if batch_size < 1 or (train_limit is not None and train_limit < 1) or (
-        validation_limit is not None and validation_limit < 1
-    ):
-        raise ValueError("batch size and subset limits must be positive")
-    started, wall = process_time(), perf_counter()
-    dataset = load_mnist(data_dir, download=download, include_test=False)
-    train, validation = stratified_split(dataset.train.labels, seed=split_seed)
-    shuffled = list(train)
-    Random(order_seed).shuffle(shuffled)
-    if train_limit is not None and train_limit > len(shuffled):
-        raise ValueError("training subset limit exceeds the partition")
-    if validation_limit is not None and validation_limit > len(validation):
-        raise ValueError("validation subset limit exceeds the partition")
-    shuffled = shuffled[:train_limit]
-    validation = validation[:validation_limit]
-    train_counts = Counter(dataset.train.labels[index] for index in shuffled)
-    validation_counts = Counter(dataset.train.labels[index] for index in validation)
-    majority = max(range(10), key=lambda label: (train_counts[label], -label))
-    train_batches = tuple(iter_batches(dataset.train, shuffled, batch_size))
-    validation_batches = tuple(iter_batches(dataset.train, validation, batch_size))
-    return Prepared(train_batches, validation_batches, {
-        "split_seed": split_seed,
-        "order_seed": order_seed,
-        "nominal_batch_size": batch_size,
-        "train_examples": len(shuffled),
-        "validation_examples": len(validation),
-        "train_class_counts": [train_counts[i] for i in range(10)],
-        "validation_class_counts": [validation_counts[i] for i in range(10)],
-        "majority_baseline": {
-            "class": majority,
-            "train_accuracy": train_counts[majority] / len(shuffled),
-            "validation_accuracy": validation_counts[majority] / len(validation),
-        },
-        "data_cpu_seconds": process_time() - started,
-        "data_wall_seconds": perf_counter() - wall,
-        "input_encoding": "row-major unsigned grayscale >= 128",
-    })
+    from .epoch_data import ORDER_METADATA, prepare_epochs
+
+    prepared = prepare_epochs(
+        data_dir, batch_size=batch_size, split_seed=split_seed, order_seed=order_seed, epochs=1,
+        download=download, train_limit=train_limit, validation_limit=validation_limit,
+    )
+    metadata = {name: value for name, value in prepared.metadata.items() if name not in ORDER_METADATA}
+    return Prepared(prepared.train[0], prepared.validation, metadata)
 
 
 def run_condition(condition: Condition, data: Prepared, model_path: Path | None = None) -> dict:
