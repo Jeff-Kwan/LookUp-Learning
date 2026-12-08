@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import gzip
 import json
+from math import isfinite
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -11,6 +12,7 @@ from lrp.graded_credit import AGREEMENT_SCALE
 from lrp.optimization import OptimizerState
 
 _FORMAT = "lrp-training-checkpoint-v1"
+_FLOAT_FORMAT = "lrp-training-checkpoint-float64-v1"
 
 
 @dataclass(frozen=True)
@@ -32,7 +34,8 @@ def _expected_threshold(configuration):
     threshold = configuration["threshold"]
     if type(threshold) is not int or threshold < 1:
         raise ValueError("checkpoint threshold must be a positive integer")
-    if configuration.get("credit_merge", "consensus").endswith("-normalized"):
+    if (configuration.get("representation") != "float64"
+            and configuration.get("credit_merge", "consensus").endswith("-normalized")):
         threshold *= AGREEMENT_SCALE
     return threshold
 
@@ -45,8 +48,14 @@ def _validate_state(model, state, configuration):
         program.cells[index - program.n_inputs].adjustable_bits for index in program.trainable_signals
     )
     threshold = _expected_threshold(configuration)
+    pressure_type = float if configuration.get("representation") == "float64" else int
     if len(state.pressures) != len(adjustable) or any(
-        len(row) != count or any(type(value) is not int or not 0 <= value < threshold for value in row)
+        len(row) != count or any(
+            type(value) is not pressure_type or not 0 <= value < threshold or (
+                pressure_type is float and not isfinite(value)
+            )
+            for value in row
+        )
         for row, count in zip(state.pressures, adjustable)
     ):
         raise ValueError("checkpoint pressures must match the adjustable entries and encoded threshold")
@@ -54,6 +63,10 @@ def _validate_state(model, state, configuration):
 
 def _canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def _format(configuration):
+    return _FLOAT_FORMAT if configuration.get("representation") == "float64" else _FORMAT
 
 
 def _data_identity(dataset, completed_epochs):
@@ -77,7 +90,7 @@ def save_training_checkpoint(path, model, state, *, configuration, dataset, hist
     history = tuple(history)
     _data_identity(dataset, len(history))
     payload = {
-        "format": _FORMAT,
+        "format": _format(configuration),
         "model": model_to_payload(model),
         "pressures": state.pressures,
         "configuration": configuration,
@@ -103,9 +116,9 @@ def load_training_checkpoint(path, *, configuration=None, dataset=None) -> Train
 
     with gzip.open(path, "rt", encoding="utf-8") as stream:
         payload = json.load(stream)
-    if payload["format"] != _FORMAT:
-        raise ValueError("unsupported training checkpoint format")
     saved_config = payload["configuration"]
+    if payload["format"] != _format(saved_config):
+        raise ValueError("unsupported training checkpoint format")
     saved_data = payload["dataset"]
     history = tuple(payload["history"])
     completed_epochs = len(history)

@@ -1,0 +1,1530 @@
+{
+  "dataset": {
+    "split_seed": 42,
+    "order_seed": 4201,
+    "order_seeds": [
+      4201,
+      4202
+    ],
+    "nominal_batch_size": 512,
+    "train_examples": 55000,
+    "validation_examples": 5000,
+    "train_class_counts": [
+      5429,
+      6180,
+      5462,
+      5620,
+      5355,
+      4969,
+      5425,
+      5743,
+      5364,
+      5453
+    ],
+    "validation_class_counts": [
+      494,
+      562,
+      496,
+      511,
+      487,
+      452,
+      493,
+      522,
+      487,
+      496
+    ],
+    "train_order_sha256": [
+      "5a0974d6028d4af66ece8498cdf4c8f7d10fae413460d38b6738c3c42dc81673",
+      "2762be13b756084a13344da4f90e1de4300445ae40235075c951ae709c04c564"
+    ],
+    "validation_order_sha256": "6f8fe0c959643fefb72fd9ffd91416389c64650d95b7d65fbb7a35dc008441c2",
+    "majority_baseline": {
+      "class": 1,
+      "train_accuracy": 0.11236363636363636,
+      "validation_accuracy": 0.1124
+    },
+    "data_cpu_seconds": 0.9999097840000001,
+    "data_wall_seconds": 1.6191305960091995,
+    "input_encoding": "row-major unsigned grayscale >= 128"
+  },
+  "workloads": {
+    "dense-full-initial": {
+      "packed": {
+        "median_batch_cpu_seconds": 0.3432284110000001,
+        "median_batch_wall_seconds": 0.8186604980000993,
+        "median_stage_cpu_seconds": {
+          "forward": 0.02473644900000016,
+          "class_scores": 0.003121396000000054,
+          "direct_graded_credit": 0.021915071000000008,
+          "backward_graded": 0.11671069800000011,
+          "entry_evidence": 0.08218040400000004,
+          "optimizer": 0.08810859500000001,
+          "candidate_selection": 0.04114395500000034,
+          "local_marginal_reevaluation": 0.0,
+          "conditional_activation_fitting": 0.0
+        },
+        "adaptation": {
+          "mixer": {
+            "entries": 50176,
+            "nonzero_evidence": 22592,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 38911,
+            "positive_pressure_entries": 12523
+          },
+          "activation": {
+            "entries": 25120,
+            "nonzero_evidence": 829,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 1234,
+            "positive_pressure_entries": 416
+          },
+          "head": {
+            "entries": 10240,
+            "nonzero_evidence": 6543,
+            "eligible": 10,
+            "committed": 10,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 202623,
+            "positive_pressure_entries": 3203
+          },
+          "marginal_evaluations": 0,
+          "conditional_receivers": 0,
+          "optimizer_cpu_seconds": 0.08743079499999995,
+          "inertia_cpu_seconds": 0.06569449100000258,
+          "allocation_cpu_seconds": 0.0,
+          "selection_cpu_seconds": 0.04114395500000034,
+          "reconsideration_cpu_seconds": 0.0,
+          "conditional_cpu_seconds": 0.0
+        }
+      },
+      "examples": 512,
+      "inputs": 784,
+      "widths": [
+        32
+      ],
+      "checks": {
+        "forward": true,
+        "direct_weights": true,
+        "hidden_weights": true,
+        "applied_entry_evidence": true,
+        "executable_and_pressure": true
+      },
+      "array": {
+        "batch_cpu_seconds": 0.02406538700000027,
+        "batch_wall_seconds": 0.047297618992161006,
+        "conversion_cpu_seconds": 0.0009509819999999891,
+        "stages_cpu_seconds": {
+          "forward": 0.004086067999999887,
+          "direct_graded_credit": 0.003089657000000301,
+          "backward_graded": 0.009716457999999761,
+          "entry_evidence": 0.005264291000000032,
+          "optimizer": 0.001960293000000224
+        },
+        "adaptation": [
+          {
+            "mixer": {
+              "entries": 50176,
+              "nonzero_evidence": 22592,
+              "absolute_evidence_sum": 63292,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 38911,
+              "positive_pressure_entries": 12523,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 13,
+              "decay_removed": 0
+            },
+            "activation": {
+              "entries": 25120,
+              "nonzero_evidence": 829,
+              "absolute_evidence_sum": 2473,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 1234,
+              "positive_pressure_entries": 416,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 17,
+              "decay_removed": 0
+            },
+            "optimizer_cpu_seconds": 0.0014689529999998285,
+            "inertia_cpu_seconds": 0.001110011999999827,
+            "selection_cpu_seconds": 4.38000000002603e-06,
+            "allocation_cpu_seconds": 4.38000000002603e-06,
+            "reconsideration_cpu_seconds": 0.0,
+            "conditional_cpu_seconds": 0.0,
+            "residual_cpu_seconds": 0.0,
+            "marginal_evaluations": 0,
+            "conditional_receivers": 0,
+            "residual_receivers": 0,
+            "invalidated_entries": 0,
+            "invalidated_pressure": 0,
+            "invalidated_old_pressure": 0,
+            "newly_eligible_after_residual": 0
+          }
+        ]
+      }
+    },
+    "dense-bounded-initial": {
+      "packed": {
+        "median_batch_cpu_seconds": 0.35122431600000015,
+        "median_batch_wall_seconds": 0.8436045279959217,
+        "median_stage_cpu_seconds": {
+          "forward": 0.025643972000000126,
+          "class_scores": 0.003277945999999865,
+          "direct_graded_credit": 0.02202922400000018,
+          "backward_graded": 0.1281301530000003,
+          "entry_evidence": 0.0805444470000003,
+          "optimizer": 0.08880467100000011,
+          "candidate_selection": 0.04170815399999972,
+          "local_marginal_reevaluation": 0.0,
+          "conditional_activation_fitting": 0.0
+        },
+        "adaptation": {
+          "mixer": {
+            "entries": 50176,
+            "nonzero_evidence": 22592,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 38911,
+            "positive_pressure_entries": 12523
+          },
+          "activation": {
+            "entries": 25120,
+            "nonzero_evidence": 829,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 1234,
+            "positive_pressure_entries": 416
+          },
+          "head": {
+            "entries": 10240,
+            "nonzero_evidence": 6543,
+            "eligible": 10,
+            "committed": 10,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 202623,
+            "positive_pressure_entries": 3203
+          },
+          "marginal_evaluations": 0,
+          "conditional_receivers": 0,
+          "optimizer_cpu_seconds": 0.09036856599999998,
+          "inertia_cpu_seconds": 0.0674222920000096,
+          "allocation_cpu_seconds": 0.0,
+          "selection_cpu_seconds": 0.04170815399999972,
+          "reconsideration_cpu_seconds": 0.0,
+          "conditional_cpu_seconds": 0.0
+        }
+      },
+      "examples": 512,
+      "inputs": 784,
+      "widths": [
+        32
+      ],
+      "checks": {
+        "forward": true,
+        "direct_weights": true,
+        "hidden_weights": true,
+        "applied_entry_evidence": true,
+        "executable_and_pressure": true
+      },
+      "array": {
+        "batch_cpu_seconds": 0.022208745000000363,
+        "batch_wall_seconds": 0.054959198998403735,
+        "conversion_cpu_seconds": 0.0009596030000000866,
+        "stages_cpu_seconds": {
+          "forward": 0.004065449000000498,
+          "direct_graded_credit": 0.0030864850000003052,
+          "backward_graded": 0.006909293000000538,
+          "entry_evidence": 0.006074750999999878,
+          "optimizer": 0.001868132999999883
+        },
+        "adaptation": [
+          {
+            "mixer": {
+              "entries": 50176,
+              "nonzero_evidence": 22592,
+              "absolute_evidence_sum": 63292,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 38911,
+              "positive_pressure_entries": 12523,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 13,
+              "decay_removed": 0
+            },
+            "activation": {
+              "entries": 25120,
+              "nonzero_evidence": 829,
+              "absolute_evidence_sum": 2473,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 1234,
+              "positive_pressure_entries": 416,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 17,
+              "decay_removed": 0
+            },
+            "optimizer_cpu_seconds": 0.001691784999999335,
+            "inertia_cpu_seconds": 0.0012199630000004902,
+            "selection_cpu_seconds": 1.1970999999277865e-05,
+            "allocation_cpu_seconds": 1.1970999999277865e-05,
+            "reconsideration_cpu_seconds": 0.0,
+            "conditional_cpu_seconds": 0.0,
+            "residual_cpu_seconds": 0.0,
+            "marginal_evaluations": 0,
+            "conditional_receivers": 0,
+            "residual_receivers": 0,
+            "invalidated_entries": 0,
+            "invalidated_pressure": 0,
+            "invalidated_old_pressure": 0,
+            "newly_eligible_after_residual": 0
+          }
+        ]
+      }
+    },
+    "dense-bounded-tail": {
+      "packed": {
+        "median_batch_cpu_seconds": 0.3180960230000007,
+        "median_batch_wall_seconds": 0.8191743380011758,
+        "median_stage_cpu_seconds": {
+          "forward": 0.023369525000000557,
+          "class_scores": 0.002382803999999794,
+          "direct_graded_credit": 0.014099516000000811,
+          "backward_graded": 0.11600241499999964,
+          "entry_evidence": 0.07520086999999975,
+          "optimizer": 0.0848178699999993,
+          "candidate_selection": 0.040631743999997916,
+          "local_marginal_reevaluation": 0.0,
+          "conditional_activation_fitting": 0.0
+        },
+        "adaptation": {
+          "mixer": {
+            "entries": 50176,
+            "nonzero_evidence": 19824,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 17733,
+            "positive_pressure_entries": 10022
+          },
+          "activation": {
+            "entries": 25120,
+            "nonzero_evidence": 673,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 640,
+            "positive_pressure_entries": 319
+          },
+          "head": {
+            "entries": 10240,
+            "nonzero_evidence": 6371,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 93001,
+            "positive_pressure_entries": 3165
+          },
+          "marginal_evaluations": 0,
+          "conditional_receivers": 0,
+          "optimizer_cpu_seconds": 0.08409919599999949,
+          "inertia_cpu_seconds": 0.06387470900002512,
+          "allocation_cpu_seconds": 0.0,
+          "selection_cpu_seconds": 0.040326681999998115,
+          "reconsideration_cpu_seconds": 0.0,
+          "conditional_cpu_seconds": 0.0
+        }
+      },
+      "examples": 216,
+      "inputs": 784,
+      "widths": [
+        32
+      ],
+      "checks": {
+        "forward": true,
+        "direct_weights": true,
+        "hidden_weights": true,
+        "applied_entry_evidence": true,
+        "executable_and_pressure": true
+      },
+      "array": {
+        "batch_cpu_seconds": 0.011556214999999703,
+        "batch_wall_seconds": 0.011593670002184808,
+        "conversion_cpu_seconds": 0.0004734299999995528,
+        "stages_cpu_seconds": {
+          "forward": 0.0021959940000000344,
+          "direct_graded_credit": 0.0014568329999997687,
+          "backward_graded": 0.0035505169999998643,
+          "entry_evidence": 0.0024551649999997593,
+          "optimizer": 0.0017198030000002973
+        },
+        "adaptation": [
+          {
+            "mixer": {
+              "entries": 50176,
+              "nonzero_evidence": 19824,
+              "absolute_evidence_sum": 35075,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 17733,
+              "positive_pressure_entries": 10022,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 9,
+              "decay_removed": 0
+            },
+            "activation": {
+              "entries": 25120,
+              "nonzero_evidence": 673,
+              "absolute_evidence_sum": 1375,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 640,
+              "positive_pressure_entries": 319,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 9,
+              "decay_removed": 0
+            },
+            "optimizer_cpu_seconds": 0.0014492819999993856,
+            "inertia_cpu_seconds": 0.0011080329999995087,
+            "selection_cpu_seconds": 4.210000000171021e-06,
+            "allocation_cpu_seconds": 4.210000000171021e-06,
+            "reconsideration_cpu_seconds": 0.0,
+            "conditional_cpu_seconds": 0.0,
+            "residual_cpu_seconds": 0.0,
+            "marginal_evaluations": 0,
+            "conditional_receivers": 0,
+            "residual_receivers": 0,
+            "invalidated_entries": 0,
+            "invalidated_pressure": 0,
+            "invalidated_old_pressure": 0,
+            "newly_eligible_after_residual": 0
+          }
+        ]
+      }
+    },
+    "dense2-full-initial": {
+      "packed": {
+        "median_batch_cpu_seconds": 0.3761282589999997,
+        "median_batch_wall_seconds": 0.802372648002347,
+        "median_stage_cpu_seconds": {
+          "forward": 0.028154376000000703,
+          "class_scores": 0.0032442360000004555,
+          "direct_graded_credit": 0.02301265699999977,
+          "backward_graded": 0.1448102579999997,
+          "entry_evidence": 0.08233042799999968,
+          "optimizer": 0.09192877899999985,
+          "candidate_selection": 0.04347358800000034,
+          "local_marginal_reevaluation": 0.0,
+          "conditional_activation_fitting": 0.0
+        },
+        "adaptation": {
+          "mixer": {
+            "entries": 52224,
+            "nonzero_evidence": 21417,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 22200,
+            "positive_pressure_entries": 10393
+          },
+          "activation": {
+            "entries": 26176,
+            "nonzero_evidence": 949,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 1482,
+            "positive_pressure_entries": 464
+          },
+          "head": {
+            "entries": 10240,
+            "nonzero_evidence": 7014,
+            "eligible": 3,
+            "committed": 3,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 191812,
+            "positive_pressure_entries": 3521
+          },
+          "marginal_evaluations": 0,
+          "conditional_receivers": 0,
+          "optimizer_cpu_seconds": 0.09122020700000011,
+          "inertia_cpu_seconds": 0.06634484200000923,
+          "allocation_cpu_seconds": 0.0,
+          "selection_cpu_seconds": 0.04347358800000034,
+          "reconsideration_cpu_seconds": 0.0,
+          "conditional_cpu_seconds": 0.0
+        }
+      },
+      "examples": 512,
+      "inputs": 784,
+      "widths": [
+        32,
+        32
+      ],
+      "checks": {
+        "forward": true,
+        "direct_weights": true,
+        "hidden_weights": true,
+        "applied_entry_evidence": true,
+        "executable_and_pressure": true
+      },
+      "array": {
+        "batch_cpu_seconds": 0.023443498999999868,
+        "batch_wall_seconds": 0.052748408998013474,
+        "conversion_cpu_seconds": 0.000960802999999899,
+        "stages_cpu_seconds": {
+          "forward": 0.004686320000000244,
+          "direct_graded_credit": 0.003190656000000125,
+          "backward_graded": 0.007687944999999807,
+          "entry_evidence": 0.005555463000000316,
+          "optimizer": 0.002179803999999841
+        },
+        "adaptation": [
+          {
+            "mixer": {
+              "entries": 50176,
+              "nonzero_evidence": 20122,
+              "absolute_evidence_sum": 44630,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 18196,
+              "positive_pressure_entries": 9783,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 7,
+              "decay_removed": 0
+            },
+            "activation": {
+              "entries": 25120,
+              "nonzero_evidence": 716,
+              "absolute_evidence_sum": 1384,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 651,
+              "positive_pressure_entries": 342,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 9,
+              "decay_removed": 0
+            },
+            "optimizer_cpu_seconds": 0.001538123999999641,
+            "inertia_cpu_seconds": 0.001148412000000043,
+            "selection_cpu_seconds": 4.099999999951365e-06,
+            "allocation_cpu_seconds": 4.099999999951365e-06,
+            "reconsideration_cpu_seconds": 0.0,
+            "conditional_cpu_seconds": 0.0,
+            "residual_cpu_seconds": 0.0,
+            "marginal_evaluations": 0,
+            "conditional_receivers": 0,
+            "residual_receivers": 0,
+            "invalidated_entries": 0,
+            "invalidated_pressure": 0,
+            "invalidated_old_pressure": 0,
+            "newly_eligible_after_residual": 0
+          },
+          {
+            "mixer": {
+              "entries": 2048,
+              "nonzero_evidence": 1295,
+              "absolute_evidence_sum": 8085,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 4004,
+              "positive_pressure_entries": 610,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 30,
+              "decay_removed": 0
+            },
+            "activation": {
+              "entries": 1056,
+              "nonzero_evidence": 233,
+              "absolute_evidence_sum": 1487,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 831,
+              "positive_pressure_entries": 122,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 37,
+              "decay_removed": 0
+            },
+            "optimizer_cpu_seconds": 0.00032545999999999964,
+            "inertia_cpu_seconds": 0.00020895999999925863,
+            "selection_cpu_seconds": 3.1500000003958917e-06,
+            "allocation_cpu_seconds": 3.1500000003958917e-06,
+            "reconsideration_cpu_seconds": 0.0,
+            "conditional_cpu_seconds": 0.0,
+            "residual_cpu_seconds": 0.0,
+            "marginal_evaluations": 0,
+            "conditional_receivers": 0,
+            "residual_receivers": 0,
+            "invalidated_entries": 0,
+            "invalidated_pressure": 0,
+            "invalidated_old_pressure": 0,
+            "newly_eligible_after_residual": 0
+          }
+        ]
+      }
+    },
+    "dense2-bounded-initial": {
+      "packed": {
+        "median_batch_cpu_seconds": 0.36582338199999853,
+        "median_batch_wall_seconds": 1.3376487600035034,
+        "median_stage_cpu_seconds": {
+          "forward": 0.02674984300000105,
+          "class_scores": 0.0033125759999990123,
+          "direct_graded_credit": 0.023727819000001205,
+          "backward_graded": 0.13716351599999932,
+          "entry_evidence": 0.08466815999999966,
+          "optimizer": 0.09242722400000147,
+          "candidate_selection": 0.04314987100000245,
+          "local_marginal_reevaluation": 0.0,
+          "conditional_activation_fitting": 0.0
+        },
+        "adaptation": {
+          "mixer": {
+            "entries": 52224,
+            "nonzero_evidence": 23428,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 23973,
+            "positive_pressure_entries": 10552
+          },
+          "activation": {
+            "entries": 26176,
+            "nonzero_evidence": 1001,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 1716,
+            "positive_pressure_entries": 509
+          },
+          "head": {
+            "entries": 10240,
+            "nonzero_evidence": 7014,
+            "eligible": 3,
+            "committed": 3,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 191812,
+            "positive_pressure_entries": 3521
+          },
+          "marginal_evaluations": 0,
+          "conditional_receivers": 0,
+          "optimizer_cpu_seconds": 0.08884494900000028,
+          "inertia_cpu_seconds": 0.06536944300000869,
+          "allocation_cpu_seconds": 0.0,
+          "selection_cpu_seconds": 0.04314987100000245,
+          "reconsideration_cpu_seconds": 0.0,
+          "conditional_cpu_seconds": 0.0
+        }
+      },
+      "examples": 512,
+      "inputs": 784,
+      "widths": [
+        32,
+        32
+      ],
+      "checks": {
+        "forward": true,
+        "direct_weights": true,
+        "hidden_weights": true,
+        "applied_entry_evidence": true,
+        "executable_and_pressure": true
+      },
+      "array": {
+        "batch_cpu_seconds": 0.023362354999999724,
+        "batch_wall_seconds": 0.08693398800096475,
+        "conversion_cpu_seconds": 0.000982002000000648,
+        "stages_cpu_seconds": {
+          "forward": 0.0046635410000011035,
+          "direct_graded_credit": 0.0032017469999985337,
+          "backward_graded": 0.007097456000000335,
+          "entry_evidence": 0.0057476420000011075,
+          "optimizer": 0.0020895440000003873
+        },
+        "adaptation": [
+          {
+            "mixer": {
+              "entries": 50176,
+              "nonzero_evidence": 22133,
+              "absolute_evidence_sum": 53664,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 19969,
+              "positive_pressure_entries": 9942,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 9,
+              "decay_removed": 0
+            },
+            "activation": {
+              "entries": 25120,
+              "nonzero_evidence": 768,
+              "absolute_evidence_sum": 1750,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 885,
+              "positive_pressure_entries": 387,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 10,
+              "decay_removed": 0
+            },
+            "optimizer_cpu_seconds": 0.0016329119999998198,
+            "inertia_cpu_seconds": 0.0012581720000000018,
+            "selection_cpu_seconds": 4.83999999900675e-06,
+            "allocation_cpu_seconds": 4.83999999900675e-06,
+            "reconsideration_cpu_seconds": 0.0,
+            "conditional_cpu_seconds": 0.0,
+            "residual_cpu_seconds": 0.0,
+            "marginal_evaluations": 0,
+            "conditional_receivers": 0,
+            "residual_receivers": 0,
+            "invalidated_entries": 0,
+            "invalidated_pressure": 0,
+            "invalidated_old_pressure": 0,
+            "newly_eligible_after_residual": 0
+          },
+          {
+            "mixer": {
+              "entries": 2048,
+              "nonzero_evidence": 1295,
+              "absolute_evidence_sum": 8085,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 4004,
+              "positive_pressure_entries": 610,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 30,
+              "decay_removed": 0
+            },
+            "activation": {
+              "entries": 1056,
+              "nonzero_evidence": 233,
+              "absolute_evidence_sum": 1487,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 831,
+              "positive_pressure_entries": 122,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 37,
+              "decay_removed": 0
+            },
+            "optimizer_cpu_seconds": 0.0002801599999990856,
+            "inertia_cpu_seconds": 0.00018748199999940596,
+            "selection_cpu_seconds": 2.859000000299261e-06,
+            "allocation_cpu_seconds": 2.859000000299261e-06,
+            "reconsideration_cpu_seconds": 0.0,
+            "conditional_cpu_seconds": 0.0,
+            "residual_cpu_seconds": 0.0,
+            "marginal_evaluations": 0,
+            "conditional_receivers": 0,
+            "residual_receivers": 0,
+            "invalidated_entries": 0,
+            "invalidated_pressure": 0,
+            "invalidated_old_pressure": 0,
+            "newly_eligible_after_residual": 0
+          }
+        ]
+      }
+    },
+    "dense-narrow-bounded-initial": {
+      "packed": {
+        "median_batch_cpu_seconds": 0.2096820690000012,
+        "median_batch_wall_seconds": 0.7852099489973625,
+        "median_stage_cpu_seconds": {
+          "forward": 0.00757472499999956,
+          "class_scores": 0.0026783360000006695,
+          "direct_graded_credit": 0.01755509699999891,
+          "backward_graded": 0.1108071259999992,
+          "entry_evidence": 0.03984743200000018,
+          "optimizer": 0.02946232099999868,
+          "candidate_selection": 0.0034832139999991796,
+          "local_marginal_reevaluation": 0.0,
+          "conditional_activation_fitting": 0.0
+        },
+        "adaptation": {
+          "mixer": {
+            "entries": 4096,
+            "nonzero_evidence": 505,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 6958,
+            "positive_pressure_entries": 281
+          },
+          "activation": {
+            "entries": 2064,
+            "nonzero_evidence": 75,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 355,
+            "positive_pressure_entries": 38
+          },
+          "head": {
+            "entries": 10240,
+            "nonzero_evidence": 2954,
+            "eligible": 3,
+            "committed": 3,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 210723,
+            "positive_pressure_entries": 1491
+          },
+          "marginal_evaluations": 0,
+          "conditional_receivers": 0,
+          "optimizer_cpu_seconds": 0.027105665999998863,
+          "inertia_cpu_seconds": 0.014469123000022677,
+          "allocation_cpu_seconds": 0.0,
+          "selection_cpu_seconds": 0.0033683149999994555,
+          "reconsideration_cpu_seconds": 0.0,
+          "conditional_cpu_seconds": 0.0
+        }
+      },
+      "examples": 512,
+      "inputs": 128,
+      "widths": [
+        16
+      ],
+      "checks": {
+        "forward": true,
+        "direct_weights": true,
+        "hidden_weights": true,
+        "applied_entry_evidence": true,
+        "executable_and_pressure": true
+      },
+      "array": {
+        "batch_cpu_seconds": 0.01780139399999925,
+        "batch_wall_seconds": 0.05263918900163844,
+        "conversion_cpu_seconds": 0.00021606099999971207,
+        "stages_cpu_seconds": {
+          "forward": 0.0032323769999997864,
+          "direct_graded_credit": 0.002211105000000657,
+          "backward_graded": 0.0064950209999992126,
+          "entry_evidence": 0.004805748000000776,
+          "optimizer": 0.0007243720000005283
+        },
+        "adaptation": [
+          {
+            "mixer": {
+              "entries": 4096,
+              "nonzero_evidence": 505,
+              "absolute_evidence_sum": 8697,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 6958,
+              "positive_pressure_entries": 281,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 61,
+              "decay_removed": 0
+            },
+            "activation": {
+              "entries": 2064,
+              "nonzero_evidence": 75,
+              "absolute_evidence_sum": 856,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 355,
+              "positive_pressure_entries": 38,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 61,
+              "decay_removed": 0
+            },
+            "optimizer_cpu_seconds": 0.00045512099999989175,
+            "inertia_cpu_seconds": 0.00030762899999992044,
+            "selection_cpu_seconds": 3.480000000166683e-06,
+            "allocation_cpu_seconds": 3.480000000166683e-06,
+            "reconsideration_cpu_seconds": 0.0,
+            "conditional_cpu_seconds": 0.0,
+            "residual_cpu_seconds": 0.0,
+            "marginal_evaluations": 0,
+            "conditional_receivers": 0,
+            "residual_receivers": 0,
+            "invalidated_entries": 0,
+            "invalidated_pressure": 0,
+            "invalidated_old_pressure": 0,
+            "newly_eligible_after_residual": 0
+          }
+        ]
+      }
+    },
+    "dense-greedy-early": {
+      "packed": {
+        "median_batch_cpu_seconds": 0.33602124299999936,
+        "median_batch_wall_seconds": 0.6661848500079941,
+        "median_stage_cpu_seconds": {
+          "forward": 0.027051125999999925,
+          "class_scores": 0.003184624999999386,
+          "direct_graded_credit": 0.02409287100000057,
+          "backward_graded": 0.1270958750000002,
+          "entry_evidence": 0.08136609900000025,
+          "optimizer": 0.06962303400000103,
+          "candidate_selection": 0.043023656000002575,
+          "local_marginal_reevaluation": 0.0,
+          "conditional_activation_fitting": 0.0
+        },
+        "adaptation": {
+          "mixer": {
+            "entries": 50176,
+            "nonzero_evidence": 22592,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 38911,
+            "positive_pressure_entries": 12523
+          },
+          "activation": {
+            "entries": 0,
+            "nonzero_evidence": 0,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 0,
+            "positive_pressure_entries": 0
+          },
+          "head": {
+            "entries": 10240,
+            "nonzero_evidence": 6543,
+            "eligible": 10,
+            "committed": 10,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 202623,
+            "positive_pressure_entries": 3203
+          },
+          "marginal_evaluations": 0,
+          "conditional_receivers": 0,
+          "optimizer_cpu_seconds": 0.06701706900000026,
+          "inertia_cpu_seconds": 0.04877236499999427,
+          "allocation_cpu_seconds": 0.00028462000000217813,
+          "selection_cpu_seconds": 0.043023656000002575,
+          "reconsideration_cpu_seconds": 0.0,
+          "conditional_cpu_seconds": 0.0
+        }
+      },
+      "examples": 512,
+      "inputs": 784,
+      "widths": [
+        32
+      ],
+      "checks": {
+        "forward": true,
+        "direct_weights": true,
+        "hidden_weights": true,
+        "applied_entry_evidence": true,
+        "executable_and_pressure": true
+      },
+      "array": {
+        "batch_cpu_seconds": 0.021715615999999827,
+        "batch_wall_seconds": 0.022058759001083672,
+        "conversion_cpu_seconds": 0.0009777609999996884,
+        "stages_cpu_seconds": {
+          "forward": 0.004346798000000263,
+          "direct_graded_credit": 0.0030611450000002094,
+          "backward_graded": 0.007037714000000861,
+          "entry_evidence": 0.005459100999999578,
+          "optimizer": 0.0014987729999997867
+        },
+        "adaptation": [
+          {
+            "mixer": {
+              "entries": 50176,
+              "nonzero_evidence": 22592,
+              "absolute_evidence_sum": 63292,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 38911,
+              "positive_pressure_entries": 12523,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 13,
+              "decay_removed": 0
+            },
+            "activation": {
+              "entries": 0,
+              "nonzero_evidence": 0,
+              "absolute_evidence_sum": 0,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 0,
+              "positive_pressure_entries": 0,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 0,
+              "decay_removed": 0
+            },
+            "optimizer_cpu_seconds": 0.0011244019999985255,
+            "inertia_cpu_seconds": 0.0008143620000016227,
+            "selection_cpu_seconds": 7.122100000067633e-05,
+            "allocation_cpu_seconds": 6.85100000019645e-06,
+            "reconsideration_cpu_seconds": 6.437000000047988e-05,
+            "conditional_cpu_seconds": 0.0,
+            "residual_cpu_seconds": 0.0,
+            "marginal_evaluations": 0,
+            "conditional_receivers": 0,
+            "residual_receivers": 0,
+            "invalidated_entries": 0,
+            "invalidated_pressure": 0,
+            "invalidated_old_pressure": 0,
+            "newly_eligible_after_residual": 0
+          }
+        ]
+      }
+    },
+    "dense-top-one-late": {
+      "packed": {
+        "median_batch_cpu_seconds": 0.3516504559999998,
+        "median_batch_wall_seconds": 0.7245270690036705,
+        "median_stage_cpu_seconds": {
+          "forward": 0.028031279000000353,
+          "class_scores": 0.0035519169999993494,
+          "direct_graded_credit": 0.02169319600000108,
+          "backward_graded": 0.13430733499999903,
+          "entry_evidence": 0.08365239899999999,
+          "optimizer": 0.07406954999999904,
+          "candidate_selection": 0.04675762499999614,
+          "local_marginal_reevaluation": 0.0,
+          "conditional_activation_fitting": 0.0
+        },
+        "adaptation": {
+          "mixer": {
+            "entries": 50176,
+            "nonzero_evidence": 24719,
+            "eligible": 1945,
+            "committed": 20,
+            "deferred": 1925,
+            "clipped": 1925,
+            "pressure_sum": 8491792,
+            "positive_pressure_entries": 36293
+          },
+          "activation": {
+            "entries": 0,
+            "nonzero_evidence": 0,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 0,
+            "positive_pressure_entries": 0
+          },
+          "head": {
+            "entries": 10240,
+            "nonzero_evidence": 7136,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 147752,
+            "positive_pressure_entries": 2099
+          },
+          "marginal_evaluations": 0,
+          "conditional_receivers": 0,
+          "optimizer_cpu_seconds": 0.07099340399999932,
+          "inertia_cpu_seconds": 0.0499258570000265,
+          "allocation_cpu_seconds": 0.0008877639999980147,
+          "selection_cpu_seconds": 0.04604265900000115,
+          "reconsideration_cpu_seconds": 0.0,
+          "conditional_cpu_seconds": 0.0
+        }
+      },
+      "examples": 512,
+      "inputs": 784,
+      "widths": [
+        32
+      ],
+      "checks": {
+        "forward": true,
+        "direct_weights": true,
+        "hidden_weights": true,
+        "applied_entry_evidence": true,
+        "executable_and_pressure": true
+      },
+      "array": {
+        "batch_cpu_seconds": 0.02010533999999886,
+        "batch_wall_seconds": 0.020135270009632222,
+        "conversion_cpu_seconds": 0.0009654020000002816,
+        "stages_cpu_seconds": {
+          "forward": 0.003954618999999937,
+          "direct_graded_credit": 0.003531856999998695,
+          "backward_graded": 0.006080973000001322,
+          "entry_evidence": 0.004556127999999049,
+          "optimizer": 0.001739254000000301
+        },
+        "adaptation": [
+          {
+            "mixer": {
+              "entries": 50176,
+              "nonzero_evidence": 24719,
+              "absolute_evidence_sum": 93810,
+              "eligible": 1945,
+              "committed": 20,
+              "deferred": 1925,
+              "clipped": 1925,
+              "pressure_sum": 8491792,
+              "positive_pressure_entries": 36293,
+              "near_threshold_pressure_entries": 11741,
+              "pressure_max": 511,
+              "decay_removed": 0
+            },
+            "activation": {
+              "entries": 0,
+              "nonzero_evidence": 0,
+              "absolute_evidence_sum": 0,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 0,
+              "positive_pressure_entries": 0,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 0,
+              "decay_removed": 0
+            },
+            "optimizer_cpu_seconds": 0.0014817800000006542,
+            "inertia_cpu_seconds": 0.0008313999999991495,
+            "selection_cpu_seconds": 0.0003829609999996819,
+            "allocation_cpu_seconds": 0.0003829609999996819,
+            "reconsideration_cpu_seconds": 0.0,
+            "conditional_cpu_seconds": 0.0,
+            "residual_cpu_seconds": 0.0,
+            "marginal_evaluations": 0,
+            "conditional_receivers": 0,
+            "residual_receivers": 0,
+            "invalidated_entries": 0,
+            "invalidated_pressure": 0,
+            "invalidated_old_pressure": 0,
+            "newly_eligible_after_residual": 0
+          }
+        ]
+      }
+    },
+    "dense-greedy-late": {
+      "packed": {
+        "median_batch_cpu_seconds": 0.38675729600000075,
+        "median_batch_wall_seconds": 1.0712830139964353,
+        "median_stage_cpu_seconds": {
+          "forward": 0.028840741999999864,
+          "class_scores": 0.003629418000000939,
+          "direct_graded_credit": 0.020532252999998946,
+          "backward_graded": 0.12963174700000124,
+          "entry_evidence": 0.09027025700000024,
+          "optimizer": 0.1091263799999993,
+          "candidate_selection": 0.05002380099999293,
+          "local_marginal_reevaluation": 0.03206216599999934,
+          "conditional_activation_fitting": 0.0
+        },
+        "adaptation": {
+          "mixer": {
+            "entries": 50176,
+            "nonzero_evidence": 24719,
+            "eligible": 1945,
+            "committed": 24,
+            "deferred": 1921,
+            "clipped": 1921,
+            "pressure_sum": 8489748,
+            "positive_pressure_entries": 36289
+          },
+          "activation": {
+            "entries": 0,
+            "nonzero_evidence": 0,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 0,
+            "positive_pressure_entries": 0
+          },
+          "head": {
+            "entries": 10240,
+            "nonzero_evidence": 7136,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 147752,
+            "positive_pressure_entries": 2099
+          },
+          "marginal_evaluations": 4822,
+          "conditional_receivers": 0,
+          "optimizer_cpu_seconds": 0.1083789589999995,
+          "inertia_cpu_seconds": 0.051356631000009756,
+          "allocation_cpu_seconds": 0.0036932079999942857,
+          "selection_cpu_seconds": 0.05002380099999293,
+          "reconsideration_cpu_seconds": 0.03150220200000753,
+          "conditional_cpu_seconds": 0.0
+        }
+      },
+      "examples": 512,
+      "inputs": 784,
+      "widths": [
+        32
+      ],
+      "checks": {
+        "forward": true,
+        "direct_weights": true,
+        "hidden_weights": true,
+        "applied_entry_evidence": true,
+        "executable_and_pressure": true
+      },
+      "array": {
+        "batch_cpu_seconds": 0.028015926000000135,
+        "batch_wall_seconds": 0.05833434899977874,
+        "conversion_cpu_seconds": 0.0009976219999998648,
+        "stages_cpu_seconds": {
+          "forward": 0.004096517000000688,
+          "direct_graded_credit": 0.0037814579999988496,
+          "backward_graded": 0.006569873000000115,
+          "entry_evidence": 0.005093010999999592,
+          "optimizer": 0.008477098000000183
+        },
+        "adaptation": [
+          {
+            "mixer": {
+              "entries": 50176,
+              "nonzero_evidence": 24719,
+              "absolute_evidence_sum": 93810,
+              "eligible": 1945,
+              "committed": 24,
+              "deferred": 1921,
+              "clipped": 1921,
+              "pressure_sum": 8489748,
+              "positive_pressure_entries": 36289,
+              "near_threshold_pressure_entries": 11737,
+              "pressure_max": 511,
+              "decay_removed": 0
+            },
+            "activation": {
+              "entries": 0,
+              "nonzero_evidence": 0,
+              "absolute_evidence_sum": 0,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 0,
+              "positive_pressure_entries": 0,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 0,
+              "decay_removed": 0
+            },
+            "optimizer_cpu_seconds": 0.006939533999998915,
+            "inertia_cpu_seconds": 0.0008488819999978858,
+            "selection_cpu_seconds": 0.005796072000000763,
+            "allocation_cpu_seconds": 8.2290000023022e-06,
+            "reconsideration_cpu_seconds": 0.00578784299999846,
+            "conditional_cpu_seconds": 0.0,
+            "residual_cpu_seconds": 0.0,
+            "marginal_evaluations": 4822,
+            "conditional_receivers": 0,
+            "residual_receivers": 0,
+            "invalidated_entries": 0,
+            "invalidated_pressure": 0,
+            "invalidated_old_pressure": 0,
+            "newly_eligible_after_residual": 0
+          }
+        ]
+      }
+    },
+    "dense-conditional-late": {
+      "packed": {
+        "median_batch_cpu_seconds": 0.43717906899999903,
+        "median_batch_wall_seconds": 1.258420150988968,
+        "median_stage_cpu_seconds": {
+          "forward": 0.0287044920000028,
+          "class_scores": 0.0036506870000003744,
+          "direct_graded_credit": 0.021661212000001484,
+          "backward_graded": 0.13299835399999793,
+          "entry_evidence": 0.09711465100000183,
+          "optimizer": 0.14700972300000004,
+          "candidate_selection": 0.051736658000017144,
+          "local_marginal_reevaluation": 0.0381399539999876,
+          "conditional_activation_fitting": 0.0038638960000056954
+        },
+        "adaptation": {
+          "mixer": {
+            "entries": 50176,
+            "nonzero_evidence": 26101,
+            "eligible": 2089,
+            "committed": 24,
+            "deferred": 2065,
+            "clipped": 2065,
+            "pressure_sum": 8881565,
+            "positive_pressure_entries": 36351
+          },
+          "activation": {
+            "entries": 25120,
+            "nonzero_evidence": 1936,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 2720,
+            "positive_pressure_entries": 240
+          },
+          "head": {
+            "entries": 10240,
+            "nonzero_evidence": 7134,
+            "eligible": 6,
+            "committed": 6,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 143726,
+            "positive_pressure_entries": 2155
+          },
+          "marginal_evaluations": 5623,
+          "conditional_receivers": 17,
+          "optimizer_cpu_seconds": 0.1464890070000031,
+          "inertia_cpu_seconds": 0.07084199199998409,
+          "allocation_cpu_seconds": 0.003937216000000632,
+          "selection_cpu_seconds": 0.051736658000017144,
+          "reconsideration_cpu_seconds": 0.03914099199998944,
+          "conditional_cpu_seconds": 0.0038638960000056954
+        }
+      },
+      "examples": 512,
+      "inputs": 784,
+      "widths": [
+        32
+      ],
+      "checks": {
+        "forward": true,
+        "direct_weights": true,
+        "hidden_weights": true,
+        "applied_entry_evidence": true,
+        "executable_and_pressure": true
+      },
+      "array": {
+        "batch_cpu_seconds": 0.02938401100000121,
+        "batch_wall_seconds": 0.09129183900950011,
+        "conversion_cpu_seconds": 0.0010367920000007302,
+        "stages_cpu_seconds": {
+          "forward": 0.0043433679999971275,
+          "direct_graded_credit": 0.003784227000000584,
+          "backward_graded": 0.007444623999997901,
+          "entry_evidence": 0.0051524219999983245,
+          "optimizer": 0.00860928899999891
+        },
+        "adaptation": [
+          {
+            "mixer": {
+              "entries": 50176,
+              "nonzero_evidence": 26101,
+              "absolute_evidence_sum": 132317,
+              "eligible": 2089,
+              "committed": 24,
+              "deferred": 2065,
+              "clipped": 2065,
+              "pressure_sum": 8881565,
+              "positive_pressure_entries": 36351,
+              "near_threshold_pressure_entries": 12729,
+              "pressure_max": 511,
+              "decay_removed": 0
+            },
+            "activation": {
+              "entries": 25120,
+              "nonzero_evidence": 1936,
+              "absolute_evidence_sum": 13152,
+              "eligible": 0,
+              "committed": 0,
+              "deferred": 0,
+              "clipped": 0,
+              "pressure_sum": 2720,
+              "positive_pressure_entries": 240,
+              "near_threshold_pressure_entries": 0,
+              "pressure_max": 246,
+              "decay_removed": 0
+            },
+            "optimizer_cpu_seconds": 0.0081448359999996,
+            "inertia_cpu_seconds": 0.0011832130000044572,
+            "selection_cpu_seconds": 0.006398901000000734,
+            "allocation_cpu_seconds": 7.729000000011865e-06,
+            "reconsideration_cpu_seconds": 0.006391172000000722,
+            "conditional_cpu_seconds": 0.00016695000000055416,
+            "residual_cpu_seconds": 0.0,
+            "marginal_evaluations": 5623,
+            "conditional_receivers": 17,
+            "residual_receivers": 0,
+            "invalidated_entries": 0,
+            "invalidated_pressure": 0,
+            "invalidated_old_pressure": 0,
+            "newly_eligible_after_residual": 0
+          }
+        ]
+      }
+    },
+    "sparse4-full-initial": {
+      "packed": {
+        "median_batch_cpu_seconds": 0.4780510200000023,
+        "median_batch_wall_seconds": 1.3849948599963682,
+        "median_stage_cpu_seconds": {
+          "forward": 0.01756388900000161,
+          "class_scores": 0.003397737000000234,
+          "direct_graded_credit": 0.0247607479999985,
+          "backward_graded": 0.2931582270000028,
+          "entry_evidence": 0.09358486700000057,
+          "optimizer": 0.04225225099999719,
+          "candidate_selection": 0.0,
+          "local_marginal_reevaluation": 0.0,
+          "conditional_activation_fitting": 0.0
+        },
+        "adaptation": {
+          "mixer": {
+            "entries": 0,
+            "nonzero_evidence": 0,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 0,
+            "positive_pressure_entries": 0
+          },
+          "activation": {
+            "entries": 0,
+            "nonzero_evidence": 0,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 0,
+            "positive_pressure_entries": 0
+          },
+          "head": {
+            "entries": 26624,
+            "nonzero_evidence": 19266,
+            "eligible": 0,
+            "committed": 0,
+            "deferred": 0,
+            "clipped": 0,
+            "pressure_sum": 205069,
+            "positive_pressure_entries": 9740
+          },
+          "marginal_evaluations": 0,
+          "conditional_receivers": 0,
+          "optimizer_cpu_seconds": 0.04460864600000036,
+          "inertia_cpu_seconds": 0.02625655600001764,
+          "allocation_cpu_seconds": 0.0,
+          "selection_cpu_seconds": 0.0,
+          "reconsideration_cpu_seconds": 0.0,
+          "conditional_cpu_seconds": 0.0
+        }
+      },
+      "examples": 512,
+      "inputs": 784,
+      "widths": [
+        128,
+        128,
+        128,
+        128
+      ]
+    },
+    "sparse2-consensus-initial": {
+      "packed": {
+        "median_batch_cpu_seconds": 0.10986109200000271,
+        "median_batch_wall_seconds": 0.33862611500080675,
+        "median_stage_cpu_seconds": {
+          "forward": 0.012092176000003008,
+          "output_scores_and_credit": 0.006809234999998637,
+          "backward_consensus": 0.05271039099999797,
+          "entry_evidence": 0.019027238999999696,
+          "optimizer": 0.01835510200000101
+        },
+        "adaptation": null
+      },
+      "examples": 512,
+      "inputs": 784,
+      "widths": [
+        128,
+        128
+      ]
+    }
+  },
+  "epoch_replays": {
+    "dense-ce-mixer-top-one": {
+      "array_replay_cpu_seconds": 2.5200407929999997,
+      "array_replay_wall_seconds": 9.157687054001144,
+      "packed_training_cpu_seconds": 37.199972482,
+      "updates": 108,
+      "identical_start": true,
+      "exact_end": true,
+      "exact_resumed_update": {
+        "forward": true,
+        "direct_weights": true,
+        "hidden_weights": true,
+        "applied_entry_evidence": true,
+        "executable_and_pressure": true
+      }
+    },
+    "dense2-ce-full-bounded": {
+      "array_replay_cpu_seconds": 2.748734357,
+      "array_replay_wall_seconds": 9.291720111999894,
+      "packed_training_cpu_seconds": 42.04995668699999,
+      "updates": 108,
+      "identical_start": true,
+      "exact_end": true,
+      "exact_resumed_update": {
+        "forward": true,
+        "direct_weights": true,
+        "hidden_weights": true,
+        "applied_entry_evidence": true,
+        "executable_and_pressure": true
+      }
+    }
+  },
+  "peak_rss_kib": 149212
+}
