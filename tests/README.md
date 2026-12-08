@@ -11,6 +11,9 @@ The array and synthesis checks use NumPy.
   `test_data_and_loss.py` cover model files, data loading, and scoring.
 - `test_fitting.py`, `test_learner.py`, `test_oracle11.py`, and
   `test_rewrite11.py` cover fitting, credit, and synthesis.
+- `test_programmable12.py`, `test_statistical.py`, `test_step12_checkpoint.py`,
+  and `test_step12_diagnostics.py` cover
+  unary projection, receiving-LUT fitting, statistical support, continuation, and program analysis.
 - [`step05_replay.json`](step05_replay.json) is the archived Step 5 replay fixture.
   Its runner is available at `step05-research`.
 

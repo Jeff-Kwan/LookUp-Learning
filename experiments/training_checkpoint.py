@@ -22,6 +22,7 @@ class TrainingCheckpoint:
     configuration: dict
     dataset: dict
     history: tuple[dict, ...]
+    optimizer_memory: dict | None = None
 
     @property
     def completed_epochs(self) -> int:
@@ -72,7 +73,7 @@ def _data_identity(dataset, completed_epochs):
     return identity
 
 
-def save_training_checkpoint(path, model, state, *, configuration, dataset, history):
+def save_training_checkpoint(path, model, state, *, configuration, dataset, history, optimizer_memory=None):
     """Write executable and pressure together, replacing any prior complete checkpoint."""
     from lrp.architecture import model_to_payload
 
@@ -88,6 +89,8 @@ def save_training_checkpoint(path, model, state, *, configuration, dataset, hist
         "completed_epochs": len(history),
         "history": history,
     }
+    if optimizer_memory is not None:
+        payload["optimizer_memory"] = optimizer_memory
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, prefix=".training-", delete=False) as handle:
@@ -122,4 +125,4 @@ def load_training_checkpoint(path, *, configuration=None, dataset=None) -> Train
     model = model_from_payload(payload["model"])
     state = OptimizerState(model.program, tuple(tuple(row) for row in payload["pressures"]))
     _validate_state(model, state, saved_config)
-    return TrainingCheckpoint(model, state, saved_config, saved_data, history)
+    return TrainingCheckpoint(model, state, saved_config, saved_data, history, payload.get("optimizer_memory"))

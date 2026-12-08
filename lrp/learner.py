@@ -6,13 +6,14 @@ from time import process_time
 
 import numpy as np
 
-from .behavior import ArrayHead, dense_backward, direct_ce, fit_credit
+from .behavior import ArrayHead, dense_backward, fit_credit
 from .dense import DenseReceiver
 from .dense_architecture import build_dense_classifier
 from .kernels import pack_columns, trace_bank, unpack_columns, unpack_words
 from .kernels import activation_evidence, mixer_evidence
 from .inertia import OptimizerState, fit_dense, fit_head
 from .program import Cell, Xor
+from .unary_head import UnaryHead
 
 
 @dataclass(frozen=True)
@@ -56,7 +57,7 @@ def prepare_batch(batch):
 
 
 class ArrayTrainer:
-    """Sequential ordinary dense banks, followed by a fixed-source LUT-3 head.
+    """Sequential dense banks followed by a count-based classifier head.
 
     Parameters remain binary throughout training. Packing is required solely for
     exported models, portable checkpoints, and matched reference diagnostics.
@@ -64,7 +65,8 @@ class ArrayTrainer:
 
     _allow_residual = False
 
-    def __init__(self, model, *, state=None, conditional=False, threshold=32, bank_transition=fit_dense):
+    def __init__(self, model, *, state=None, conditional=False, threshold=32, bank_transition=fit_dense,
+                 activation_states=None):
         if threshold < 1:
             raise ValueError("threshold must be positive")
         self.model = model
@@ -122,30 +124,51 @@ class ArrayTrainer:
             self._residual_banks.append(residual)
             upstream = outputs
 
+        self.activation_states = None if activation_states is None else tuple(activation_states)
+        if self.activation_states is not None:
+            for bank, evidence in zip(self.banks, self.activation_states, strict=True):
+                if evidence is not None and (bank.activation_pressure is None
+                                             or bank.activation.shape != evidence.signed.shape):
+                    raise ValueError("statistical states need a matching editable receiving table")
+
         self._head_start = cursor
         cells = program.cells[cursor:]
         outputs = tuple(range(n_inputs + cursor, n_inputs + len(program.cells)))
         if (not self.banks or outputs != program.outputs
-                or any(not isinstance(cell, Cell) or len(cell.sources) != 3 or not cell.adjustable_bits
-                       or cell.routing_trainable for cell in cells)):
-            raise ValueError("array execution expects an adjustable LUT-3 population head")
-        self.head = ArrayHead(cells, upstream, model.classes, model.votes_per_class)
+                or any(not isinstance(cell, Cell) or not cell.adjustable_bits or cell.routing_trainable
+                       for cell in cells)):
+            raise ValueError("array execution expects an adjustable population head")
+        head_kind = (model.metadata or {}).get("output_head", "inherited")
+        if head_kind not in ("dense-unary", "inherited"):
+            raise ValueError("array execution requires an inherited or dense unary head")
+        head_type, head_entries = {
+            "dense-unary": (UnaryHead, 2), "inherited": (ArrayHead, 8),
+        }[head_kind]
+        self.head = head_type(cells, upstream, model.classes, model.votes_per_class)
         self.head_cells = cells
-        self.head_bits = unpack_words([cell.table for cell in cells], 8)
-        self.head_pressure = np.array([pressures.get(signal, (0,) * 8) for signal in outputs],
+        self.head_bits = unpack_words([cell.table for cell in cells], head_entries)
+        self.head_pressure = np.array([pressures.get(signal, (0,) * head_entries) for signal in outputs],
                                       dtype=np.float32)
 
     def _head_words(self):
         return np.packbits(self.head_bits, axis=1, bitorder="little").ravel()
 
-    def forward(self, inputs, *, banks=None, head_bits=None):
+    def _trace_head(self, inputs, head_bits, timing):
+        if timing is not None:
+            start = process_time()
+        words = self._head_words() if head_bits is None else np.packbits(head_bits, axis=1, bitorder="little").ravel()
+        trace = self.head.trace(inputs, words)
+        if timing is not None:
+            timing["head_forward"] = process_time() - start
+        return trace
+
+    def forward(self, inputs, *, banks=None, head_bits=None, timing=None):
         traces = []
         for bank in self.banks if banks is None else banks:
             trace = trace_bank(inputs, bank.mixer, bank.activation)
             traces.append(trace)
             inputs = trace.outputs
-        words = self._head_words() if head_bits is None else np.packbits(head_bits, axis=1, bitorder="little").ravel()
-        return ArrayForward(tuple(traces), self.head.trace(inputs, words))
+        return ArrayForward(tuple(traces), self._trace_head(inputs, head_bits, timing))
 
     def snapshot(self):
         """Export a packed executable with a separate copy of all pressures."""
@@ -167,8 +190,11 @@ class ArrayTrainer:
         program = replace(self.model.program, cells=tuple(cells))
         return replace(self.model, program=program), OptimizerState(program, tuple(pressures))
 
-    def backward_credit(self, frozen, direct):
-        numerator, mass = self.head.backward(frozen.head, direct)
+    def head_direct(self, frozen, labels):
+        return self.head.direct(frozen.head, labels)
+
+    def backward_credit(self, frozen, direct, *, terminal=None):
+        numerator, mass = self.head.backward(frozen.head, direct) if terminal is None else terminal
         numerators, masses, fitting = [], [], []
         for index in reversed(range(len(frozen.banks))):
             fitted = fit_credit(numerator, mass)
@@ -184,49 +210,71 @@ class ArrayTrainer:
 
     def step(self, batch, *, audit=False):
         inputs, labels = batch
+        timing = {}
         start = process_time()
-        frozen = self.forward(inputs)
+        frozen = self.forward(inputs, timing=timing)
         after_forward = process_time()
-        direct = direct_ce(frozen.head.scores, labels, frozen.head.votes)
+        direct = self.head_direct(frozen, labels)
         after_direct = process_time()
-        fitting, numerators, masses = self.backward_credit(frozen, direct)
+        terminal = self.head.backward(frozen.head, direct)
+        after_terminal = process_time()
+        fitting, numerators, masses = self.backward_credit(frozen, direct, terminal=terminal)
         after_backward = process_time()
 
         evidence = []
+        mixer_cpu = activation_cpu = 0.0
         for bank, trace, fitted in zip(self.banks, frozen.banks, fitting, strict=True):
+            started = process_time()
             g_mix = None if bank.mixer_pressure is None else mixer_evidence(
                 trace.inputs, trace.u0, trace.u1, trace.d0, trace.d1, fitted,
             )
+            after_mixer = process_time()
             g_act = None if bank.activation_pressure is None else activation_evidence(
                 trace.counts, fitted, bank.activation.shape[1],
             )
+            mixer_cpu += after_mixer - started
+            activation_cpu += process_time() - after_mixer
             evidence.append((g_mix, g_act))
+        before_head_evidence = process_time()
         g_head = self.head.evidence(frozen.head, direct)
         after_evidence = process_time()
 
         proposals = []
-        for bank, trace, fitted, (g_mix, g_act) in zip(self.banks, frozen.banks, fitting, evidence, strict=True):
+        states = (None,) * len(self.banks) if self.activation_states is None else self.activation_states
+        for bank, trace, fitted, (g_mix, g_act), memory in zip(self.banks, frozen.banks, fitting, evidence, states,
+                                                            strict=True):
+            options = {} if memory is None else {"activation_statistics": memory}
             proposals.append(self.bank_transition(
                 trace.inputs, trace.counts, bank.mixer, bank.activation, fitted, g_mix, g_act,
                 bank.mixer_pressure, bank.activation_pressure, threshold=self.threshold, unit_scale=1,
                 allocation="greedy", conditional=self.conditional, pressure_policy="original",
-                audit=audit,
+                audit=audit, **options,
             ))
         head = fit_head(self.head_bits, g_head, self.head_pressure, threshold=self.threshold)
+        if self.activation_states is not None:
+            self.activation_states = tuple(p.activation_statistics.state if m is not None else None
+                                           for p, m in zip(proposals, states, strict=True))
         self.banks = [BankState(p.mixer, p.activation, p.mixer_pressure, p.activation_pressure) for p in proposals]
         self.head_bits, self.head_pressure = head.bits, head.pressure
+        timing.update(
+            forward=after_forward - start,
+            direct_graded_credit=after_direct - after_forward,
+            terminal_credit=after_terminal - after_direct,
+            backward_graded=after_backward - after_direct,
+            body_backward=after_backward - after_terminal,
+            entry_evidence=after_evidence - after_backward,
+            mixer_entry_evidence=mixer_cpu,
+            activation_entry_evidence=activation_cpu,
+            head_entry_evidence=after_evidence - before_head_evidence,
+            optimizer=process_time() - after_evidence,
+        )
         return ArrayUpdate(frozen, (*fitting, direct), tuple(numerators), tuple(masses),
-                           (*evidence, g_head), tuple(proposals), head, {
-                               "forward": after_forward - start,
-                               "direct_graded_credit": after_direct - after_forward,
-                               "backward_graded": after_backward - after_direct,
-                               "entry_evidence": after_evidence - after_backward,
-                               "optimizer": process_time() - after_evidence,
-                           })
+                           (*evidence, g_head), tuple(proposals), head, timing)
 
 
 def build_composed_classifier(n_inputs, hidden_widths, classes, votes_per_class, seed, *,
-                              composition="sequential", initialization="random", train_activation=False):
+                              composition="sequential", initialization="random", train_mixer=True,
+                              train_activation=False, head="inherited"):
     """Initialize later dense banks as random, identity, or zero residual correction."""
     if composition not in ("sequential", "residual"):
         raise ValueError("composition must be sequential or residual")
@@ -236,7 +284,7 @@ def build_composed_classifier(n_inputs, hidden_widths, classes, votes_per_class,
         raise ValueError("initialization does not match composition")
     model = build_dense_classifier(
         n_inputs, hidden_widths, classes, votes_per_class, seed, composition=composition,
-        train_activation=train_activation,
+        train_activation=train_activation, train_mixer=train_mixer, head=head,
     )
     if initialization == "random":
         return model
@@ -260,6 +308,15 @@ def build_composed_classifier(n_inputs, hidden_widths, classes, votes_per_class,
         stage += width if composition == "sequential" else 2 * width
     return replace(model, program=replace(model.program, cells=tuple(cells)),
                    metadata={**model.metadata, "dense_initialization": initialization})
+
+
+def build_programmable_classifier(n_inputs, hidden_widths, classes, seed, *, head="dense-unary",
+                                  train_mixer=True, train_activation=True, initialization="random"):
+    """Build sequential count-indexed LUT banks with a dense unary readout."""
+    return build_composed_classifier(
+        n_inputs, hidden_widths, classes, 128, seed, initialization=initialization, head=head,
+        train_mixer=train_mixer, train_activation=train_activation,
+    )
 
 
 @dataclass(frozen=True)
@@ -294,7 +351,7 @@ class CompositionTrainer(ArrayTrainer):
 
     _allow_residual = True
 
-    def forward(self, inputs, *, banks=None, head_bits=None, force=None):
+    def forward(self, inputs, *, banks=None, head_bits=None, force=None, timing=None):
         width_in = self.model.program.n_inputs
         if force is not None and (not 0 <= force[0] < width_in + self._head_start or force[1] not in (0, 1)):
             raise ValueError("an isolated intervention requires one input or body signal and bit")
@@ -315,14 +372,13 @@ class CompositionTrainer(ArrayTrainer):
             else:
                 inputs = outputs
                 shortcuts.append(None)
-        words = self._head_words() if head_bits is None else np.packbits(head_bits, axis=1, bitorder="little").ravel()
-        return CompositionForward(tuple(traces), self.head.trace(inputs, words), tuple(shortcuts))
+        return CompositionForward(tuple(traces), self._trace_head(inputs, head_bits, timing), tuple(shortcuts))
 
-    def backward_credit(self, frozen, direct):
+    def backward_credit(self, frozen, direct, *, terminal=None):
         """Reverse explicit XOR and dense operations in topological order."""
         if not any(self._residual_banks):
-            return super().backward_credit(frozen, direct)
-        numerator, mass = self.head.backward(frozen.head, direct)
+            return super().backward_credit(frozen, direct, terminal=terminal)
+        numerator, mass = self.head.backward(frozen.head, direct) if terminal is None else terminal
         numerators, masses, fitting = [], [], []
         for index in reversed(range(len(frozen.banks))):
             bank = frozen.banks[index]

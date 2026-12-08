@@ -2,9 +2,10 @@
 
 Boolean Learning implements discrete programs with packed Boolean lookup
 tables, count encoders, thresholds, and XOR. Its NumPy learner trains dense
-unary-lookup/count/threshold banks and a sparse LUT-3 classifier with bounded
+unary-lookup/count/LUT banks and a dense unary class projection with bounded
 FP32 finite-intervention credit, ordinary historical pressure, and
-simultaneous executable updates.
+simultaneous executable updates. The inherited LUT-3 readout remains available
+for historical and matched comparisons.
 
 | Path | Contents |
 | --- | --- |

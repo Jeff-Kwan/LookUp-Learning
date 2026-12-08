@@ -1,26 +1,22 @@
 """Run the Step 11 matched computational-replacement comparisons."""
 
 import argparse
-from collections import Counter
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from functools import partial
 import os
 from pathlib import Path
-from resource import RUSAGE_SELF, getrusage
-from time import perf_counter, process_time
 
 _THREADS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "BLIS_NUM_THREADS")
 if __name__ == "__main__":
     for name in _THREADS:
         os.environ.setdefault(name, "1")
 
-from lrp.architecture import architecture_summary, save_model
 from lrp.dense_architecture import build_dense_classifier
 
+from .dense_runs import train
 from .epoch_data import prepare_epochs
 from .io import add_data_arguments, write_report
-from .step11_metrics import Turnover, evaluate, observe, snapshot
-from .training_checkpoint import load_training_checkpoint, save_training_checkpoint
+from .step11_metrics import Turnover, observe, snapshot
 
 
 @dataclass(frozen=True)
@@ -85,107 +81,24 @@ def trainer_for(condition, model, state=None, *, pending_state=None):
 
 
 def run(condition, data, model_path, *, checkpoint_dir, resume, save_first=None, record_proposals=True):
-    from lrp.learner import prepare_batch
+    def make_trainer(config, model, state, memory):
+        return trainer_for(config, model, state, pending_state=memory)
 
-    started_cpu, started_wall = process_time(), perf_counter()
-    conf = asdict(condition)
-    initial = build_for(condition)
-    checkpoint = checkpoint_dir / f"{condition.name}.json.gz"
-    if resume and checkpoint.is_file():
-        saved = load_training_checkpoint(checkpoint, configuration=conf, dataset=data.metadata)
-        model, state, history = saved.model, saved.state, list(saved.history)
-    else:
-        model, state, history = initial, None, []
-    pending_state = history[-1]["rewrite_memory"] if history and condition.historical_memory == "pending" else None
-    trainer = trainer_for(condition, model, state, pending_state=pending_state)
-    initial_banks = trainer_for(condition, initial).banks if state is not None else trainer.banks
-    validation = tuple(map(prepare_batch, data.validation))
-    training_probe = tuple(map(prepare_batch, data.train[0][:4]))
-    initial_snapshot = snapshot(trainer_for(condition, initial), training_probe[0], initial_banks)
-    stages = Counter()
-    for epoch in range(len(history), len(data.train)):
-        started_epoch = perf_counter()
-        epoch_cpu = epoch_wall = diagnostic_cpu = 0.0
-        examples = 0
-        stage = Counter()
-        turnover = Turnover(trainer)
-        batches, checkpoints, evaluation_batches = [], [], []
+    def summarize(trainer, probe, initial):
+        return snapshot(trainer, probe[0], initial)
 
-        def record_checkpoint():
-            checkpoints.append({
-                "updates": len(batches), "examples_seen": examples, "cumulative_training_cpu_seconds": epoch_cpu,
-                "elapsed_run_wall_seconds": perf_counter() - started_wall,
-                "validation": evaluate(trainer, validation), "training_probe": evaluate(trainer, training_probe),
-            })
+    def measure(trainer, before, update, batch, independent):
+        return observe(trainer, before, update, batch)
 
-        record_checkpoint()
-        quarter = {(len(data.train[epoch]) * i + 3) // 4 for i in range(1, 5)}
-        for number, packed in enumerate(data.train[epoch], 1):
-            cpu, wall = process_time(), perf_counter()
-            batch = prepare_batch(packed)
-            stage["input_conversion"] += process_time() - cpu
-            evaluation_batches.append(batch)
-            sampled = record_proposals and (number == 1 or number in quarter)
-            before = (trainer.banks, trainer.head_bits) if sampled else None
-            update = trainer.step(batch, audit=False)
-            stage.update(update.timing)
-            adaptation, consecutive = turnover.record(update)
-            epoch_cpu += process_time() - cpu
-            epoch_wall += perf_counter() - wall
-            examples += len(batch[1])
-            row = {
-                "examples": len(batch[1]), "examples_seen": examples, "adaptation": adaptation,
-                "flipped_entries": sum(adaptation[family].get("committed", 0) for family in ("mixer", "activation", "head")),
-                "consecutive_reversals": consecutive,
-            }
-            if sampled:
-                assay = process_time()
-                row["observations"] = observe(trainer, before, update, batch)
-                diagnostic_cpu += process_time() - assay
-            batches.append(row)
-            if number in quarter:
-                record_checkpoint()
+    def serialize(trainer):
+        return getattr(trainer.bank_transition, "checkpoint_state", lambda: None)()
 
-        final_train = evaluate(trainer, evaluation_batches)
-        final_validation = checkpoints[-1]["validation"]
-        fitted_snapshot = snapshot(trainer, training_probe[0], initial_banks)
-        history.append({
-            "epoch": epoch + 1, "checkpoints": checkpoints, "batches": batches, "examples_seen": examples,
-            "optimizer_updates": len(batches), "training_cpu_seconds": epoch_cpu, "training_wall_seconds": epoch_wall,
-            "training_cpu_by_stage": dict(stage), "study_cpu_seconds": diagnostic_cpu,
-            "evaluation_cpu_seconds": final_train["cpu_seconds"] + sum(
-                c["validation"]["cpu_seconds"] + c["training_probe"]["cpu_seconds"] for c in checkpoints),
-            "epoch_wall_seconds": perf_counter() - started_epoch, "snapshot": fitted_snapshot,
-            "final_train": final_train, "final_validation": final_validation,
-        })
-        pending = getattr(trainer.bank_transition, "checkpoint_state", lambda: None)()
-        if pending is not None:
-            history[-1]["rewrite_memory"] = pending
-        io = process_time()
-        model, state = trainer.snapshot()
-        save_training_checkpoint(checkpoint, model, state, configuration=conf, dataset=data.metadata, history=history)
-        if epoch == 0 and save_first is not None:
-            save_training_checkpoint(save_first / checkpoint.name, model, state, configuration=conf,
-                                     dataset=data.metadata, history=history)
-        stages["checkpoint_io"] += process_time() - io
-        print(f"{condition.name} epoch {epoch + 1}: {final_validation['accuracy']:.2%} validation, "
-              f"CE={final_validation['mean_cross_entropy']:.4f}, train CPU={epoch_cpu:.2f}s", flush=True)
-    model_path.parent.mkdir(parents=True, exist_ok=True)
-    save_model(model, model_path)
-    return {
-        "configuration": conf, "architecture": architecture_summary(initial),
-        "final_architecture": architecture_summary(model), "history": history,
-        "epochs": len(history), "optimizer_updates": sum(e["optimizer_updates"] for e in history),
-        "snapshots": [{"epoch": 0, **initial_snapshot}, *[
-            {"epoch": e["epoch"], **e["snapshot"]} for e in history]],
-        "checkpoint_path": str(checkpoint), "model_path": str(model_path),
-        "final_train": history[-1]["final_train"], "final_validation": history[-1]["final_validation"],
-        "training_cpu_seconds": sum(e["training_cpu_seconds"] for e in history),
-        "training_wall_seconds": sum(e["training_wall_seconds"] for e in history),
-        "worker_cpu_seconds": process_time() - started_cpu, "worker_wall_seconds": perf_counter() - started_wall,
-        "worker_peak_rss_kib": getrusage(RUSAGE_SELF).ru_maxrss, "worker_stage_cpu_seconds": dict(stages),
-    }
-
+    return train(
+        condition, data, model_path, build=build_for, make_trainer=make_trainer, summarize=summarize,
+        observe=measure, turnover_type=Turnover, checkpoint_dir=checkpoint_dir, resume=resume,
+        save_first=save_first, record_proposals=record_proposals,
+        serialize_memory=serialize, historic_memory_key="rewrite_memory",
+    )
 
 def main():
     from .parallel import run_sweep

@@ -1,5 +1,8 @@
 # Research figures
 
+- [Step 12 one-bank](step12-curves-w128-d1-e5.png) and [two-bank](step12-curves-w128-d2-e5.png)
+  learning trajectories are rendered by the [Step 12 trajectory tool](../../../experiments/step12_curves.py).
+
 - [Step 11 shallow](step11-curves-w32-d1-e5.png), [width 128](step11-curves-w128-d1-e5.png),
   and [two-bank](step11-curves-w32-d2-e5.png) learning trajectories are rendered by the
   [active trajectory tool](../../../experiments/step11_curves.py).

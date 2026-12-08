@@ -1,4 +1,4 @@
-"""Regular threshold classifiers with sequential or XOR-residual dense bodies."""
+"""Dense classifiers with midpoint-initialized receiving LUTs."""
 
 from collections.abc import Sequence
 from random import Random
@@ -23,6 +23,7 @@ def build_dense_classifier(
     train_mixer: bool = True,
     train_activation: bool = False,
     composition: str = "sequential",
+    head: str = "inherited",
 ) -> Model:
     """Build a regular dense body. Only the final feature bank feeds the head."""
     _check_dimensions(n_inputs, classes, votes_per_class, seed)
@@ -33,6 +34,8 @@ def build_dense_classifier(
         raise ValueError("composition must be sequential or residual")
     if composition == "residual" and any(w != widths[0] for w in widths):
         raise ValueError("residual transformations require matching hidden widths")
+    if head not in ("inherited", "dense-unary"):
+        raise ValueError("head must be inherited or dense-unary")
 
     mixers = Random(f"dense mixer {seed}")
     head_rng = Random(f"dense head {seed}")
@@ -59,14 +62,21 @@ def build_dense_classifier(
             layer_labels.append(f"residual_{depth}")
         previous = generated
 
-    n_votes = classes * votes_per_class
     first_vote = n_inputs + len(nodes)
-    routes = _balanced_routes(range(previous[0], previous[-1] + 1), n_votes, head_rng, 3)
-    nodes.extend(Cell(head_rng.getrandbits(8), sources) for sources in routes)
+    metadata = {
+        "dense_widths": widths, "dense_composition": composition, "dense_head": False, "activation_init": "threshold",
+    }
+    if head == "dense-unary":
+        votes_per_class = len(previous)
+        unary_rng = Random(f"dense unary head {seed}")
+        nodes.extend(Cell(unary_rng.getrandbits(2), (source,)) for source in previous * classes)
+        metadata["output_head"] = head
+    else:
+        routes = _balanced_routes(range(previous[0], previous[-1] + 1), classes * votes_per_class, head_rng, 3)
+        nodes.extend(Cell(head_rng.getrandbits(8), sources) for sources in routes)
+    n_votes = classes * votes_per_class
     program = Program(n_inputs, tuple(nodes), tuple(range(first_vote, first_vote + n_votes)))
     return Model(
         program, classes, votes_per_class, tuple(layer_widths), layer_labels=(*layer_labels, "output"),
-        metadata={
-            "dense_widths": widths, "dense_composition": composition, "dense_head": False, "activation_init": "threshold",
-        },
+        metadata=metadata,
     )

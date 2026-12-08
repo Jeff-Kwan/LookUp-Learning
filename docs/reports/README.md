@@ -19,6 +19,7 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 8 Generalized Credit and Adaptive Computational Composition](step08-generalized-credit.md)
 - [Step 9 Coherent Programmable Learning](step09-coherent-programmable-learning.md)
 - [Step 10 Dense Programmable Transformations](step10-dense-programmable-transformations.md)
+- [Step 12 Programmable LUT Layers and Statistical Learning Evidence](step12-programmable-lut-learning.md)
 - [Step 11 Computational Rewrite Synthesis and Functional Optimization Geometry](step11-computational-rewrite-synthesis.md)
 - [Step 10.7 — Methodological consolidation, parallel optimization, and deep credit](step10-7-methodological-consolidation.md) documents the numerical, allocation, depth, and initialization comparisons and the selected learner.
 - [Step 10.6 — Computational consolidation and evidence reconciliation](step10-6-computational-consolidation.md) documents the array learner, numerical and optimizer comparisons, and reproduction commands.
@@ -49,7 +50,7 @@ Steps 6–9 are available at `step06-research`, `step07-research`,
 outputs.
 
 Use `step10-research`, `step105-research`, `step106-research`, and
-`step107-research` for Steps 10 through 10.7. Use `step11-research` for Step 11. Start with the matching
+`step107-research` for Steps 10 through 10.7. Use `step11-research` and `step12-research` for Steps 11 and 12. Start with the matching
 report inside each checkout to access its source links and reproduce its commands.
 
 Return to the [documentation index](../README.md).

@@ -1,5 +1,22 @@
 # Experiment output files
 
+## Step 12 MNIST
+
+- [Architecture](step12-architecture.json.gz), [statistical learning](step12-statistics.json.gz),
+  and [two-bank training](step12-composition.json.gz) contain the seed-42 learning records.
+- [Shallow confirmation](step12-confirmation.json.gz) and [two-bank confirmation](step12-depth-confirmation.json.gz)
+  contain the seed-43 and seed-44 training records.
+- [Program analysis](step12-program-diagnostics.json.gz), [shallow program confirmation](step12-program-confirmation.json.gz),
+  and [two-bank program analysis](step12-composition-diagnostics.json.gz) contain specialization, restoration, and head measurements.
+  [Depth restoration confirmations](step12-depth-restoration-confirmation.json.gz) and [threshold orientations](step12-threshold-orientation.json.gz)
+  index the supplemental interventions.
+- [Frozen statistical support](step12-statistical-probe.json.gz) and [classwise output control](step12-output-control.json.gz)
+  contain fixed-executable interventions.
+- [Historical equivalence](step12-equivalence.json) and [checkpoint continuation](step12-resume.json)
+  record correctness comparisons.
+- [Plot data](step12-curves.json.gz), [executables](step12-models/README.md), and [optimizer checkpoints](step12-checkpoints/README.md)
+  index the machine-readable trajectories and fitted models.
+
 ## Step 11 MNIST
 
 - [Equivalence](step11-equivalence.json), [exact receiver oracle](step11-oracle.json.gz),

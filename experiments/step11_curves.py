@@ -96,7 +96,7 @@ def _condition(config):
     return name.removesuffix("-wide").removesuffix("-two-identity")
 
 
-def _plot(group, path):
+def _plot(group, path, palette):
     import matplotlib
 
     matplotlib.use("Agg")
@@ -111,7 +111,7 @@ def _plot(group, path):
         config = run["configuration"]
         unique.setdefault((_condition(config), config["seed"]), run)
     conditions = sorted({condition for condition, _ in unique}, key=lambda name: (
-        tuple(CONDITIONS).index(name) if name in CONDITIONS else len(CONDITIONS), name,
+        tuple(palette).index(name) if name in palette else len(palette), name,
     ))
     seeds = sorted({seed for _, seed in unique})
     dashes = ("-", "--", "-.", ":", (0, (5, 1, 1, 1, 1, 1)))
@@ -119,8 +119,8 @@ def _plot(group, path):
     alternate_colors = iter(("#725844", "#7e7954", "#654160", "#3e6581", "#596c39"))
     styles = {}
     for name in conditions:
-        if name in CONDITIONS:
-            styles[name] = CONDITIONS[name]
+        if name in palette:
+            styles[name] = palette[name]
         else:
             styles[name] = (name.replace("-", " ").capitalize(), next(alternate_colors, "#696969"))
 
@@ -184,16 +184,16 @@ def _plot(group, path):
             for (condition, seed), run in unique.items()]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def render_series(series, palette, *, description):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("archives", nargs="*", type=Path, help="defaults to discovery in the results directory")
     parser.add_argument("--results-dir", type=Path, default=RESULTS)
     parser.add_argument("--figure-dir", type=Path, default=FIGURES)
     parser.add_argument("--data-out", type=Path)
     args = parser.parse_args()
-    output = args.data_out or args.results_dir / "step11-curves.json.gz"
-    paths = args.archives or sorted(args.results_dir.glob("step11-*.json.gz"))
-    paths = [path for path in paths if path.resolve() != output.resolve() and path.name != "step11-curves.json.gz"]
+    output = args.data_out or args.results_dir / f"{series}-curves.json.gz"
+    paths = args.archives or sorted(args.results_dir.glob(f"{series}-*.json.gz"))
+    paths = [path for path in paths if path.resolve() != output.resolve() and path.name != f"{series}-curves.json.gz"]
     try:
         groups = collect_archives(paths, explicit=bool(args.archives))
     except ValueError as error:
@@ -201,13 +201,17 @@ def main():
     figures = []
     used_names = defaultdict(int)
     for ((width, depth, _, _), (epochs, _, _, _), _), group in sorted(groups.items()):
-        name = f"step11-curves-w{width}-d{depth}-e{epochs}"
+        name = f"{series}-curves-w{width}-d{depth}-e{epochs}"
         used_names[name] += 1
         suffix = "" if used_names[name] == 1 else f"-{used_names[name]}"
         filename = args.figure_dir / f"{name}{suffix}.png"
-        selected = _plot(group, filename)
+        selected = _plot(group, filename, palette)
         figures.append({**group, "figure": filename.as_posix(), "plotted_runs": selected})
-    write_report(output, {"format": "lrp-step11-curves-v1", "comparisons": figures})
+    write_report(output, {"format": f"lrp-{series}-curves-v1", "comparisons": figures})
+
+
+def main():
+    render_series("step11", CONDITIONS, description=__doc__)
 
 
 if __name__ == "__main__":

@@ -700,3 +700,95 @@ the circuit and to new examples. Maintaining those conditions together
 is still the central difficulty in scaling the learner.
 
 [Step 11 report](../reports/step11-computational-rewrite-synthesis.md)
+
+## Step 12 — Make the receiving LUT learn and simplify the readout
+
+### Put programmability back where the count is interpreted
+
+Step 11 treated a learning update as a replacement of observed Boolean
+behavior. Its most practical new replacement moved a threshold. Step 12
+returned to the broader lookup–count–lookup design. A threshold is a
+useful starting program for a receiving LUT. After initialization, each
+count address can learn its own response. Given the signed wishes for
+its output, the table groups the evidence by count and considers each
+address separately. If the mixer also learns, the receiving table sees
+the counts produced by the mixer's proposed edits and still uses the
+original frozen evidence. This keeps the two operations coordinated
+and processes historical support once per batch.
+
+We also replaced the inherited sparse LUT-3 population head in the main
+experiment. At width 128, every final hidden feature contributes one
+programmable unary response to every class. The resulting 0–128 class
+scores retain the same cross-entropy scale. The head uses 2,560
+executable bits, a quarter of the inherited head's 10,240. Its static
+structure allows us to force one hidden feature and evaluate the
+simultaneous change to all class scores directly. Dividing the exact
+scaled loss difference by its mathematical bound of two provides the
+signed bounded wish for that feature. The earlier banks still propagate
+bounded credit through their sensitive connections.
+
+### Measure what the restored freedom actually buys
+
+With the unary head, changing from a fixed threshold to a learnable
+receiving LUT reduced mean validation CE from 1.3163 to 1.1358 in three
+paired runs and improved each seed's accuracy. The programmable dense
+head trained faster and averaged 87.37% versus 85.50% for the matched
+inherited-head models. Their CE comparison went the other way, from
+0.9696 for the inherited head to 1.1358 for the dense projection. The
+simpler readout uses the hidden representation differently and learns
+with stronger terminal wishes. The experiments do not isolate the
+effect of exact intervention credit from those differences.
+
+What the receiving LUT learned depended on the available readout. The
+inherited head's programmable single bank changed only 22 receiving
+entries on seed 42. The corresponding unary-head model changed 946.
+Replacing the ordinary unary models' receiving functions with the
+closest upward thresholds raised CE on every seed. Allowing a closest
+step in either direction removed most of that loss. It still raised
+CE by 0.0055–0.0210 across the three seeds and had little effect on
+accuracy. The learned operating points and polarities account for most
+of the gap to upward thresholds. The remaining nonmonotonic functions
+provide a smaller reproducible increment, and some are visited on
+substantial parts of the probe.
+
+### Give weak repeated evidence a way to count
+
+Ordinary pressure makes a consistent weak wish wait for enough absolute
+mass. The statistical receiving control tracks a one-sided episode of
+signed evidence and divides its sum by the square root of summed
+squares. A fixed positive rescaling cancels. Four equally supportive
+observations reach the test threshold regardless of their scale within
+the tested numerical range. In the frozen MNIST assay, statistical
+commitments agreed exactly at quarter, unit and fourfold evidence.
+Ordinary edit counts varied sharply.
+
+That mechanism gave a narrow improvement in mean shallow joint CE
+from 1.1358 to 1.1224 and mixed accuracy. With the mixer fixed, it made
+far more receiving edits with a slightly worse final result. It also
+underperformed ordinary inertia in the paired two-bank run. This
+extends Step 11's lesson on historical evidence. Repeated local support
+can make a latent repair accessible. Its statistical value depends on
+how reliably it helps the evolving executable and transfers to other
+examples. We retain ordinary entry pressure as the default and the
+self-normalized rule as a bounded experiment on receiving addresses.
+
+### Verify that the second bank does useful work
+
+Step 11's threshold extension raised one two-bank result while reducing
+reliance on the second bank. Step 12's ordinary identity-initialized
+two-bank learner improved CE and accuracy on all three seeds. Across
+those fitted models, restoring the second bank to its starting identity
+reduced accuracy by 30.94–56.36 points with the trained first bank and
+readout held fixed. More than 2,100 newly active second-bank dependencies
+learned on each seed. The bank's receiving functions stayed close to
+their initialized thresholds. The added computation was useful and lay
+principally in the learned mixer.
+
+The simplest supported Step 12 learner combines dense unary
+communication, freely editable receiving LUTs, exact bounded terminal
+evidence, conditional receiving fits, and ordinary retained pressure.
+We can now show where a learned program uses new dependency structure,
+where changing count interpretation helps, and which advantages survive
+when the receiving functions are compressed back to simple steps.
+
+[Step 12 report](../reports/step12-programmable-lut-learning.md)

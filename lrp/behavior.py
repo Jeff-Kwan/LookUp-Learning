@@ -103,6 +103,10 @@ class ArrayHead:
         ]
         return numerator.T, mass.T
 
+    def direct(self, trace, labels):
+        """Calculate one finite CE difference per vote and example."""
+        return direct_ce(trace.scores, labels, trace.votes)
+
     def evidence(self, trace, direct) -> np.ndarray:
         """Reduce vote wishes by that head LUT's occupied input patterns."""
         if direct.shape != trace.addresses.shape:
@@ -115,8 +119,7 @@ class ArrayHead:
         return evidence.reshape(len(trace.tables), 8)
 
 
-def ce_cases(scores, labels) -> tuple[np.ndarray, np.ndarray]:
-    """Two finite-intervention cases per class and row, in one chosen unit scale."""
+def _ce_context(scores, labels):
     scores = np.asarray(scores)
     labels = np.frombuffer(labels, dtype=np.uint8) if isinstance(labels, bytes) else np.asarray(labels)
     if (scores.ndim != 2 or scores.shape[1] < 2 or scores.dtype.kind not in "iu"
@@ -139,11 +142,21 @@ def ce_cases(scores, labels) -> tuple[np.ndarray, np.ndarray]:
     remainder = alternatives.sum(axis=1)
     probabilities = exponents / normalizer
     correct_complement = remainder / normalizer[:, 0]
+    return probabilities, correct_complement, labels
+
+
+def _ce_cases(probabilities, correct_complement, labels):
+    rows = np.arange(len(labels))
     zero = -np.log1p(probabilities * _UP) / BETA
     one = np.log1p(probabilities * _DOWN) / BETA
     zero[rows, labels] = -np.log1p(correct_complement * _DOWN) / BETA
     one[rows, labels] = np.log1p(correct_complement * _UP) / BETA
     return zero, one
+
+
+def ce_cases(scores, labels) -> tuple[np.ndarray, np.ndarray]:
+    """Two finite-intervention cases per class and row, in one chosen unit scale."""
+    return _ce_cases(*_ce_context(scores, labels))
 
 
 def direct_ce(scores, labels, votes) -> np.ndarray:
