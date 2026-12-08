@@ -8,7 +8,7 @@ from random import Random
 import struct
 from time import perf_counter, process_time
 
-from lrp.mnist import Batch, iter_batches, load_mnist, stratified_split
+from lcl.mnist import Batch, iter_batches, load_mnist, stratified_split
 
 ORDER_METADATA = ("order_seeds", "train_order_sha256", "validation_order_sha256")
 

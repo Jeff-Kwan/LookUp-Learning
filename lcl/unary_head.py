@@ -5,15 +5,21 @@ from dataclasses import dataclass
 import numpy as np
 
 from .behavior import BETA, _ce_context, _ce_cases, _DOWN, _UP
+from .kernels import unary_counts
 from .program import Cell
 
 
 @dataclass(frozen=True)
 class UnaryHeadTrace:
     features: np.ndarray
-    votes: np.ndarray
     scores: np.ndarray
     tables: np.ndarray
+
+    @property
+    def votes(self):
+        words = self.tables.reshape(self.scores.shape[1], self.features.shape[1])
+        votes = (words[None, :, :] >> self.features[:, None, :]) & 1
+        return votes.reshape(len(self.features), len(self.tables))
 
 
 @dataclass(frozen=True)
@@ -34,7 +40,7 @@ class UnaryHead:
         if (not inputs or len(inputs) != len(set(inputs)) or len(inputs) != votes_per_class
                 or classes < 2 or len(cells) != classes * votes_per_class):
             raise ValueError("unary readout needs one complete feature bank per class")
-        if any(not isinstance(cell, Cell) or cell.sources != (source,) or cell.candidate_pairs
+        if any(not isinstance(cell, Cell) or cell.sources != (source,)
                for cell, source in zip(cells, inputs * classes, strict=True)):
             raise ValueError("unary readout must read every feature in class-major order")
         self.classes = classes
@@ -50,9 +56,9 @@ class UnaryHead:
             raise ValueError("unary readout requires a two-entry word per class and feature")
         words = words.astype(np.uint8, copy=False)
         current = features.astype(np.uint8, copy=False)
-        votes = (words.reshape(self.classes, self.width)[None, :, :] >> current[:, None, :]) & 1
-        scores = votes.sum(axis=2, dtype=np.int64)
-        return UnaryHeadTrace(current, votes.reshape(len(current), self.classes * self.width), scores, words)
+        matrix = words.reshape(self.classes, self.width)
+        scores = unary_counts(current, matrix & 1, matrix >> 1).astype(np.int64, copy=False)
+        return UnaryHeadTrace(current, scores, words)
 
     def direct(self, trace, labels):
         probabilities, complement, labels = _ce_context(trace.scores, labels)

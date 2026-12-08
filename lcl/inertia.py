@@ -6,7 +6,7 @@ from time import process_time
 import numpy as np
 
 from .kernels import activation_evidence as fit_activation
-from .kernels import adjacent, mixer_evidence as fit_mixer
+from .kernels import activation_moments
 from .program import Program
 from .statistical import StatisticalFit, StatisticalState, fit_statistical
 
@@ -35,19 +35,6 @@ class EntryFit:
 
 
 @dataclass(frozen=True)
-class DenseAudit:
-    """Matched local counterfactuals on unchanged fitting wishes and source rows."""
-
-    old_pressure: np.ndarray
-    pre_opposition: np.ndarray
-    residual_opposition: np.ndarray
-    reference_retained_pressure: np.ndarray
-    receiver_changed: np.ndarray
-    accepted: np.ndarray
-    eligible: np.ndarray
-
-
-@dataclass(frozen=True)
 class DenseFit:
     """One bank's complete proposal, derived from its frozen batch arrays."""
 
@@ -62,7 +49,6 @@ class DenseFit:
     mixer_eligible: np.ndarray | None
     activation_eligible: np.ndarray | None
     metrics: dict
-    audit: DenseAudit | None
     activation_counts: np.ndarray | None = None
     activation_statistics: StatisticalFit | None = None
 
@@ -114,7 +100,7 @@ def _cap_and_reset(provisional, edits, threshold, ceiling):
     return np.where(edits, 0, np.where(clipped, ceiling, provisional)), clipped
 
 
-def fit_head(bits, evidence, pressure, *, threshold):
+def fit_entries(bits, evidence, pressure, *, threshold):
     """Analytically fit a bank of Boolean LUT entries and retain ordinary pressure."""
     bits = np.asarray(bits, dtype=np.bool_)
     evidence, old = _working_arrays(bits, evidence, pressure, threshold)
@@ -204,19 +190,16 @@ def greedy_proposal(inputs, counts, mixer, activation, fitting, opposition, old,
 
 def fit_dense(
     inputs, counts, mixer, activation, fitting, mixer_evidence, activation_evidence, mixer_pressure, activation_pressure,
-    *, threshold, unit_scale=1, allocation="greedy", conditional=False, pressure_policy="original", audit=False,
-    activation_statistics: StatisticalState | None = None,
+    *, threshold, activation_statistics: StatisticalState | None = None,
 ):
-    """Prepare a baseline layer transition without changing any frozen arrays."""
+    """Fit an ordinary greedy mixer and evaluate the receiving LUT on its proposed counts."""
     started = process_time()
-    if (unit_scale, allocation, pressure_policy) != (1, "greedy", "original"):
-        raise ValueError("the active learner supports ordinary FP32 greedy adaptation")
-    if (mixer_pressure is None) != (mixer_evidence is None) or (
-        (activation_pressure is None) != (activation_evidence is None)
-    ):
-        raise ValueError("each trainable family must have both evidence and pressure")
+    if (mixer_pressure is None) != (mixer_evidence is None):
+        raise ValueError("trainable mixer entries need both evidence and pressure")
+    if activation_statistics is None and (activation_pressure is None) != (activation_evidence is None):
+        raise ValueError("trainable receiving entries need both evidence and pressure")
     if activation_statistics is not None and activation_pressure is None:
-        raise ValueError("statistical activation evidence requires trainable LUTs")
+        raise ValueError("statistical receiving evidence requires an editable LUT")
     inputs, counts, fitting = map(np.asarray, (inputs, counts, fitting))
     mixer, activation = np.asarray(mixer, dtype=np.bool_), np.asarray(activation, dtype=np.bool_)
     receivers, fan_in = activation.shape[0], inputs.shape[1]
@@ -225,12 +208,12 @@ def fit_dense(
     ):
         raise ValueError("dense bank dimensions do not match")
 
-    selection_cpu = conditional_cpu = audit_cpu = inertia_cpu = activation_memory_cpu = 0.0
+    selection_cpu = conditional_cpu = inertia_cpu = activation_memory_cpu = 0.0
     conditional_count = 0
-    mix_edits = act_edits = mix_eligible = act_eligible = mix_clipped = trace_audit = None
-    after_counts = proposal = activation_counts = statistical_fit = None
+    mix_edits = act_edits = mix_eligible = act_eligible = mix_clipped = None
+    proposal = activation_counts = statistical_fit = None
     new_mix, new_activation = mixer, activation
-    changed_mixer = np.zeros(receivers, dtype=np.bool_)
+    after_counts = counts
 
     if mixer_pressure is not None:
         clock = process_time()
@@ -244,57 +227,44 @@ def fit_dense(
         mix_edits, after_counts = proposal.edits, proposal.counts
         selection_cpu = process_time() - clock
         new_mix = mixer ^ mix_edits
-        changed_mixer = mix_edits.any(axis=(1, 2))
-
-    if activation_pressure is not None:
-        activation_counts = after_counts if conditional and after_counts is not None else counts
-        if conditional and changed_mixer.any():
-            clock = process_time()
-            activation_evidence = np.array(activation_evidence, copy=True)
-            activation_evidence[changed_mixer] = fit_activation(
-                after_counts[:, changed_mixer], fitting[:, changed_mixer], fan_in + 1,
-            )
-            conditional_cpu = process_time() - clock
-            conditional_count = int(np.count_nonzero(changed_mixer))
-        clock = process_time()
-        if activation_statistics is None:
-            activation_evidence, activation_old = _working_arrays(
-                activation, activation_evidence, activation_pressure, threshold,
-            )
-            activation_pending = np.maximum(0, activation_old + _opposition(activation, activation_evidence))
-            act_eligible = act_edits = activation_pending >= threshold
-            activation_pressure = np.where(act_edits, 0, activation_pending)
-            new_activation = activation ^ act_edits
-            activation_memory_cpu = process_time() - clock
-        else:
-            statistical_fit = fit_statistical(
-                activation, activation_evidence, activation_statistics, ordinary_threshold=threshold,
-            )
-            act_eligible = act_edits = statistical_fit.accepted
-            new_activation = statistical_fit.bits
-            activation_memory_cpu = statistical_fit.metrics["transition_cpu_seconds"]
-        inertia_cpu += activation_memory_cpu
-
-    if mixer_pressure is not None:
         clock = process_time()
         mixer_pressure, mix_clipped = _cap_and_reset(pending, mix_edits, threshold, threshold - 1 / 16)
         inertia_cpu += process_time() - clock
-        if audit:
-            clock = process_time()
-            changed = changed_mixer if act_edits is None else changed_mixer | act_edits.any(axis=1)
-            residual = pre
-            if changed.any():
-                _, d0, d1 = adjacent(after_counts[:, changed], new_activation[changed])
-                updated = new_mix[changed]
-                refit = fit_mixer(inputs, updated[:, :, 0], updated[:, :, 1], d0, d1, fitting[:, changed])
-                residual = pre.copy()
-                residual[changed] = _opposition(updated, refit)
-            trace_audit = DenseAudit(old, pre, residual, mixer_pressure, changed, mix_edits, mix_eligible)
-            audit_cpu = process_time() - clock
+
+    if activation_pressure is not None:
+        activation_counts = after_counts
+        changed_mixer = mix_edits.any(axis=(1, 2)) if mix_edits is not None else np.zeros(receivers, dtype=np.bool_)
+        conditional_count = int(np.count_nonzero(changed_mixer))
+        clock = process_time()
+        if activation_statistics is not None:
+            activation_evidence, squared = activation_moments(activation_counts, fitting, fan_in + 1)
+        elif conditional_count:
+            activation_evidence = np.array(activation_evidence, copy=True)
+            activation_evidence[changed_mixer] = fit_activation(
+                activation_counts[:, changed_mixer], fitting[:, changed_mixer], fan_in + 1,
+            )
+        conditional_cpu = process_time() - clock
+        clock = process_time()
+        if activation_statistics is None:
+            fitted = fit_entries(activation, activation_evidence, activation_pressure, threshold=threshold)
+            activation_pressure = fitted.pressure
+            activation_metrics = fitted.metrics
+        else:
+            statistical_fit = fit_statistical(activation, activation_evidence, squared, activation_statistics)
+            fitted = statistical_fit
+            activation_metrics = _family(
+                activation_evidence, activation_pressure, fitted.accepted, fitted.accepted, None, threshold,
+            )
+        act_eligible = act_edits = fitted.accepted
+        new_activation = fitted.bits
+        activation_memory_cpu = process_time() - clock
+        inertia_cpu += activation_memory_cpu
+    else:
+        activation_metrics = _family(None, None, None, None, None, threshold)
 
     metrics = {
         "mixer": _family(mixer_evidence, mixer_pressure, mix_eligible, mix_edits, mix_clipped, threshold),
-        "activation": _family(activation_evidence, activation_pressure, act_eligible, act_edits, None, threshold),
+        "activation": activation_metrics,
         "optimizer_cpu_seconds": process_time() - started,
         "inertia_cpu_seconds": inertia_cpu,
         "selection_cpu_seconds": selection_cpu,
@@ -304,11 +274,8 @@ def fit_dense(
         "conditional_receivers": conditional_count,
         "marginal_evaluations": proposal.marginals if proposal is not None else 0,
         "sequential_edits_max": proposal.sequential_max if proposal is not None else 0,
-        "audit_cpu_seconds": audit_cpu,
     }
-    if statistical_fit is not None:
-        metrics["statistical"] = statistical_fit.metrics
     return DenseFit(
         new_mix, new_activation, mixer_pressure, activation_pressure, mixer_evidence, activation_evidence,
-        mix_edits, act_edits, mix_eligible, act_eligible, metrics, trace_audit, activation_counts, statistical_fit,
+        mix_edits, act_edits, mix_eligible, act_eligible, metrics, activation_counts, statistical_fit,
     )

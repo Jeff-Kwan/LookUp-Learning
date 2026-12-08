@@ -108,6 +108,13 @@ def adjacent(counts, tables) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return here, above - here, here - below
 
 
+def unary_counts(examples, zero, one):
+    """Count unary LUT contributions without materializing example-by-entry votes."""
+    coefficients = one.astype(np.int8) - zero.astype(np.int8)
+    counts = exact_matmul(examples, coefficients.T)
+    return counts + zero.sum(axis=1, dtype=counts.dtype)
+
+
 def trace_bank(inputs, mixer, activation) -> DenseBank:
     """Evaluate a bank from contiguous executable bits and frozen input rows."""
     examples = _bit_array(inputs, ndim=2)
@@ -119,9 +126,7 @@ def trace_bank(inputs, mixer, activation) -> DenseBank:
     if tables.shape != (width, fan_in + 1):
         raise ValueError("activation must have one entry for every count")
     u0, u1 = words[:, :, 0], words[:, :, 1]
-    coefficient = u1.astype(np.int8) - u0.astype(np.int8)
-    counts = exact_matmul(examples, coefficient.T)
-    counts += u0.sum(axis=1, dtype=counts.dtype)
+    counts = unary_counts(examples, u0, u1)
     here, d0, d1 = adjacent(counts, tables)
     return DenseBank(examples, u0, u1, counts, here, d0, d1)
 
@@ -149,12 +154,29 @@ def mixer_evidence(inputs, u0, u1, d0, d1, weights) -> np.ndarray:
     return np.stack((np.where(u0, input_zero1, input_zero0), np.where(u1, input_one1, input_one0)), axis=2)
 
 
+def _address_indices(counts, weights, naddresses):
+    addresses = _checked_counts(counts, naddresses)
+    fitting = _fitting_weights(weights, addresses.shape)
+    row_offsets = np.arange(addresses.shape[1], dtype=np.intp) * naddresses
+    return addresses.astype(np.intp, copy=False) + row_offsets, fitting
+
+
+def _group_addresses(indices, evidence, naddresses):
+    result = np.zeros((indices.shape[1], naddresses), dtype=np.float32)
+    np.add.at(result.ravel(), indices.ravel(), evidence.ravel())
+    return result
+
+
 def activation_evidence(counts, weights, naddresses: int) -> np.ndarray:
     """Group FP32 fitting evidence by receiver and visited count address."""
-    addresses = _checked_counts(counts, naddresses)
-    rho = _fitting_weights(weights, addresses.shape)
-    row_offsets = np.arange(addresses.shape[1], dtype=np.intp) * naddresses
-    indices = addresses.astype(np.intp, copy=False) + row_offsets
-    result = np.zeros((addresses.shape[1], naddresses), dtype=np.float32)
-    np.add.at(result.ravel(), indices.ravel(), rho.ravel())
-    return result
+    indices, fitting = _address_indices(counts, weights, naddresses)
+    return _group_addresses(indices, fitting, naddresses)
+
+
+def activation_moments(counts, weights, naddresses: int) -> tuple[np.ndarray, np.ndarray]:
+    """Group the sum of wishes and the sum of example-wise squared wishes."""
+    with np.errstate(over="raise", invalid="raise", under="ignore"):
+        indices, fitting = _address_indices(counts, weights, naddresses)
+        first = _group_addresses(indices, fitting, naddresses)
+        second = _group_addresses(indices, np.square(fitting), naddresses)
+    return first, second

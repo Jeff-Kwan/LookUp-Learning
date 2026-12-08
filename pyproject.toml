@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "lookup-routing-popcount"
+name = "lookup-count-lookup"
 version = "0.1.0"
-description = "Packed Boolean LUT execution and discrete learning"
+description = "Lookup–Count–Lookup programmable Boolean layers and discrete learning"
 readme = "README.md"
 requires-python = ">=3.11"
 
@@ -13,4 +13,4 @@ requires-python = ">=3.11"
 mnist = ["numpy"]
 
 [tool.setuptools]
-packages = ["lrp"]
+packages = ["lcl"]
