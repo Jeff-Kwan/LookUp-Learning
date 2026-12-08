@@ -4,7 +4,9 @@
 - [Epoch-five checkpoints](epoch5/README.md) contain final states from five-epoch runs.
 
 Each compressed JSON stores the executable, optimizer pressures, configuration,
-data-order identity, and epoch history. For continuation, pass `--resume` and
-set `--checkpoints-dir` to the directory containing the checkpoint file in the
-[training runner](../../step105_learning.py). For inference, see the
+data-order identity, and epoch history. For continuation, use
+`experiments.step105_learning` from the `step105-research` tag, with `--resume`
+and `--checkpoints-dir` set to the directory containing the checkpoint.
+See the [historical checkout guide](../../../docs/reports/README.md#historical-checkout).
+For inference, see the
 [executable models](../step105-models/README.md).

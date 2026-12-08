@@ -7,13 +7,10 @@ from dataclasses import dataclass
 from functools import cached_property
 from itertools import chain
 from time import process_time
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 from .aggregation import count_planes
 from .bitvectors import _require_int
-
-if TYPE_CHECKING:
-    from .graded_credit import PackedWeight
 
 
 _UNARY_GROUPS = tuple(bytes((byte >> place) & 3 for place in range(0, 8, 2)) for byte in range(256))
@@ -320,148 +317,6 @@ def dense_sensitivities(
         metrics.source_masking_cpu_seconds += process_time() - stamp
         metrics.source_connections += len(sensitivities)
         yield from sensitivities
-
-
-def _masked_signs(zero: int, one: int, sensitivity: tuple[int, int]) -> tuple[int, int]:
-    negative, positive = sensitivity
-    return (negative & one) | (positive & zero), (positive & one) | (negative & zero)
-
-
-def _signed_sum(rows: int, masks: tuple[int, int]) -> int:
-    zero, one = masks
-    return (rows & one).bit_count() - (rows & zero).bit_count()
-
-
-def _masked_weight(weight: PackedWeight, sensitivity: tuple[int, int]) -> PackedWeight:
-    from itertools import zip_longest
-
-    from .graded_credit import PackedWeight
-
-    negative, positive = sensitivity
-    wishes = tuple(zip_longest(weight.negative, weight.positive, fillvalue=0))
-    return PackedWeight(
-        tuple((a & positive) | (b & negative) for a, b in wishes),
-        tuple((b & positive) | (a & negative) for a, b in wishes),
-    )
-
-
-def _unit_contributions(cell: DenseReceiver, signals, full_mask: int, adjacent, wishes) -> tuple[int, ...]:
-    zero, one = wishes
-    states = tuple(_masked_signs(zero, one, sensitivity) for sensitivity in adjacent)
-    if not any(n or p for n, p in states):
-        return (0,) * cell.mixer_bits
-    # Use a paired reduction only for constants. Different table bits in
-    # identities and negations refer to different frozen contribution states.
-    if cell.centered_offset is not None:
-        return _centered_contributions(cell, signals, full_mask, states, _signed_sum)
-    totals = tuple(_signed_sum(full_mask, state) for state in states)
-    evidence = []
-    for source, code in zip(cell.sources, cell.mixer_codes, strict=True):
-        rows = signals[source]
-        lower = code & 1
-        higher = code >> 1
-        one_evidence = _signed_sum(rows, states[higher])
-        zero_evidence = totals[lower] - one_evidence if lower == higher else _signed_sum(
-            rows ^ full_mask, states[lower],
-        )
-        evidence.extend((zero_evidence, one_evidence))
-    return tuple(evidence)
-
-
-def _weighted_contributions(cell: DenseReceiver, signals, full_mask: int, adjacent, weight) -> tuple[int, ...]:
-    from .graded_credit import _weighted_popcount
-
-    states = tuple(_masked_weight(weight, sensitivity) for sensitivity in adjacent)
-    packed = tuple(
-        tuple((1 << place, p) for place, p in enumerate(state.positive) if p)
-        + tuple((-(1 << place), n) for place, n in enumerate(state.negative) if n)
-        for state in states
-    )
-    if not any(packed):
-        return (0,) * cell.mixer_bits
-
-    def total(rows, state):
-        return sum(scale * (rows & plane).bit_count() for scale, plane in state)
-
-    if cell.centered_offset is not None:
-        return _centered_contributions(cell, signals, full_mask, packed, total)
-    totals = tuple(
-        _weighted_popcount(full_mask, state.positive) - _weighted_popcount(full_mask, state.negative)
-        for state in states
-    )
-    evidence = []
-    for source, code in zip(cell.sources, cell.mixer_codes, strict=True):
-        rows = signals[source]
-        lower = code & 1
-        higher = code >> 1
-        one_evidence = total(rows, packed[higher])
-        zero_evidence = totals[lower] - one_evidence if lower == higher else total(rows ^ full_mask, packed[lower])
-        evidence.extend((zero_evidence, one_evidence))
-    return tuple(evidence)
-
-
-def _centered_contributions(cell, signals, full_mask, states, reduce_state) -> tuple[int, ...]:
-    # Setting a unary table entry to one raises the centered count on
-    # that input pattern and lowers it on the complementary pattern.
-    # The original bit decides which adjacent count difference applies.
-    evidence = []
-    for source, code in zip(cell.sources, cell.mixer_codes, strict=True):
-        rows = signals[source]
-        complement = rows ^ full_mask
-        lower = code & 1
-        higher = code >> 1
-        evidence.append(reduce_state(complement, states[lower]) - reduce_state(rows, states[1 - lower]))
-        evidence.append(reduce_state(rows, states[higher]) - reduce_state(complement, states[1 - higher]))
-    return tuple(evidence)
-
-
-def dense_evidence(
-    cell: DenseReceiver, signals: Sequence[int], frozen: DenseTrace, full_mask: int,
-    *, preferences: tuple[int, int] | None = None, weight: PackedWeight | None = None,
-    metrics: DenseMetrics | None = None,
-) -> tuple[int, ...]:
-    """Fit both adjustable families using the same fixed counts and wishes."""
-    if (preferences is None) == (weight is None):
-        raise ValueError("supply either ternary preferences or signed fitting weights")
-    informed = any(preferences) if weight is None else bool(weight.positive or weight.negative)
-    if not informed:
-        return (0,) * cell.adjustable_bits
-    contribution = ()
-    if cell.train_mixer:
-        adjacent = _shared_sensitivity(frozen, metrics)
-        stamp = process_time() if metrics is not None else 0.0
-        if weight is None:
-            contribution = _unit_contributions(cell, signals, full_mask, adjacent, preferences)
-        else:
-            contribution = _weighted_contributions(cell, signals, full_mask, adjacent, weight)
-        if metrics is not None:
-            metrics.contribution_cpu_seconds += process_time() - stamp
-            metrics.contribution_entries += len(contribution)
-    if not cell.train_activation:
-        return contribution
-
-    stamp = process_time() if metrics is not None else 0.0
-    activation = activation_evidence(frozen, cell.activation_bits, preferences=preferences, weight=weight)
-    if metrics is not None:
-        metrics.activation_cpu_seconds += process_time() - stamp
-    return contribution + activation
-
-
-def activation_evidence(
-    frozen: DenseTrace, bits: int, *, preferences: tuple[int, int] | None = None,
-    weight: PackedWeight | None = None,
-) -> tuple[int, ...]:
-    """Reduce fitting evidence against the supplied occupied count addresses."""
-    activation = [0] * bits
-    if weight is None:
-        for score, rows in frozen.occupied:
-            activation[score] = _signed_sum(rows, preferences)
-    else:
-        from .graded_credit import _weighted_popcount
-
-        for score, rows in frozen.occupied:
-            activation[score] = _weighted_popcount(rows, weight.positive) - _weighted_popcount(rows, weight.negative)
-    return tuple(activation)
 
 
 def masked_hamming(cell: DenseReceiver, input_word: int) -> int:

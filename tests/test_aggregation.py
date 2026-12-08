@@ -1,7 +1,6 @@
 from itertools import product
 from random import Random
 import unittest
-from unittest.mock import patch
 
 from lrp.aggregation import (
     count_planes,
@@ -11,42 +10,6 @@ from lrp.aggregation import (
     threshold_mask,
 )
 from lrp.bitvectors import batch_mask, pack
-from lrp.credit import consensus_credit
-from lrp.program import Cell, Program, Threshold, forward
-
-
-def scalar_request_masks(program, rows, targets, observations):
-    """Intervene locally on a scalar trace, then combine all consumers' requests."""
-    packed = [[0, 0] for _ in range(program.n_inputs + len(program.cells))]
-    for index, row in enumerate(rows):
-        def output(cell, source_to_force=None, value=0):
-            inputs = [value if source == source_to_force else signals[source] for source in cell.sources]
-            if isinstance(cell, Threshold):
-                return int(sum(inputs) >= cell.threshold)
-            address = sum(bit * 2 ** slot for slot, bit in enumerate(inputs))
-            return (cell.table >> address) & 1
-
-        signals = list(row)
-        for cell in program.cells:
-            signals.append(output(cell))
-        keep = 1 << index
-        requests = [set() for _ in signals]
-        for signal, target, observation in zip(program.outputs, targets, observations, strict=True):
-            if observation & keep:
-                requests[signal].add(int(bool(target & keep)))
-        for signal, cell in reversed(list(enumerate(program.cells, program.n_inputs))):
-            desired = requests[signal]
-            if len(desired) != 1:
-                continue
-            wanted = next(iter(desired))
-            for source in set(cell.sources):
-                zero, one = output(cell, source, 0), output(cell, source, 1)
-                if zero != one:
-                    requests[source].add(int(one == wanted))
-        for signal, desired in enumerate(requests):
-            if len(desired) == 1:
-                packed[signal][next(iter(desired))] |= keep
-    return tuple(tuple(pair) for pair in packed)
 
 
 class AggregationTests(unittest.TestCase):
@@ -107,37 +70,3 @@ class AggregationTests(unittest.TestCase):
             self.assertEqual(following & ~previous, 0)
         for index, row in enumerate(rows):
             self.assertEqual(tuple(signal >> index & 1 for signal in encoding), tuple(sum(row) >= t for t in thresholds))
-
-    def test_threshold_requests_follow_scalar_credit_in_mixed_dag(self):
-        group = (3, 4, 5)
-        program = Program(3, (
-            Cell(2, (0,)), Cell(2, (1,)), Cell(0, (2,)),
-            Threshold(group, 1), Threshold(group, 1), Threshold(group, 2),
-            Threshold((6, 8), 1), Cell(6, (2, 3)),
-        ), (6, 7, 8, 9, 10, 6))
-        rng = Random(762)
-        rows = [tuple(rng.randrange(2) for _ in range(3)) for _ in range(67)]
-        size = len(rows)
-        inputs = tuple(pack(column) for column in zip(*rows))
-        targets = tuple(rng.getrandbits(size) for _ in program.outputs)
-        observations = tuple(rng.getrandbits(size) for _ in program.outputs)
-        counts = {}
-        with patch("lrp.program.count_planes", wraps=count_planes) as count:
-            trace = forward(program, inputs, size, aggregation_cache=counts)
-            cached = consensus_credit(program, trace, targets, size, observations, aggregation_cache=counts)
-            self.assertEqual(count.call_count, 2)
-        self.assertEqual(cached, consensus_credit(program, trace, targets, size, observations))
-        self.assertEqual(cached, scalar_request_masks(program, rows, targets, observations))
-
-    def test_conflicting_threshold_requests_are_resolved_after_all_consumers(self):
-        # Distinct sources may have identical traces. Duplicate consumers are
-        # distinct nodes, and all of them contribute requests before consensus.
-        program = Program(2, (Threshold((0, 1), 1),) * 3, (2, 3, 4))
-        inputs = (0b1001, 0b1001)
-        trace = forward(program, inputs, 4)
-        self.assertEqual(trace[2:], (0b1001,) * 3)
-        observed = (0b0010, 0b1111, 0b1111)
-        self.assertEqual(
-            consensus_credit(program, trace, (0, 15, 15), 4, observed)[:2],
-            ((0, 0b0100), (0, 0b0100)),
-        )

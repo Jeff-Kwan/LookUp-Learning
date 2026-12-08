@@ -1,5 +1,9 @@
 # Research figures
 
+- [Step 11 shallow](step11-curves-w32-d1-e5.png), [width 128](step11-curves-w128-d1-e5.png),
+  and [two-bank](step11-curves-w32-d2-e5.png) learning trajectories are rendered by the
+  [active trajectory tool](../../../experiments/step11_curves.py).
+
 - [Step 10.7 precision and allocation](step107-precision-allocation.png) and [depth and composition](step107-depth-composition.png) index the Step 10.7 trajectory figures.
 - [Step 10.6 greedy curves](step106-greedy-curves.png) and [reconciliation curves](step106-reconciliation-curves.png) show the learning trajectories indexed by the Step 10.6 report.
 - `step10-screening-curves.png` plots the fixed training-probe and validation loss for the one-transform activation and parameter-family panel.
@@ -9,5 +13,4 @@
 
 The [Step 10 report](../step10-dense-programmable-transformations.md) and
 [Step 10.5 report](../step10-5-dense-graded-adaptation.md) identify the conditions and checkpoints.
-The [Step 10 renderer](../../../experiments/step10_curves.py) and
-[Step 10.5 renderer](../../../experiments/step105_curves.py) read the run archives and write the figures.
+The Step 10 and 10.5 renderers are available in their [historical checkouts](../README.md#historical-checkout).

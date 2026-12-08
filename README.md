@@ -1,22 +1,21 @@
 # Lookup–Routing–Popcount
 
-Boolean Learning implements discrete programs with variable-arity Boolean
-lookup tables, fixed count encoders, and XOR operations. It includes packed
-execution, ternary and signed path credit, static operand selectors,
-integer inertia, joint table-and-selector updates, and dense
-unary lookup, count, and activation receivers. The MNIST drivers
-support single-epoch sweeps and checkpointed continuation.
+Boolean Learning implements discrete programs with packed Boolean lookup
+tables, count encoders, thresholds, and XOR. Its NumPy learner trains dense
+unary-lookup/count/threshold banks and a sparse LUT-3 classifier with bounded
+FP32 finite-intervention credit, ordinary historical pressure, and
+simultaneous executable updates.
 
 | Path | Contents |
 | --- | --- |
-| [`lrp/`](lrp/README.md) | Execution, learning, data encoding, and model files |
-| [`tests/`](tests/README.md) | Correctness checks and the historical replay fixture |
+| [`lrp/`](lrp/README.md) | Execution, synthesis, learning, data encoding, and model files |
+| [`tests/`](tests/README.md) | Active correctness checks |
 | [`examples/`](examples/README.md) | Small executable programs, local fitting, and packed execution benchmarks |
-| [`experiments/`](experiments/README.md) | MNIST command-line drivers and machine-readable outputs |
-| [`docs/`](docs/README.md) | Research synthesis and step report index |
+| [`experiments/`](experiments/README.md) | MNIST runners, checkpoint tools, and outputs |
+| [`docs/`](docs/README.md) | Research reports and quest syntheses |
 | [`pyproject.toml`](pyproject.toml) | Package metadata and build configuration |
 
-Use Python 3.11 or newer. From the repository root, import `lrp` directly or
-install it with `python -m pip install .`. See the [experiment inventory](experiments/README.md)
-for MNIST commands and the [report index](docs/reports/README.md) for historical
-checkouts.
+Use Python 3.11 or newer. Install the package with `python -m pip install .`
+or include NumPy with `python -m pip install '.[mnist]'`. See the
+[experiment inventory](experiments/README.md) for commands and
+the [report index](docs/reports/README.md#historical-checkout) for historical tags.

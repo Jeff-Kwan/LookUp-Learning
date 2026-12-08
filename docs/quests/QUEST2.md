@@ -584,3 +584,119 @@ consistently useful while preserving the paths through which they
 learn.
 
 [Step 10.7 report](../reports/step10-7-methodological-consolidation.md)
+
+## Step 11 — Judge the computation a receiver could replace
+
+### Move from searching eligible edits to testing executable behavior
+
+Step 10.7 left us with an efficient and reproducible discrete learner.
+Its later banks could train when identity or shortcut paths preserved
+credit, yet the strongest four-bank configuration mostly used the
+persistent path. Starting another architecture comparison would have
+left a more basic question unanswered. Given a receiver's existing
+inputs and signed downstream evidence, what useful changes can the
+learner discover and act on?
+
+We kept the previous learner as a tagged reference, reduced the active
+code to its FP32 bounded-credit path, and reproduced the three
+five-epoch baseline executables and pressures exactly. We then used one
+frozen behavioral objective for every candidate. A truth-table edit,
+a coordinated change to several unary tables, or a threshold refit is
+scored by the change in Boolean receiver outputs weighted by the same
+signed credit. The weights express what the downstream circuit asks the
+receiver to do. Whether those requests will improve the full classifier
+remains a question for intervention replay and subsequent learning.
+
+### Separate search, eligibility, and the price of an encoding
+
+The old learner pays the remaining inertia cost per editable entry
+and only considers entries that already have enough isolated support.
+There are at least three ways this can miss a replacement. Greedy can
+choose poorly among eligible edits. Eligibility can exclude an entry
+needed for a worthwhile group. The full group can also be too expensive
+despite having useful behavior. The exact eight-input oracle separated
+those cases on identical frozen subspaces.
+
+Across 72 groups sampled from fresh, trained, and deeper MNIST states,
+48 had a replacement with positive unpenalized gain. Additive bit cost
+eliminated positive utility in 35 of those groups. Eligibility hid four
+more positive penalized optima, all near the head of a collapsed
+four-bank network. Greedy search among eligible edits had measurable
+regret in two groups. The experiment shifted the diagnosis away from
+the order of ordinary greedy choices toward affordability and the
+available route for credit. It also showed that context matters. Later
+receivers in the collapsed circuit could still receive strong wishes
+while upstream receivers received almost no evidence.
+
+### Distinguish a small edit from a small change in computation
+
+Some multi-entry alternatives changed fewer outputs than single-entry
+edits. On the frozen probes, the number of changed receiver outputs
+predicted downstream vote movement on a separate batch better than
+parameter Hamming distance. Positive local gain itself transferred
+less reliably. Of 48 free optima with positive local gain, 45 lowered
+the full classifier's cross-entropy on the synthesis batch and only 21
+lowered it on the independent batch. One combination of six individually
+useful alternatives improved synthesis CE and worsened independent CE.
+This gives separate roles to functional distance, exact local gain and
+the empirical value of a composed update.
+
+Count-directed generation exploited continuous variation in the
+integer count while keeping proposals and execution discrete. A step
+toward the requested side of a threshold can count as progress for
+generating a proposal when the Boolean output is still insensitive.
+The selected prefix must then earn its gain using the actual thresholded
+outputs. With the old bit cost this recovered a useful coordinated
+change in the collapsed model and gave little improvement to ordinary
+shallow runs. Dropping the cost accelerated all three shallow runs
+at first. All three later lost accuracy in at least one epoch. A fixed
+movement penalty restrained the turnover in the matched seed-42 control
+and did not yield a better final CE than ordinary greedy.
+
+### Change the operating point and test what deeper computation contributes
+
+The threshold is the part of this synthesis problem we can solve
+analytically. Grouping signed evidence by count gives the exact score
+for every threshold from one suffix scan. Fitting the threshold alone
+could recover sensitivity in a frozen saturated bank with useful
+downstream wishes. It was also a weak training system with fixed mixers.
+Pairing the refit with ordinary greedy mixing gave the most reliable
+learning benefit in this step. Across three shallow seeds it reduced
+mean five-epoch validation cross-entropy from 0.9103 to 0.8861. The
+comparison at width 128 produced only a small CE improvement and a
+slight loss in accuracy for about twice the training CPU.
+
+The two-bank identity pair sharpened what we mean by useful depth.
+Greedy plus threshold raised seed-42 validation accuracy from 82.54%
+to 85.14%. Restoring the second bank to its initial behavior lowered
+the combined learner's accuracy by 0.28 points, compared with 3.90
+points in the greedy control. Changing the operating point helped
+the complete learner while reducing its reliance on learned changes
+in the second bank. This extends the earlier distinction between
+maintaining a usable pathway and synthesizing useful computation
+along it.
+
+### Keep history attached to a specific proposal and measure the cost of doing so
+
+Step 10.6 taught us that discarding history hurts. Step 11 found a
+case where the same coordinated proposal improved the full classifier
+over eight later batches while its individual entries remained below
+the ordinary inertia threshold. The tested proposal-memory control
+therefore retained one anchored rewrite per receiver until its repeated
+gain justified commitment or fell to zero. On the shallow learning
+task it held almost 29 of 32 receivers pending on an average batch and
+finished at 76.78%, below 84.14% for immediate count rewriting. A
+persistent function can be worth recognizing. Holding an unproductive
+proposal can also consume the receiver's opportunity to adapt as
+the rest of the circuit learns.
+
+We consolidate on ordinary FP32 bounded credit and greedy pressure
+as the default, with operating-point refitting as the supported
+extension. The Programmable Lottery Hypothesis now has to account
+for reachable computations as well as representable ones. A useful
+subprogram needs a route for evidence, an affordable synthesis
+procedure, and replacements whose benefits transfer to the rest of
+the circuit and to new examples. Maintaining those conditions together
+is still the central difficulty in scaling the learner.
+
+[Step 11 report](../reports/step11-computational-rewrite-synthesis.md)

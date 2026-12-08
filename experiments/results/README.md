@@ -1,5 +1,18 @@
 # Experiment output files
 
+## Step 11 MNIST
+
+- [Equivalence](step11-equivalence.json), [exact receiver oracle](step11-oracle.json.gz),
+  and [frozen rewrite probe](step11-rewrite-probe.json.gz) contain diagnostic records.
+- [Baseline](step11-baseline.json.gz), [structured rewrites](step11-rewrites.json.gz),
+  [thresholds](step11-thresholds.json.gz), [pending rewrites](step11-pending.json.gz), and [seed confirmations](step11-confirmation.json.gz)
+  contain one-bank training records.
+- [Width and composition](step11-composition.json.gz) and [restorations](step11-restoration.json.gz)
+  contain the targeted architecture records.
+- [Trajectory data](step11-curves.json.gz) collects normalized run records.
+- [Executables](step11-models/README.md) and [optimizer checkpoints](step11-checkpoints/README.md)
+  index fitted model and optimizer files.
+
 ## Step 10.7 MNIST
 
 - [FP32 and FP64](step107-precision.json.gz), [greedy and ranked prefix](step107-prefix.json.gz), [credit by depth](step107-depth.json.gz), [initialization](step107-initialization.json.gz), and [identity credit](step107-identity-credit.json.gz) index the matched seed-42 panels.
