@@ -180,3 +180,15 @@ def activation_moments(counts, weights, naddresses: int) -> tuple[np.ndarray, np
         first = _group_addresses(indices, fitting, naddresses)
         second = _group_addresses(indices, np.square(fitting), naddresses)
     return first, second
+
+
+def unary_address_reduce(inputs, cases):
+    """Reduce example × channel cases at the two visited unary addresses.
+
+    The result axes are case, channel, input, and address. Each address
+    is reduced directly so the complement is not obtained by subtraction.
+    """
+    features = np.asarray(inputs, dtype=np.float32)
+    visitation = np.concatenate((np.float32(1) - features, features), axis=1)
+    values = np.concatenate(cases, axis=1).T @ visitation
+    return values.reshape(len(cases), cases[0].shape[1], 2, features.shape[1]).transpose(0, 1, 3, 2)

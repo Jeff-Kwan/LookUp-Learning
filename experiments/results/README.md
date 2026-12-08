@@ -1,5 +1,21 @@
 # Experiment output files
 
+## Step 12.2 MNIST
+
+- [Supervision](step122-supervision.json.gz), [frozen calibration](step122-calibration.json),
+  and [calibrated greedy](step122-calibrated-reference.json.gz) index the ordinary controls.
+- [Pilot](step122-pilot.json.gz), [adaptation](step122-adaptation.json.gz), and
+  [directed comparisons](step122-directed.json.gz) index statistical and probabilistic conditions.
+- [Backward](step122-backward.json.gz), [initialization](step122-initialization.json.gz),
+  [batch size](step122-batches.json.gz), and [seed confirmation](step122-confirmation.json.gz) contain matched panels.
+- [Statistical continuation](step122-extended-statistical.json.gz) and
+  [absolute-pressure continuation](step122-extended-absolute.json.gz) contain the fifteen-epoch traces.
+- [Frozen controls](step122-frozen-controls.json.gz), [evidence history](step122-evidence.json.gz),
+  [composition restoration](step122-restoration.json.gz), and
+  [resume verification](step122-resume.json) contain read-only and correctness records.
+- [Plot data](step122-curves.json.gz), [executables](step122-models/README.md), and
+  [optimizer checkpoints](step122-checkpoints/README.md) index the remaining artifacts.
+
 ## Step 12.1 LCL verification
 
 - [Architecture equivalence](step121-equivalence.json) contains signatures from

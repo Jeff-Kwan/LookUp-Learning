@@ -228,7 +228,10 @@ def fit_dense(
         selection_cpu = process_time() - clock
         new_mix = mixer ^ mix_edits
         clock = process_time()
-        mixer_pressure, mix_clipped = _cap_and_reset(pending, mix_edits, threshold, threshold - 1 / 16)
+        margin = min(1 / 16, threshold / 512)
+        out_of_bounds = np.nextafter(np.float32(threshold), np.float32(0))
+        ceiling = min(threshold - margin, out_of_bounds)
+        mixer_pressure, mix_clipped = _cap_and_reset(pending, mix_edits, threshold, ceiling)
         inertia_cpu += process_time() - clock
 
     if activation_pressure is not None:

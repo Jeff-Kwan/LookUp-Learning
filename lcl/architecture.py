@@ -79,15 +79,31 @@ def midpoint_threshold(fan_in: int) -> int:
     return ((1 << (fan_in + 1)) - 1) ^ ((1 << midpoint) - 1)
 
 
+def _receiving_table(fan_in, receiving_init, random, transition_probability):
+    if receiving_init == "threshold":
+        return midpoint_threshold(fan_in)
+    if receiving_init == "random":
+        return random.getrandbits(fan_in + 1)
+    if receiving_init == "parity":
+        return sum(1 << k for k in range(1, fan_in + 1, 2))
+    bit = random.getrandbits(1)
+    table = bit
+    for count in range(1, fan_in + 1):
+        bit ^= random.random() < transition_probability
+        table |= bit << count
+    return table
+
+
 def build_programmable_classifier(
     n_inputs: int, hidden_widths: Sequence[int], classes: int, seed: int, *,
     train_mixer: bool = True, train_activation: bool = True, initialization: str = "random",
+    receiving_init: str = "threshold", transition_probability: float | None = None,
 ) -> Model:
-    """Initialize programmable count-LUT layers with midpoint receiving tables.
+    """Initialize programmable count-LUT layers with editable receiving tables.
 
     With identity initialization only the first mixer is random. Each later
-    mixer reads one matching feature and supplies constant contributions that
-    put the receiver immediately below or at the midpoint.
+    mixer reads one matching feature and supplies constant contributions
+    immediately below or at its midpoint; its receiving table is a threshold.
     """
     _require_int(n_inputs, "n_inputs")
     _require_int(classes, "classes")
@@ -99,23 +115,32 @@ def build_programmable_classifier(
         raise ValueError("initialization must be random or identity")
     if initialization == "identity" and len(set(widths)) > 1:
         raise ValueError("identity initialization requires matching hidden widths")
+    if receiving_init not in ("threshold", "random", "parity", "runs"):
+        raise ValueError("choose threshold, random, parity, or runs for receiving LUTs")
+    if receiving_init == "runs":
+        if transition_probability is None or not 0 < transition_probability <= 1:
+            raise ValueError("random runs require a transition probability in (0, 1]")
+    elif transition_probability is not None:
+        raise ValueError("transition probability is only used for random runs")
 
     mixers = Random(f"dense mixer {seed}")
     constants = Random(f"dense identity constants {seed}")
     output = Random(f"dense unary head {seed}")
+    receivers = Random(f"dense receiving LUTs {seed}")
     cells = []
     sources = tuple(range(n_inputs))
     for layer, width in enumerate(widths):
         fan_in = len(sources)
-        table = midpoint_threshold(fan_in)
         first = n_inputs + len(cells)
         for receiver in range(width):
             if layer and initialization == "identity":
                 other = [source for source in range(fan_in) if source != receiver]
                 ones = (fan_in + 1) // 2 - 1
                 mixer = (2 << (2 * receiver)) | sum(3 << (2 * source) for source in constants.sample(other, ones))
+                table = midpoint_threshold(fan_in)
             else:
                 mixer = mixers.getrandbits(2 * fan_in)
+                table = _receiving_table(fan_in, receiving_init, receivers, transition_probability)
             cells.append(DenseReceiver(sources, mixer, table, train_mixer, train_activation))
         sources = tuple(range(first, first + width))
     first_vote = n_inputs + len(cells)

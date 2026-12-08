@@ -823,3 +823,88 @@ future investigations. Step 12.1 verified execution, arithmetic, and
 continuation without starting a new training comparison.
 
 [Step 12.1 engineering report](../reports/step12-1-lcl-consolidation.md)
+
+## Step 12.2 — Let statistical support govern executable edits
+
+### Change the meaning of a count before changing the optimizer
+
+Step 12.1 made integer counts the raw inputs to a softmax and exposed
+a sharp change in the size of learning evidence. Step 12.2 asked
+whether an LCL classifier could use those counts directly as class
+evidence. Add-one smoothing gives every class positive probability,
+even when every vote is zero. A hidden-feature intervention still
+changes all affected classes together. Its exact loss difference is
+the terminal wish.
+
+The same frozen network made the numerical change visible. True-class
+output wishes were much smaller under count normalization, and the
+historical pressure threshold admitted no edit on the first 512-image
+probe. A frozen pooled calibration restored early eligibility, then
+the sustained run exposed almost the opposite problem. Many edits
+became affordable at once. The ordinary probabilistic control kept
+changing the mixer on a large scale and lost accuracy after a promising
+first epoch. Absolute pressure can require a different setting when
+the units change, and an accessible setting can still admit a set
+that interacts destructively.
+
+### Tie evidence to examples across the whole executable
+
+We expanded the corrected first and second moments from receiving
+tables to every programmable family. The mixer, receiving LUTs, and
+output all use the same criterion. A supported entry can commit when its
+current wish is favorable. The two moments retain direction and scale
+information even after many weak observations. Retaining them was
+consequential both ways. In a frozen assay, long history sustained
+opportunities that a fresh accumulator missed and blocked other
+candidates whose recent evidence was already strong.
+
+Fixed fan-out addition preserves the relative strength of additive
+wishes across the rows of a bank. In a matched two-bank run, its
+first-bank wishes were exactly one 128th of the raw additive ones.
+After rescaling, statistical eligibility and the sampled commitments
+were identical through 16 updates. This validates the numerical
+relationship on a safe sequential workload. It also clarifies why
+a fixed factor and per-example sensitive-consumer averaging answer
+different questions.
+
+### Separate a useful edit from a useful commitment schedule
+
+Thinning an eligible set reduces expected edit count and the probability
+that many particular edits land together. It did not resolve the
+calibrated absolute arm's large candidate populations. In one frozen
+replay, isolated changes helped the separate batch while their joint
+replacement harmed it.
+
+The statistical learner started with smaller eligible populations.
+On seed 42, deterministic support reached 84.62% after five epochs.
+One-in-64 commitment reached 82.02% with nearly the same cumulative
+edit count. What changed most was when the edits arrived. At batch
+512, increasing the probability to match nominal opportunities per
+example recovered most of the difference from batch 128 while using
+only 540 updates. This separates the example-level unit of evidence
+from the minibatch-level opportunity to install a change.
+
+A two-bank model with fixed fan-out relied materially on its second
+bank. Restoring its initial identity reduced validation accuracy from
+82.12% to 24.74%. Depth still changes the character of useful learning:
+the restored run exposes reliance on the fitted second bank even when
+the gain over an independently trained one-bank model is small.
+
+Across three circuit seeds, the deterministic statistical learner
+averaged 84.98%, compared with 82.06% at one-in-64 and 83.52% for the
+raw-softmax greedy reference. Count CE and raw CE scored the same
+learned programs differently. At fifteen epochs the selected
+deterministic run kept refining and reached 86.24% while the
+calibrated absolute-pressure run finished at 44.62%. Correlated
+random runs also gave a promising one-seed initialization outcome,
+with a final visited sensitivity close to midpoint despite many more
+transitions in the full table.
+
+Our current minimal learner therefore uses normalized count
+supervision, fixed fan-out evidence, and shared example-level
+statistical support. Deterministic commitment is the simplest tested
+rule with sustained results. Probabilistic commitment is still a
+way to change the timing of executable adaptation. Its value depends
+on how many changes qualify and how those changes interact.
+
+[Step 12.2 report](../reports/step12-2-minimal-lcl-learning.md)

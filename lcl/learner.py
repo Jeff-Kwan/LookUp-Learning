@@ -40,6 +40,7 @@ class ArrayUpdate:
     dense_results: tuple
     head_result: object
     timing: dict
+    entries: dict | None = None
 
 
 def _words(rows):
@@ -55,7 +56,42 @@ def prepare_batch(batch):
 class ArrayTrainer:
     """Execute and adapt a programmable model without repacking its hidden layers."""
 
-    def __init__(self, model, *, state=None, activation_states=None):
+    def __init__(
+        self, model, *, state=None, activation_states=None,
+        objective="raw", backward="sensitive", policy="greedy", threshold=None,
+        eta=1 / 64, seed=42, optimizer_state=None,
+    ):
+        if objective not in ("raw", "count"):
+            raise ValueError("choose raw or count supervision")
+        if backward not in ("sensitive", "fanout", "additive"):
+            raise ValueError("choose sensitive, fanout, or additive backward evidence")
+        if policy not in ("greedy", "ordinary", "statistical"):
+            raise ValueError("choose greedy, ordinary, or statistical adaptation")
+        if threshold is None:
+            threshold = 4 if policy == "statistical" else INERTIA_THRESHOLD
+        with np.errstate(over="ignore", under="ignore"):
+            threshold = np.float32(threshold)
+        if not np.isfinite(threshold) or threshold <= 0:
+            raise ValueError("the adaptation threshold must be positive and finite in FP32")
+        if policy == "greedy" and optimizer_state is not None:
+            raise ValueError("greedy adaptation uses ordinary pressure in the snapshot")
+        if policy != "greedy" and activation_states is not None:
+            raise ValueError("global adaptation has its own memory for every LUT family")
+        self.objective = objective
+        self.backward = backward
+        self.policy = policy
+        self.threshold = float(threshold)
+        self.adaptation = None
+        if policy != "greedy":
+            from .adaptation import GlobalAdaptation
+
+            self.adaptation = (
+                GlobalAdaptation(memory=policy, threshold=threshold, eta=eta, seed=seed)
+                if optimizer_state is None else GlobalAdaptation.from_payload(optimizer_state)
+            )
+            if (self.adaptation.memory != policy or self.adaptation.threshold != np.float32(threshold)
+                    or self.adaptation.eta != eta):
+                raise ValueError("global adaptation state differs from the requested settings")
         self.model = model
         program = model.program
         if state is not None and state.program != program:
@@ -142,20 +178,41 @@ class ArrayTrainer:
     def backward_credit(self, frozen, terminal):
         fitting = [terminal]
         for downstream in reversed(frozen.banks[1:]):
-            fitting.append(fit_credit(*dense_backward(downstream, fitting[-1])))
+            numerator, mass = dense_backward(downstream, fitting[-1], sensitive_counts=self.backward == "sensitive")
+            if self.backward == "sensitive":
+                numerator = fit_credit(numerator, mass)
+            elif self.backward == "fanout":
+                numerator /= np.float32(downstream.outputs.shape[1])
+            fitting.append(numerator)
         return tuple(reversed(fitting))
 
-    def step(self, batch):
+    def step(self, batch, *, eta=None):
         inputs, labels = batch
         timing = {}
         start = process_time()
         frozen = self.forward(inputs, timing=timing)
         after_forward = process_time()
-        direct = self.head.direct(frozen.head, labels)
+        direct = self.head.direct(frozen.head, labels, self.objective)
         after_direct = process_time()
         terminal = self.head.backward(frozen.head, direct)
         after_terminal = process_time()
         fitting = self.backward_credit(frozen, terminal)
+        after_backward = process_time()
+
+        timing.update(
+            forward=after_forward - start,
+            direct_graded_credit=after_direct - after_forward,
+            terminal_credit=after_terminal - after_direct,
+            backward_graded=after_backward - after_direct,
+            body_backward=after_backward - after_terminal,
+        )
+        if self.adaptation is not None:
+            return self._global_step(frozen, fitting, direct, timing, eta)
+        if eta is not None:
+            raise ValueError("an update probability is only used for global adaptation")
+        return self._greedy_step(frozen, fitting, direct, timing)
+
+    def _greedy_step(self, frozen, fitting, direct, timing):
         after_backward = process_time()
 
         states = (None,) * len(self.banks) if self.activation_states is None else self.activation_states
@@ -182,10 +239,10 @@ class ArrayTrainer:
                                                             strict=True):
             proposals.append(fit_dense(
                 trace.inputs, trace.counts, bank.mixer, bank.activation, fitted, g_mix, g_act,
-                bank.mixer_pressure, bank.activation_pressure, threshold=INERTIA_THRESHOLD,
+                bank.mixer_pressure, bank.activation_pressure, threshold=self.threshold,
                 activation_statistics=memory,
             ))
-        head = fit_entries(self.head_bits, g_head, self.head_pressure, threshold=INERTIA_THRESHOLD)
+        head = fit_entries(self.head_bits, g_head, self.head_pressure, threshold=self.threshold)
 
         # Every proposal is derived from the same frozen trace before any shape changes.
         if self.activation_states is not None:
@@ -194,11 +251,6 @@ class ArrayTrainer:
         self.banks = [BankState(p.mixer, p.activation, p.mixer_pressure, p.activation_pressure) for p in proposals]
         self.head_bits, self.head_pressure = head.bits, head.pressure
         timing.update(
-            forward=after_forward - start,
-            direct_graded_credit=after_direct - after_forward,
-            terminal_credit=after_terminal - after_direct,
-            backward_graded=after_backward - after_direct,
-            body_backward=after_backward - after_terminal,
             entry_evidence=after_evidence - after_backward,
             mixer_entry_evidence=mixer_cpu,
             activation_entry_evidence=activation_cpu,
@@ -206,6 +258,53 @@ class ArrayTrainer:
             optimizer=process_time() - after_evidence,
         )
         return ArrayUpdate(frozen, fitting, (*evidence, g_head), tuple(proposals), head, timing)
+
+    def _global_step(self, frozen, fitting, direct, timing, eta):
+        from .adaptation import mixer_moments, output_moments, receiving_moments
+
+        started = process_time()
+        families, evidence = {}, []
+        mixer_cpu = activation_cpu = 0.0
+        for index, (bank, trace, fitted) in enumerate(zip(self.banks, frozen.banks, fitting, strict=True)):
+            clock = process_time()
+            mixer = None
+            if bank.mixer_pressure is not None:
+                mixer = mixer_moments(trace, fitted)
+                families[f"bank{index}.mixer"] = (bank.mixer, mixer)
+            after_mixer = process_time()
+            receiving = None
+            if bank.activation_pressure is not None:
+                receiving = receiving_moments(trace, fitted, bank.activation.shape[1])
+                families[f"bank{index}.receiving"] = (bank.activation, receiving)
+            mixer_cpu += after_mixer - clock
+            activation_cpu += process_time() - after_mixer
+            evidence.append((mixer, receiving))
+        head_started = process_time()
+        head_evidence = output_moments(frozen.head, direct)
+        families["head"] = (self.head_bits, head_evidence)
+        after_evidence = process_time()
+        entries = self.adaptation.step(families, eta=eta)
+
+        # The adapter has proposed all families from one trace. Publish each
+        # replacement only after all evidence and Bernoulli draws are complete.
+        updated_banks = []
+        for index, bank in enumerate(self.banks):
+            mixer = entries.get(f"bank{index}.mixer")
+            receiving = entries.get(f"bank{index}.receiving")
+            updated_banks.append(replace(
+                bank, mixer=bank.mixer if mixer is None else mixer.bits,
+                activation=bank.activation if receiving is None else receiving.bits,
+            ))
+        self.banks = updated_banks
+        self.head_bits = entries["head"].bits
+        timing.update(
+            entry_evidence=after_evidence - started,
+            mixer_entry_evidence=mixer_cpu,
+            activation_entry_evidence=activation_cpu,
+            head_entry_evidence=after_evidence - head_started,
+            optimizer=process_time() - after_evidence,
+        )
+        return ArrayUpdate(frozen, fitting, (*evidence, head_evidence), (), entries["head"], timing, entries)
 
 
 def build_learner(*, input_bits=784, width=128, depth=1, classes=10, seed=42, initialization="random",

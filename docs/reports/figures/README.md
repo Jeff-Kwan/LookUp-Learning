@@ -1,5 +1,11 @@
 # Research figures
 
+- Step 12.2 [supervision](step122-supervision.png), [adaptation](step122-adaptation.png),
+  [initialization](step122-initialization.png), [batch dynamics](step122-batch-dynamics.png),
+  [composition](step122-composition.png), [continuation](step122-continuation.png), and
+  [seed confirmation](step122-confirmation.png) plots are rendered by the
+  [Step 12.2 trajectory tool](../../../experiments/step122_curves.py).
+
 - [Step 12 one-bank](step12-curves-w128-d1-e5.png) and [two-bank](step12-curves-w128-d2-e5.png)
   learning trajectories are rendered by the Step 12 trajectory tool at `step12-research`.
 

@@ -32,6 +32,7 @@ class UnaryDirect:
     labels: np.ndarray
     zero: np.ndarray
     one: np.ndarray
+    objective: str = "raw"
 
 
 class UnaryHead:
@@ -62,8 +63,8 @@ class UnaryHead:
         scores = unary_counts(current, matrix & 1, matrix >> 1).astype(np.int64, copy=False)
         return UnaryHeadTrace(current, scores, words)
 
-    def direct(self, trace, labels):
-        return UnaryDirect(*contribution_credit(trace.scores, labels))
+    def direct(self, trace, labels, objective="raw"):
+        return UnaryDirect(*contribution_credit(trace.scores, labels, objective), objective)
 
     def evidence(self, trace, direct):
         """Aggregate the correct class CE case at every feature entry."""
@@ -80,6 +81,18 @@ class UnaryHead:
         """Return exact feature interventions including simultaneous changes to all class scores."""
         words = trace.tables.reshape(self.classes, self.width)
         coefficients = (words >> 1).astype(np.int8) - (words & 1).astype(np.int8)
+        if direct.objective == "count":
+            # A forced score and its shifted total are bounded by width and
+            # classes*(width + 1), respectively. This also bounds products.
+            if 2 * self.classes * (self.width + 1) ** 2 > np.iinfo(np.int64).max:
+                raise OverflowError("feature intervention products must fit int64")
+            total_shift = coefficients.sum(axis=0, dtype=np.int64)
+            true_shift = coefficients[direct.labels]
+            a0 = trace.scores[np.arange(len(direct.labels)), direct.labels][:, None] + 1 - trace.features * true_shift
+            n0 = trace.scores.sum(axis=1, dtype=np.int64)[:, None] + self.classes - trace.features * total_shift
+            numerator = n0 * true_shift - a0 * total_shift
+            denominator = a0 * (n0 + total_shift)
+            return np.log1p(np.divide(numerator, denominator, dtype=np.float32))
         rivals = direct.probabilities.copy()
         rivals[np.arange(len(direct.labels)), direct.labels] = 0
         # Work relative to the true class. Excluding its zero shift prevents
