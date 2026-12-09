@@ -37,6 +37,10 @@ training checks require NumPy.
   cover packed finite differences, objective and displacement bounds, and exact subcube analysis.
 - [`test_step126_learning.py`](test_step126_learning.py) and [`test_step126_repair.py`](test_step126_repair.py)
   cover synthetic teachers, soft count evidence, checkpoint continuation, and constructive repairs.
+- [`test_step127_behavior.py`](test_step127_behavior.py) and [`test_step127_refactor.py`](test_step127_refactor.py)
+  cover module algebra, compatibility, equivalent edits, address reachability, and neutral preservation.
+- [`test_step127_policies.py`](test_step127_policies.py) and [`test_step127_learning.py`](test_step127_learning.py)
+  cover commitment controls, behavioral moment semantics, and lossless synthetic run continuation.
 - [`step05_replay.json`](step05_replay.json) is a historical replay fixture.
   Its runner is available at `step05-research`.
 

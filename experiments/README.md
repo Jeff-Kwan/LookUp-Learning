@@ -5,6 +5,10 @@ input files in `data/mnist` or pass `--data-dir PATH` to the training driver.
 
 | Tool | Function |
 | --- | --- |
+| [`step127_behavior.py`](step127_behavior.py), [`step127_memory.py`](step127_memory.py) | Exact module and history replays on finite synthetic domains |
+| [`step127_policies.py`](step127_policies.py), [`step127_learning.py`](step127_learning.py) | Controlled serial, modular, elementary, and behavior-history learning |
+| [`step127_refactor.py`](step127_refactor.py) | Occupied-address, reachability, and one-time neutral-refactoring assays |
+| [`step127_figures.py`](step127_figures.py), [`step127_refactor_figures.py`](step127_refactor_figures.py) | Render learning, repair and preservation, and refactoring figures |
 | [`step126_tasks.py`](step126_tasks.py), [`step126_learning.py`](step126_learning.py) | Build synthetic targets and train or continue shallow LCL panels |
 | [`step126_geometry.py`](step126_geometry.py), [`step126_landscape.py`](step126_landscape.py) | Exact finite differences, subcube enumeration, and proposal replays |
 | [`step126_redundancy.py`](step126_redundancy.py), [`step126_repair.py`](step126_repair.py), [`step126_reference.py`](step126_reference.py) | Replication, numerical floors, program repair, and reference verification |

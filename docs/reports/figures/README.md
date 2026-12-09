@@ -1,5 +1,8 @@
 # Research figures
 
+- Step 12.7 [learning and cost](step127-learning.png), [observation controls](step127-observation.png), and [history controls](step127-memory.png) plot the adaptation trajectories.
+- Step 12.7 [refactoring](step127-refactor.png) and [repair](step127-repair.png) plot examined neighborhoods and continuations.
+
 - Step 12.6 [width learning](step126-width-learning.png), [cost dynamics](step126-cost-dynamics.png), [observation](step126-observation-dynamics.png), and [continuation](step126-continuation-dynamics.png) plot synthetic training panels.
 - Step 12.6 [natural geometry](step126-natural-geometry.png), [frontiers](step126-frontiers.png), [redundancy](step126-redundancy.png), and [repair](step126-repair.png) plot the frozen assays and repair trajectories.
 

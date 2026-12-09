@@ -1,5 +1,13 @@
 # Experiment output files
 
+## Step 12.7 behavior-centric learning
+
+- [Recurrence](step127-recurrence.json.gz) and [frozen geometry](step127-geometry.json.gz) contain reconstructive replays, compatibility, and modularity records.
+- [Elementary accessibility](step127-access.json.gz), [module learning](step127-modules.json.gz), [history comparisons](step127-memory.json.gz), and [frozen histories](step127-history-assay.json.gz) contain the primary learning and memory controls.
+- [Seed and width confirmations](step127-confirm.json.gz), [observation controls](step127-observation.json.gz), [module continuations](step127-module-continuation.json.gz), and [serial continuation](step127-serial-continuation.json.gz) contain follow-up trajectories.
+- [Effective capacity](step127-capacity.json.gz), [neutral refactoring](step127-refactor.json.gz), and [program repair](step127-repair.json.gz) contain the maintainability assays.
+- [Saved executables and optimizer checkpoints](step127-checkpoints/README.md) index the primary and continuation states.
+
 ## Step 12.6 synthetic learning
 
 - [Task specifications and teachers](step126-tasks/README.md) and [optimizer checkpoints](step126-checkpoints/README.md) index the finite domains and saved learning states.
