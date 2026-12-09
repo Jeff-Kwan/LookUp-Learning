@@ -33,6 +33,10 @@ training checks require NumPy.
 - [`test_step125_replay.py`](test_step125_replay.py) and [`test_step125_drift.py`](test_step125_drift.py)
   cover paired proposal replay, immutability, retained evidence cohorts, exact receiver decomposition,
   and leave-one-edit-out effects.
+- [`test_step126_geometry.py`](test_step126_geometry.py) and [`test_step126_landscape.py`](test_step126_landscape.py)
+  cover packed finite differences, objective and displacement bounds, and exact subcube analysis.
+- [`test_step126_learning.py`](test_step126_learning.py) and [`test_step126_repair.py`](test_step126_repair.py)
+  cover synthetic teachers, soft count evidence, checkpoint continuation, and constructive repairs.
 - [`step05_replay.json`](step05_replay.json) is a historical replay fixture.
   Its runner is available at `step05-research`.
 

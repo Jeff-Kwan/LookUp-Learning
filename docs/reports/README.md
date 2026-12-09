@@ -32,6 +32,7 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 12.3 Efficient Statistical Learning and Computational Composition](step12-3-efficient-learning-and-composition.md)
 - [Step 12.4 Boolean Learning Geometry, Shallow Scaling, and Compositional Learning](step12-4-boolean-learning-geometry.md)
 - [Step 12.5 Collective Learning Stability and Computational Interference](step12-5-collective-learning-stability.md)
+- [Step 12.6 Effective Smoothness and the Dynamics of Programmable Learning](step12-6-effective-smoothness.md)
 
 The [figure index](figures/README.md) links to the plots used in the reports.
 
@@ -60,6 +61,7 @@ outputs.
 Use `step10-research`, `step105-research`, `step106-research`, and
 `step107-research` for Steps 10 through 10.7. Use `step11-research` and `step12-research` for Steps 11 and 12.
 Use `step125-research` for Step 12.5.
+Use `step126-research` for Step 12.6.
 Use `step124-research`, `step123-research`, and `step122-research` for Steps 12.4, 12.3, and 12.2. Use `step121-research` for the LCL consolidation and
 `step121-architecture-reference` for its intermediate equivalence reference. Start with the matching
 report inside each checkout to access its source links and reproduce its commands.

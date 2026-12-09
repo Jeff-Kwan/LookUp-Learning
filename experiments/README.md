@@ -5,6 +5,10 @@ input files in `data/mnist` or pass `--data-dir PATH` to the training driver.
 
 | Tool | Function |
 | --- | --- |
+| [`step126_tasks.py`](step126_tasks.py), [`step126_learning.py`](step126_learning.py) | Build synthetic targets and train or continue shallow LCL panels |
+| [`step126_geometry.py`](step126_geometry.py), [`step126_landscape.py`](step126_landscape.py) | Exact finite differences, subcube enumeration, and proposal replays |
+| [`step126_redundancy.py`](step126_redundancy.py), [`step126_repair.py`](step126_repair.py), [`step126_reference.py`](step126_reference.py) | Replication, numerical floors, program repair, and reference verification |
+| [`step126_learning_figures.py`](step126_learning_figures.py), [`step126_geometry_figures.py`](step126_geometry_figures.py), [`step126_repair_figure.py`](step126_repair_figure.py) | Render the synthetic learning and frozen-study plots |
 | [`step125_capture.py`](step125_capture.py), [`step125_chronology.py`](step125_chronology.py) | Reconstruct reference runs and index minibatch and epoch checkpoints |
 | [`step125_replay.py`](step125_replay.py), [`step125_drift.py`](step125_drift.py) | Run read-only paired proposal replays, history comparisons, and finite receiver attribution |
 | [`step125_late_support.py`](step125_late_support.py) | Reconstruct and replay matched trained support-four states |

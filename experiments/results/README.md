@@ -1,5 +1,13 @@
 # Experiment output files
 
+## Step 12.6 synthetic learning
+
+- [Task specifications and teachers](step126-tasks/README.md) and [optimizer checkpoints](step126-checkpoints/README.md) index the finite domains and saved learning states.
+- [Width seed 42](step126-width-seed42.json.gz), [width confirmations](step126-width-confirmation.json.gz), [support and observation controls](step126-controls-seed42.json.gz), and [observation confirmations](step126-controls-confirmation.json.gz) contain training trajectories.
+- [Selected continuations](step126-learning-continuation.json.gz) and [wide triangle support control](step126-wide-triangle-H4.json.gz) contain extended learning trajectories.
+- [Primary landscape](step126-landscape.json.gz), [matched fit](step126-matched-fit-landscape.json.gz), [observation landscape](step126-observation-landscape.json.gz), [cycle replay](step126-cycle-landscape.json.gz), and [redundancy](step126-redundancy.json.gz) contain the frozen replays and numerical resolution records.
+- [Repair archive](step126-repair.json.gz), [repair checkpoints](step126-repairs/README.md), and [hard-label parity receipt](step126-hard-reference.json) index the repair and verification records.
+
 ## Step 12.5 MNIST
 
 - [Reference reconstruction](step125-collapse.json.gz) and [chronology](step125-chronology.json.gz) index reference metrics and captured checkpoints.

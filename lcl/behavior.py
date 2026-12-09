@@ -27,6 +27,18 @@ def _score_arrays(scores, labels):
     return scores, labels.astype(np.intp, copy=False)
 
 
+def _soft_score_arrays(scores, targets):
+    scores = _score_matrix(scores)
+    targets = np.asarray(targets)
+    if (targets.shape != scores.shape or targets.dtype.kind not in "fiu" or not np.isfinite(targets).all()
+            or np.any(targets < 0) or np.any(targets > 1)):
+        raise ValueError("soft supervision requires one probability distribution per score row")
+    weights = targets.astype(np.float32, copy=False)
+    if not np.allclose(weights.sum(axis=1), 1, rtol=0, atol=4 * np.finfo(np.float32).eps):
+        raise ValueError("soft target probabilities must sum to one")
+    return scores, weights
+
+
 def _shifted_exponents(scores):
     best = scores.max(axis=1)
     gaps = scores - best[:, None]
@@ -60,6 +72,11 @@ def class_probabilities(scores, objective="raw"):
 
 def cross_entropy(scores, labels, objective="raw"):
     """Return a loss per row in either of the two probability mappings."""
+    if objective == "count" and np.ndim(labels) == 2:
+        scores, targets = _soft_score_arrays(scores, labels)
+        masses, totals = _smoothed_counts(scores)
+        terms = np.log1p(np.divide(totals[:, None] - masses, masses, dtype=np.float32))
+        return (targets * terms).sum(axis=1, dtype=np.float32)
     scores, labels = _score_arrays(scores, labels)
     rows = np.arange(len(labels))
     if objective == "count":
@@ -85,6 +102,20 @@ def cross_entropy(scores, labels, objective="raw"):
 
 def contribution_credit(scores, labels, objective="raw"):
     """Shared CE cases for a current zero or one contribution in each class."""
+    if objective == "count" and np.ndim(labels) == 2:
+        scores, targets = _soft_score_arrays(scores, labels)
+        masses, totals = _smoothed_counts(scores)
+        total = totals[:, None]
+        rivals = total - masses
+        zero_true = np.log1p(np.divide(rivals, masses, dtype=np.float32) / (total + 1).astype(np.float32))
+        one_true = np.log1p(np.divide(rivals, np.maximum(masses - 1, 1), dtype=np.float32)
+                            / total.astype(np.float32))
+        zero_rival = -np.log1p(np.reciprocal(total.astype(np.float32)))
+        one_rival = -np.log1p(np.reciprocal((total - 1).astype(np.float32)))
+        other = np.float32(1) - targets
+        zero = targets * zero_true + other * zero_rival
+        one = np.where(scores > 0, targets * one_true + other * one_rival, np.float32(0))
+        return np.divide(masses, total, dtype=np.float32), targets, zero, one
     scores, labels = _score_arrays(scores, labels)
     rows = np.arange(len(labels))
     if objective == "count":

@@ -87,6 +87,8 @@ class UnaryHead:
             if 2 * self.classes * (self.width + 1) ** 2 > np.iinfo(np.int64).max:
                 raise OverflowError("feature intervention products must fit int64")
             total_shift = coefficients.sum(axis=0, dtype=np.int64)
+            if direct.labels.ndim == 2:
+                return self._soft_count_backward(trace, direct.labels, coefficients, total_shift)
             true_shift = coefficients[direct.labels]
             a0 = trace.scores[np.arange(len(direct.labels)), direct.labels][:, None] + 1 - trace.features * true_shift
             n0 = trace.scores.sum(axis=1, dtype=np.int64)[:, None] + self.classes - trace.features * total_shift
@@ -107,3 +109,14 @@ class UnaryHead:
                 change += masses[:, group] * _SHIFT[2 + direction * (value - true_coefficient)]
             signed = -direction * np.log1p(change)
         return np.clip(signed, -2, 2, out=signed)
+
+    def _soft_count_backward(self, trace, targets, coefficients, total_shift):
+        """Combine complete per-class force gains into one wish per observation."""
+        features = trace.features.astype(np.int64, copy=False)
+        n0 = trace.scores.sum(axis=1, dtype=np.int64)[:, None] + self.classes - features * total_shift
+        shifts = coefficients[None, :, :]
+        a0 = trace.scores[:, :, None] + 1 - features[:, None, :] * shifts
+        numerator = n0[:, None, :] * shifts - a0 * total_shift
+        denominator = a0 * (n0 + total_shift)[:, None, :]
+        gains = np.log1p(np.divide(numerator, denominator, dtype=np.float32))
+        return (targets[:, :, None] * gains).sum(axis=1, dtype=np.float32)

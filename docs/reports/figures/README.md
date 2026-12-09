@@ -1,5 +1,8 @@
 # Research figures
 
+- Step 12.6 [width learning](step126-width-learning.png), [cost dynamics](step126-cost-dynamics.png), [observation](step126-observation-dynamics.png), and [continuation](step126-continuation-dynamics.png) plot synthetic training panels.
+- Step 12.6 [natural geometry](step126-natural-geometry.png), [frontiers](step126-frontiers.png), [redundancy](step126-redundancy.png), and [repair](step126-repair.png) plot the frozen assays and repair trajectories.
+
 - Step 12.5 [collapse chronology](step125-chronology.png) and [paired training and validation](step125-training-validation.png) plot full-partition metrics.
 - Step 12.5 [global controls](step125-global-controls.png), [warm controls](step125-warm-controls.png),
   [continuations](step125-continuation.png), [seed confirmations](step125-confirmation.png),
