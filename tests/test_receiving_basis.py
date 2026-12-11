@@ -93,7 +93,7 @@ class ReceivingBasisTests(unittest.TestCase):
                     proposal[:, coefficient] ^= True
                     candidate = basis.decode(proposal)
                     np.testing.assert_array_equal(table ^ candidate, np.broadcast_to(masks[coefficient], table.shape))
-                    for i, (row, q) in enumerate(zip(counts, wishes, strict=True)):
+                    for row, q in zip(counts, wishes, strict=True):
                         for receiver in range(width):
                             s = row[receiver]
                             e = (int(candidate[receiver, s]) - int(table[receiver, s])) * float(q[receiver])

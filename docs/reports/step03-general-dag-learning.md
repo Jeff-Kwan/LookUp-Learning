@@ -9,7 +9,7 @@ proposals.
 
 ## Implementation and guarantees
 
-[Signed and consensus credit](../../lrp/dag_credit.py) consume a frozen
+Signed and consensus credit in `lrp/dag_credit.py` consume a frozen
 forward trace and return credit for every signal. Supervision can use one
 shared observation mask or one mask per declared output. A signal declared
 as an output can also receive credit from downstream consumers. Repeated
@@ -30,7 +30,7 @@ output's counterfactual difference then composes separately, and the
 global objective sums those differences. Reconvergence within an output
 invalidates that reasoning.
 
-For each frozen pattern, [weighted fitting](../../lrp/dag_credit.py) chooses
+For each frozen pattern, weighted fitting in `lrp/dag_credit.py` chooses
 one when the sum of signed evidence is positive and zero when it is
 negative. Ties preserve the existing entry. This minimizes the local
 linear surrogate because changing that one table entry from zero to one
@@ -41,7 +41,7 @@ LUT, since that cell's input pattern depends only on fixed upstream tables.
 A collection of these single-cell optima can interfere when installed
 simultaneously.
 
-The [multi-output oracle](../../lrp/dag_oracle.py) independently replays each
+The multi-output oracle in `lrp/dag_oracle.py` independently replays each
 cell forced low and high, then accumulates the per-row masked difference
 in errors over declared outputs. It uses the Step 2 intervention evaluator,
 and costs two replays per queried cell. Tests also compare it with independent
@@ -125,7 +125,7 @@ uses smaller graphs and accounts for initialization, fitting, and rescoring.
 
 ## Training design
 
-[The runner](../../experiments/step03_learning.py) compares signed and
+The runner `experiments/step03_learning.py` compares signed and
 consensus credit with layer-wise and full-program schedules. The same
 frozen trace supplies every fit in one update. Layer-wise training cycles
 through non-ancestral cuts from output toward input. The acceptance rule
@@ -306,7 +306,7 @@ does not establish an advantage from overparameterization.
 
 ## Reproduction
 
-Run from the repository root on Python 3.11 or later. The measured
+Run from the `step05-research` checkout on Python 3.11 or later. The measured
 runs used CPython 3.14.7 and an AMD EPYC 7B13 under Linux x86_64.
 All 80 tests passed on Python 3.12.3 and 3.14.7, including the
 54 original Step 1 and Step 2 tests.

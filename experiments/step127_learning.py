@@ -3,8 +3,7 @@
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, replace
-import gzip
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 import multiprocessing
 import os
@@ -20,7 +19,7 @@ import numpy as np
 
 from lcl.architecture import architecture_summary, load_model, model_to_payload, save_model
 
-from .io import write_report
+from .io import read_gzip_report, write_report
 from .step122_checkpoint import load_checkpoint, save_checkpoint
 from .step123_diagnostics import _adaptation_fingerprint
 from .step126_geometry import Interventions, flip_model, probability, total_variation
@@ -105,8 +104,7 @@ def panel(name):
 
 
 def _repair_records(results):
-    with gzip.open(results / "step126-repair.json.gz", "rt", encoding="utf-8") as stream:
-        records = json.load(stream)["runs"]
+    records = read_gzip_report(results / "step126-repair.json.gz")["runs"]
     return {row["configuration"]["case"]: row for row in records}
 
 
@@ -115,15 +113,16 @@ def _archived(results, path):
     return results / "step126-repairs" / Path(path).name
 
 
-def _configuration(case, results):
+def _configuration(case, results, repair_record):
     config = {**asdict(case), "name": case.name}
-    if case.source:
-        with (results / "step126-checkpoints" / case.source).open("rb") as stream:
-            config["source_sha256"] = sha256(stream.read()).hexdigest()
-    if case.repair:
-        old = _repair_records(results)[case.repair]
-        with _archived(results, old["starting_model"]).open("rb") as stream:
-            config["source_sha256"] = sha256(stream.read()).hexdigest()
+    source = None
+    if repair_record is not None:
+        source = _archived(results, repair_record["starting_model"])
+    elif case.source:
+        source = results / "step126-checkpoints" / case.source
+    if source is not None:
+        with source.open("rb") as stream:
+            config["source_sha256"] = file_digest(stream, "sha256").hexdigest()
     return config
 
 
@@ -230,7 +229,7 @@ def _actual_change(before, after, before_head, after_head, task, indices, isolat
 def run(case, exposures, results, destination, *, resume=False):
     task, start, state, adapter, repair, origin = _start(case, results)
     observed, unobserved = partition(task, case.regime)
-    config = _configuration(case, results)
+    config = _configuration(case, results, repair[3] if repair is not None else None)
     dataset = {"domain": task.specification(), "observed": observed.tolist(), "unobserved": unobserved.tolist(),
                "schedule": "step126", "first_fitting_offset_in_exposures": origin}
     previous = max(destination.glob(f"{case.name}-e*.npz"),
@@ -262,13 +261,15 @@ def run(case, exposures, results, destination, *, resume=False):
     trainer = StudyTrainer(model, mode=case.mode, history=case.history, threshold=case.threshold,
                            seed=case.seed, state=state, adaptation=adapter)
     current = trainer.forward(task.inputs)
-    initial_scores = StudyTrainer(start, threshold=case.threshold).forward(task.inputs).head.scores
-    initial_outcome = _score_outcome(initial_scores, task.targets) if repair else None
     if previous is None:
-        initial = _domain_metrics(task, initial_scores, observed, unobserved)
-        if repair:
-            initial["repair"] = _measurement(initial_outcome, initial_outcome, task.targets, repair[0])
+        initial = _domain_metrics(task, current.head.scores, observed, unobserved)
         seen[_digest(model)] = 0
+    if repair is not None:
+        initial_scores = (current.head.scores if previous is None else
+                          StudyTrainer(start, threshold=case.threshold).forward(task.inputs).head.scores)
+        initial_outcome = _score_outcome(initial_scores, task.targets)
+        if previous is None:
+            initial["repair"] = _measurement(initial_outcome, initial_outcome, task.targets, repair[0])
 
     def persist(exposure):
         path = destination / f"{case.name}-e{exposure:03}.npz"

@@ -60,7 +60,7 @@ class BehaviorPolicyTests(unittest.TestCase):
                 u = learner.step((task.inputs, task.targets))
                 current = learner.forward(task.inputs).head.scores
                 np.testing.assert_array_equal(u.after_scores, current)
-                for name, fit in u.entries.items():
+                for fit in u.entries.values():
                     self.assertFalse(np.any(fit.accepted & ~fit.eligible))
                     self.assertTrue(np.all(fit.moments.squared[fit.accepted] == 0))
                 if u.accepted_keys:

@@ -606,7 +606,7 @@ remain separate questions.
 
 ## J. Reproduction and limitations
 
-Run from the repository root. The measured machine was Linux x86-64 with
+Run from the `step09-research` checkout. The measured machine was Linux x86-64 with
 four logical AMD EPYC 7B13 CPUs. The experiments used Python 3.14.7 and
 the standard-library packed integer kernels. Linux RSS is reported per
 worker process. Core correctness was checked with the same 142-test

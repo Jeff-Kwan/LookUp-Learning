@@ -6,9 +6,9 @@ fixed inputs and supplied labels.
 
 The substrate implements all 256 three-input LUTs, topologically ordered
 routing, forward traces, masked Hamming loss, exact local fitting, and small
-Boolean dataset utilities. The [package inventory and public API](../../lrp/README.md)
-describe the interfaces. The [test inventory](../../tests/README.md) and
-[example inventory](../../examples/README.md) locate the verification code.
+Boolean dataset utilities. In `step05-research`, `lrp/README.md` describes
+the interfaces, and `tests/README.md` and `examples/README.md` locate the
+verification code. [Historical checkout guide](README.md#historical-checkout)
 
 Program configurations are immutable, and forward execution retains every
 intermediate signal. The fitter chooses the majority label for each input
@@ -56,7 +56,7 @@ The fitting guarantee applies to one LUT with fixed input signals and supplied l
 
 ## Reproduction
 
-Run from the repository root with Python 3.11 or newer.
+Run from the `step05-research` checkout with Python 3.11 or newer.
 
 ```sh
 python -m unittest discover -s tests -v

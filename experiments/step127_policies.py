@@ -92,12 +92,7 @@ class StudyUpdate(ArrayUpdate):
     selection: dict | None = None
     proposed_keys: tuple = ()
     accepted_keys: tuple = ()
-    before_scores: np.ndarray | None = None
     after_scores: np.ndarray | None = None
-
-    @property
-    def masks(self):
-        return {name: fit.accepted for name, fit in self.entries.items()}
 
 
 def _tables(trainer, banks=None, head_bits=None):
@@ -274,9 +269,6 @@ class StudyTrainer(ArrayTrainer):
     def behavior_history(self):
         return self.adaptation.behavior
 
-    def behavior_payload(self, *, arrays=True):
-        return None if self.behavior_history is None else self.behavior_history.to_payload(arrays=arrays)
-
     def _observe(self, inputs, fitting, families):
         fits = {}
         advanced_history = self.behavior_history
@@ -438,5 +430,4 @@ class StudyTrainer(ArrayTrainer):
             **_correction_counts(keys, units, delta, hidden),
         }
         return StudyUpdate(trace, fitting, evidence, (), entries[_HEAD], timing, entries, selection=selection,
-                           proposed_keys=proposed_keys, accepted_keys=accepted_keys, before_scores=scores,
-                           after_scores=after_scores)
+                           proposed_keys=proposed_keys, accepted_keys=accepted_keys, after_scores=after_scores)

@@ -944,7 +944,7 @@ separately from training. Different sweep concurrency affects wall
 time. The learned executable and pressure state agreed in the
 resume test and in the exact single-layer graded parity controls.
 
-Run from the repository root with the four MNIST IDX gzip files in
+Run from the `step105-research` checkout with the four MNIST IDX gzip files in
 `data/mnist`. The training runners read the original training
 partition only. The official test images and labels were held out.
 Python's standard library suffices for the learner and probes.

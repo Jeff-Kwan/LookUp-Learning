@@ -620,7 +620,7 @@ body. That distinction remains open under uniform operand sampling.
 
 ## L. Reproduction and limitations
 
-Run from the repository root. Python 3.11 or newer is required.
+Run from the `step08-research` checkout. Python 3.11 or newer is required.
 NumPy is an optional preprocessing aid; all execution, backward
 merging and training use packed Python integers.
 

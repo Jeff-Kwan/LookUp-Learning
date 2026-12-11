@@ -7,14 +7,15 @@ targets can require a function of inputs unavailable to the LUT being fitted.
 
 ## Implementation
 
-[Individual and inverse credit](../../lrp/credit.py) expose packed interventions,
+Individual and inverse credit in `lrp/credit.py` expose packed interventions,
 individual cost masks and preferences, a tree reverse traversal, and nearest
-inverse lookup. [Joint credit](../../lrp/joint.py) exposes bounded enumeration
+inverse lookup. Joint credit in `lrp/joint.py` exposes bounded enumeration
 and factorized tree inference for a mutually non-ancestral cut.
-[Parameter learning](../../lrp/learning.py) exposes frozen-trace fitting,
+Parameter learning in `lrp/learning.py` exposes frozen-trace fitting,
 immutable table replacement, and exact one- and two-LUT neighborhood search.
 All use Step 1's signal indexing, packed bit order, LUT execution, and local
-fitter. The [package inventory](../../lrp/README.md) lists the interfaces.
+fitter. The package inventory in `lrp/README.md` lists the interfaces in
+`step05-research`. [Historical checkout guide](README.md#historical-checkout)
 
 ## Individual credit
 
@@ -323,7 +324,7 @@ activation-to-parameter gap before adding deeper programs.
 
 ## Reproduction
 
-Use the following commands from the repository root. Execution and experiments
+Use the following commands from the `step05-research` checkout. Execution and experiments
 use the Python standard library. All 54 tests passed on CPython 3.12.3 and
 3.14.7, including all 30 Step 1 tests. The experiments ran with CPython
 3.14.7 on an AMD EPYC 7B13 under Linux x86_64. The stored primary,

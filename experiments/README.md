@@ -1,7 +1,7 @@
 # LCL experiment tools
 
-Run these modules from the repository root with NumPy installed. Put MNIST
-input files in `data/mnist` or pass `--data-dir PATH` to the training driver.
+Run these modules from the repository root with NumPy installed. For MNIST
+runs, put the input files in `data/mnist` or pass `--data-dir PATH`.
 
 | Tool | Function |
 | --- | --- |
@@ -35,10 +35,12 @@ input files in `data/mnist` or pass `--data-dir PATH` to the training driver.
 | [`step122_diagnostics.py`](step122_diagnostics.py), [`step122_evidence.py`](step122_evidence.py) | Frozen score, executable, and statistical memory assays |
 | [`step122_controls.py`](step122_controls.py), [`step122_restoration.py`](step122_restoration.py) | Matched addition and intervention controls |
 | [`step122_curves.py`](step122_curves.py) | Render and index learning trajectories on the example, update, and CPU axes |
-| [`train_lcl.py`](train_lcl.py) | Train sequential LUT layers, write checkpoints, and export Boolean models |
+| [`train_lcl.py`](train_lcl.py) | Train and resume the raw-count MNIST reference and export Boolean models |
 | [`step121_equivalence.py`](step121_equivalence.py) | Replay tagged Step 12 and the architecture-only LCL snapshot |
 | [`training_checkpoint.py`](training_checkpoint.py), [`epoch_data.py`](epoch_data.py) | Atomic raw-count learner checkpoints and deterministic data schedules |
 | [`io.py`](io.py) | Structured result files and shared command-line data options |
+
+The command below runs the raw-count reference. The [step reports](../docs/reports/README.md) contain the commands for the statistical and synthetic experiments.
 
 ```sh
 python -m experiments.train_lcl --checkpoint artifacts/lcl/checkpoint.json.gz \

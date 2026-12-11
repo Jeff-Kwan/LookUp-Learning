@@ -500,7 +500,7 @@ effective granularity without changing the learner.
 
 ## L. Reproduction and limitations
 
-Use the repository root, Python 3.11 or newer and the same canonical MNIST
+Use the `step07-research` checkout, Python 3.11 or newer and the same canonical MNIST
 archives. Optional NumPy accelerates preprocessing. The training path
 uses packed Python integers. The default seed is 42 unless specified.
 

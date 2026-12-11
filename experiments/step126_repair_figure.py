@@ -1,9 +1,9 @@
 """Plot repair-region gains against preservation-region displacement."""
 
 import argparse
-import gzip
-import json
 from pathlib import Path
+
+from .io import read_gzip_report
 
 
 _LABELS = {
@@ -62,8 +62,7 @@ def main():
     parser.add_argument("--archive", type=Path, default=Path("experiments/results/step126-repair.json.gz"))
     parser.add_argument("--output", type=Path, default=Path("docs/reports/figures/step126-repair.png"))
     args = parser.parse_args()
-    with gzip.open(args.archive, "rt", encoding="utf-8") as source:
-        render(json.load(source), args.output)
+    render(read_gzip_report(args.archive), args.output)
 
 
 if __name__ == "__main__":

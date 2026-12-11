@@ -397,8 +397,6 @@ def _profile(np, adaptation, kernels, trainer, batch, variant, repeat):
 
 
 def _stress(np, adaptation, kernels):
-    from types import SimpleNamespace
-
     features = np.array([[0], [1]], dtype=np.uint8)
     values = np.array([[2.0**-145], [2.0**90]], dtype=np.float32)
     bank = kernels.trace_bank(features, np.array([[[0, 1]]], dtype=np.uint8), np.array([[0, 1]]))

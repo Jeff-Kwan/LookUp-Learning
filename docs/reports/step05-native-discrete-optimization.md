@@ -380,7 +380,7 @@ objective and optimizer.
 
 ## Reproduction
 
-Run from the repository root. The measurements used CPython 3.14.7
+Run from the `step05-research` checkout. The measurements used CPython 3.14.7
 on an AMD EPYC 7B13 under Linux x86_64. All 122 tests passed on
 CPython 3.12.3 and 3.14.7, including the original 100. New tests
 cover exhaustive scalar vote credit, pressure persistence and

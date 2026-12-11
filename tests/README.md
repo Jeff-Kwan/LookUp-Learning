@@ -14,8 +14,6 @@ training checks require NumPy.
 - `test_checkpoint.py` and `test_step122_checkpoint.py` cover optimizer continuation and validation.
 - [`test_step123_composition.py`](test_step123_composition.py) covers matched identity initialization,
   connected finite interventions, packed execution, read-only restorations, and checkpoint continuation.
-- [`test_step123_forgetting.py`](test_step123_forgetting.py) covers exposure weights, the current gate,
-  and resumed updates.
 - [`test_sign_history.py`](test_sign_history.py) covers scalar and packed counts, graded current gating,
   overflow, and resumed updates.
 - [`test_step123_priority.py`](test_step123_priority.py) covers support-dependent probabilities,

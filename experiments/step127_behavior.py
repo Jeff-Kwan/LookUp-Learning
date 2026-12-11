@@ -2,16 +2,14 @@
 
 import argparse
 from collections import Counter, defaultdict
-import gzip
 from hashlib import sha256
-import json
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from .io import write_report
+from .io import read_gzip_report, write_report
 from .step122_checkpoint import load_checkpoint
 from .step123_diagnostics import _adaptation_fingerprint
 from .step126_geometry import Interventions, probability
@@ -360,11 +358,6 @@ def modularity(geometry, *, repair_region=None, rng=None):
     }
 
 
-def _read(path):
-    with gzip.open(path, "rt", encoding="utf-8") as stream:
-        return json.load(stream)
-
-
 def _open(path, task):
     saved = load_checkpoint(path)
     learner = trainer_for(saved.model, saved.configuration["threshold"], state=saved.state, adaptation=saved.adaptation)
@@ -416,9 +409,9 @@ def recurrence(checkpoints, results, destination, *, steps=8):
     task = tasks()["triangle"]
     threshold_two = Condition("triangle", 64, 43)
     threshold_four = Condition("triangle", 64, 43, threshold=4)
-    original = next(row for row in _read(results / "step126-learning-continuation.json.gz")["runs"]
+    original = next(row for row in read_gzip_report(results / "step126-learning-continuation.json.gz")["runs"]
                     if row["configuration"]["name"] == threshold_two.name)
-    original_four_steps = _read(results / "step126-cycle-landscape.json.gz")["cases"]
+    original_four_steps = read_gzip_report(results / "step126-cycle-landscape.json.gz")["cases"]
     captures = {}
     destination.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="lcl-step127-reference-") as temporary:
@@ -545,7 +538,7 @@ def archived_geometry(checkpoints, results):
 
     from lcl.architecture import load_model
     complete = lookup["teacher"]
-    repairs = _read(results / "step126-repair.json.gz")["runs"]
+    repairs = read_gzip_report(results / "step126-repair.json.gz")["runs"]
     for record in repairs[:4]:
         name = record["configuration"]["case"]
         model_path = results / "step126-repairs" / f"{name}-starting.json"

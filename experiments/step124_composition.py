@@ -218,7 +218,7 @@ def matched_initialization(initial_batch):
 
 
 def main():
-    from .step124_learning import Condition, build_for, trainer_for
+    from .step124_learning import Condition, trainer_for
 
     parser = argparse.ArgumentParser(description=__doc__)
     add_data_arguments(parser)

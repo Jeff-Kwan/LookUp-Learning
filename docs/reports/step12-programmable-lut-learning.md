@@ -10,7 +10,7 @@ The primary geometry is \(784\rightarrow128\rightarrow10\). The dense output sco
 
 Entry evidence for a receiving address is the batch sum of \(q\) at that address. The bit effect is the sum times \(1-2T_i[k]\). Greedy mixer fitting first evaluates contributions under the frozen receiving LUT using the adjacent-count differences. Conditional receiving fitting then groups the same frozen wishes according to the mixer's proposed counts. Historical evidence is applied once at the chosen addresses, even when conditional fitting recomputes evidence for changed receivers. The trainer prepares all bank and head transitions before installing them together. The head and mixer retain ordinary pressure at \(H=32\), and the selectable statistical transition acts only on receiving entries.
 
-This is the Boolean repair interpretation from Step 11 in its separable form. A repair flips the output for examples visiting a changed address. Its gain is \(\sum_x q(x)(1-2F(x))R(x)\) on the frozen batch. Different receiving addresses partition the examples under fixed counts, which makes their edit evidence separable. Changing the mixer can alter that partition and is the reason for fitting the receiving table conditionally. [Learner](../../lrp/learner.py) · [Output head](../../lrp/unary_head.py) · [Statistical transition](../../lrp/statistical.py)
+This is the Boolean repair interpretation from Step 11 in its separable form. A repair flips the output for examples visiting a changed address. Its gain is \(\sum_x q(x)(1-2F(x))R(x)\) on the frozen batch. Different receiving addresses partition the examples under fixed counts, which makes their edit evidence separable. Changing the mixer can alter that partition and is the reason for fitting the receiving table conditionally. See `lrp/learner.py`, `lrp/unary_head.py`, and `lrp/statistical.py` in `step12-research`.
 
 ## B. Programmable activation learning
 
@@ -120,7 +120,7 @@ The suite verifies exact packed counts, independent CE interventions, the termin
 
 The inherited-head comparison changes capacity and terminal evidence magnitude. Closest-threshold interventions measure reliance on the fitted tables at frozen neighboring state. Statistical episodes used one prespecified threshold, without formal confidence interpretation. The frozen-mixer statistics and statistical depth control use one circuit seed each. The classwise output contingency was tested on frozen states only. The experiment focused on depth two with identity initialization, and did not add a random-depth, four-bank, broad width, independent-fitting or support-threshold sweep. Five epochs give a finite learning window.
 
-From a repository checkout with the MNIST files in `data/mnist`, these
+From the `step12-research` checkout with the MNIST files in `data/mnist`, these
 commands reproduce the learning panels and the diagnostic artifacts. Use
 a different results directory when keeping the checked-in measurements.
 

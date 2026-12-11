@@ -1,22 +1,17 @@
 """Plot frozen intervention geometry, examined frontiers, and exact duplication."""
 
 import argparse
-import gzip
-import json
 from pathlib import Path
 
 import numpy as np
+
+from .io import read_gzip_report
 
 
 _TASKS = (("majority", "Six-bit majority"), ("teacher", "Overlapping-predicate teacher"),
           ("triangle", "Thermometer triangle"))
 _WIDTHS = (8, 16, 32, 64, 128)
 _COLORS = ("#256080", "#ad5b27", "#31775e", "#845887", "#626f79")
-
-
-def _read(path):
-    with gzip.open(path, "rt", encoding="utf-8") as stream:
-        return json.load(stream)
 
 
 def _style(axis):
@@ -208,10 +203,10 @@ def main():
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    landscape = _read(args.landscape)
+    landscape = read_gzip_report(args.landscape)
     _natural(plt, landscape, args.figures / "step126-natural-geometry.png")
     _frontiers(plt, landscape, args.figures / "step126-frontiers.png")
-    _redundancy(plt, _read(args.redundancy), args.figures / "step126-redundancy.png")
+    _redundancy(plt, read_gzip_report(args.redundancy), args.figures / "step126-redundancy.png")
 
 
 if __name__ == "__main__":

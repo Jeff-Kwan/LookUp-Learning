@@ -3,8 +3,8 @@
 import argparse
 from pathlib import Path
 
-from .io import write_report
-from .step122_curves import _read, curves, render
+from .io import read_gzip_report, write_report
+from .step122_curves import curves, render
 
 
 def _chronology(archive, output):
@@ -128,7 +128,7 @@ def main():
                 prior = longest.get(case)
                 if prior is None or len(prior["epochs"]) < len(run["epochs"]):
                     longest[case] = run
-    _chronology(_read(args.results / "step125-chronology.json.gz"), args.figures / "step125-chronology.png")
+    _chronology(read_gzip_report(args.results / "step125-chronology.json.gz"), args.figures / "step125-chronology.png")
     _paired(list(longest.values()), args.figures / "step125-training-validation.png")
     write_report(args.output or args.results / "step125-curves.json.gz", {"panels": panels})
 

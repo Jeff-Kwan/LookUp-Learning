@@ -115,7 +115,7 @@ The training order uses seed 4201 and the principal model uses seed 42
 for both route construction and uniform table draws. Each gzip is
 checked against a pinned SHA-256 digest before IDX headers and row counts
 are checked. The cache retains the source grayscale data.
-[Dataset loader and digests](../../lrp/mnist.py)
+The archived dataset loader and digests are in `lrp/mnist.py`.
 
 The complete train and validation partitions are disjoint. A fixed
 class-1 classifier, chosen by training frequency, gives 11.236% training
@@ -287,7 +287,7 @@ identify the first baseline and failure patterns for this setting.
 
 ## I. Reproduction
 
-Run these commands from the repository root. Python 3.11 or newer is
+Run these commands from the `step05-5-research` checkout. Python 3.11 or newer is
 required. NumPy is optional and accelerates input packing. Forward
 execution and learning use Python integers in either environment.
 

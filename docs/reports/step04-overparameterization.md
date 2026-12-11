@@ -10,7 +10,7 @@ including ties. A repeated table configuration at the same schedule
 position terminates a deterministic trajectory. Logical and objective
 losses are recorded separately.
 
-The [expansion implementation](../../lrp/overparameterization.py) builds
+The expansion code in `lrp/overparameterization.py` builds
 either independent copies or a seeded permutation of source copies for each
 role-to-role edge. Repeated slots share a mapped source within a consumer.
 The primary readout is a fixed ternary tree of majority LUTs. Consensus
@@ -20,11 +20,11 @@ population objective uses repeated targets with the existing multi-output
 supervision. It rewards every correct vote even when the decoded majority
 is unchanged.
 
-The [training runner](../../experiments/step04_learning.py) records update
+The training runner `experiments/step04_learning.py` records update
 and process-CPU checkpoints and keeps the pre-acceptance candidate.
-[Landscape diagnostics](../../experiments/step04_perturbations.py) replay
+Landscape diagnostics in `experiments/step04_perturbations.py` replay
 saved states and count functional damage, loss interactions, and population
-score effects outside training timing. [Architecture and ensemble controls](../../experiments/step04_controls.py)
+score effects outside training timing. Architecture and ensemble controls in `experiments/step04_controls.py`
 check teacher embeddings and measure connectivity independently.
 
 ## Representational guarantees
@@ -355,7 +355,7 @@ credit from the acceptance bottleneck without changing the learner.
 
 ## Reproduction
 
-Run from the project root. All 100 tests passed on CPython 3.12.3 and 3.14.7, including the
+Run from the `step05-research` checkout. All 100 tests passed on CPython 3.12.3 and 3.14.7, including the
 80 existing Step 1–3 tests. Measurements used CPython 3.14.7
 on an AMD EPYC 7B13 under Linux x86_64. Primary training took
 116.56 CPU seconds and 118.68 wall seconds. The five-start pilot

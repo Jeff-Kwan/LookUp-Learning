@@ -762,7 +762,7 @@ reference.
 
 ## N. Reproduction and limitations
 
-Run from the repository root with Python 3.14.7, using the existing
+Run from the `step10-research` checkout with Python 3.14.7, using the existing
 training IDX files in `data/mnist`. The measurements used Linux
 x86-64 on an AMD EPYC 7B13 machine with four visible logical CPUs.
 The experiments overlapped in worker processes. Per-run CPU is the

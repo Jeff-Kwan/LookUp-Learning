@@ -1,16 +1,9 @@
 """Plot Step 12.2 trajectories on comparable data, update, and CPU axes."""
 
 import argparse
-import gzip
-import json
 from pathlib import Path
 
-from .io import write_report
-
-
-def _read(path):
-    with gzip.open(path, "rt", encoding="utf-8") as stream:
-        return json.load(stream)
+from .io import read_gzip_report, write_report
 
 
 def _activity(run, points):
@@ -36,7 +29,7 @@ def _activity(run, points):
 def curves(sources, *, activity=False):
     output = []
     for path, selected in sources:
-        report = _read(path)
+        report = read_gzip_report(path)
         for run in report["runs"]:
             name = run["configuration"]["name"].rsplit("-", 1)[0]
             if selected and name != selected:

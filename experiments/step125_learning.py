@@ -2,7 +2,7 @@
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass, is_dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from hashlib import file_digest, sha256
 import multiprocessing
 import os
@@ -73,7 +73,7 @@ def _study_metrics(update):
     info = getattr(update, "collective", None)
     if info is None:
         return {}
-    info = asdict(info) if is_dataclass(info) else dict(info)
+    info = dict(info)
     if info.get("accepted_proposal") is False and info.get("rejected", 0) > 0:
         digest = sha256()
         for family, fit in sorted(update.entries.items()):

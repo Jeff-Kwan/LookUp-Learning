@@ -1,16 +1,11 @@
 """Render exercised capacity, neutral frontiers, and resumed refinement."""
 
 import argparse
-import gzip
-import json
 from pathlib import Path
 
 import numpy as np
 
-
-def _read(path):
-    with gzip.open(path, "rt", encoding="utf-8") as stream:
-        return json.load(stream)
+from .io import read_gzip_report
 
 
 def render(capacity, refactor, output):
@@ -88,7 +83,7 @@ def main():
     parser.add_argument("--refactor", default=Path("experiments/results/step127-refactor.json.gz"), type=Path)
     parser.add_argument("--output", default=Path("docs/reports/figures/step127-refactor.png"), type=Path)
     args = parser.parse_args()
-    render(_read(args.capacity), _read(args.refactor), args.output)
+    render(read_gzip_report(args.capacity), read_gzip_report(args.refactor), args.output)
 
 
 if __name__ == "__main__":

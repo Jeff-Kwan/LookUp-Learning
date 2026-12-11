@@ -375,7 +375,7 @@ and a full q4 composition epoch.
 No additional optimizer or objective was introduced. Packed shard
 parallelism was unnecessary for these CPU runs.
 
-Run from the repository root with Python 3.11 or newer. NumPy is optional
+Run from the `step06-research` checkout with Python 3.11 or newer. NumPy is optional
 and accelerates dataset packing.
 
 ```sh

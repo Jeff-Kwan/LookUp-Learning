@@ -635,7 +635,7 @@ Validation, training, and common metric records are separate from
 same-batch proposal replays. Reports capture quarter-epoch states
 and actual full end-of-epoch evaluation.
 
-Run from the repository root. Prepare MNIST in `data/mnist` and
+Run from the `step106-research` checkout. Prepare MNIST in `data/mnist` and
 use an environment with NumPy and Matplotlib installed.
 
 ```bash

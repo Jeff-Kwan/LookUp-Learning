@@ -1,9 +1,9 @@
 """Plot Step 12.7 learning, transfer, and repair trajectories."""
 
 import argparse
-import gzip
-import json
 from pathlib import Path
+
+from .io import read_gzip_report
 
 
 _CORE = {
@@ -19,9 +19,8 @@ _HISTORY = {
 }
 
 
-def _read(results, name):
-    with gzip.open(results / f"step127-{name}.json.gz", "rt", encoding="utf-8") as stream:
-        return json.load(stream)["runs"]
+def _read_runs(results, name):
+    return read_gzip_report(results / f"step127-{name}.json.gz")["runs"]
 
 
 def _rows(run):
@@ -41,9 +40,9 @@ def _style(axis):
 def learning(plt, results, directory):
     from matplotlib.ticker import EngFormatter, FixedLocator
 
-    access = _read(results, "access")
-    modules = _read(results, "modules")
-    long = _read(results, "module-continuation")
+    access = _read_runs(results, "access")
+    modules = _read_runs(results, "modules")
+    long = _read_runs(results, "module-continuation")
     groups = (
         ("Triangle from the recurrent pass-100 state", [r for r in access + modules
                                                        if r["configuration"]["label"] == "triangle-e100"]),
@@ -88,7 +87,7 @@ def learning(plt, results, directory):
 def observation(plt, results, directory):
     from matplotlib.ticker import PercentFormatter
 
-    runs = _read(results, "observation")
+    runs = _read_runs(results, "observation")
     groups = (
         ("Teacher · shuffled", lambda c: c["task"] == "teacher" and c["regime"] == "stochastic", "accuracy"),
         ("Teacher · withheld patterns", lambda c: c["task"] == "teacher" and c["regime"] == "incomplete", "accuracy"),
@@ -119,7 +118,7 @@ def observation(plt, results, directory):
 
 
 def memory(plt, results, directory):
-    runs = _read(results, "memory")
+    runs = _read_runs(results, "memory")
     figure, axes = plt.subplots(1, 2, figsize=(9.5, 4.2), layout="constrained")
     figure.suptitle("Step 12.7 · Memory representation and reset scope", fontsize=16, weight="bold")
     for axis, label, title in zip(axes, ("triangle-e100", "teacher-e100"),
@@ -145,7 +144,7 @@ def memory(plt, results, directory):
 def repairs(plt, results, directory):
     from matplotlib.lines import Line2D
 
-    runs = _read(results, "repair")
+    runs = _read_runs(results, "repair")
     figure, axes = plt.subplots(1, 3, figsize=(12.4, 4.6), layout="constrained")
     figure.suptitle("Step 12.7 · Repair-region gains and preservation displacement", fontsize=16, weight="bold")
     labels = (("teacher-receiving", "Planted receiving defect"),

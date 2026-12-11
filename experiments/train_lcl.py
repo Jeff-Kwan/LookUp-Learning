@@ -1,4 +1,4 @@
-"""Train, check, or resume the active Lookup–Count–Lookup MNIST learner."""
+"""Train, check, or resume the raw-count Lookup–Count–Lookup MNIST reference."""
 
 import argparse
 from collections import Counter

@@ -1,7 +1,6 @@
 """Check full-training continuity from the tagged Step 12.2 reference."""
 
 import argparse
-import gzip
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -10,7 +9,7 @@ import numpy as np
 
 from lcl.architecture import model_to_payload
 
-from .io import write_report
+from .io import read_gzip_report, write_report
 from .step122_checkpoint import load_checkpoint
 
 
@@ -78,8 +77,7 @@ def _verified_science(ref, optimized, epochs=5):
 
 
 def _read(path):
-    with gzip.open(path, "rt", encoding="utf-8") as stream:
-        obj = json.load(stream)
+    obj = read_gzip_report(path)
     if len(obj["runs"]) != 1:
         raise ValueError("provide a single-run five-epoch archive")
     return obj, obj["runs"][0]
@@ -124,11 +122,7 @@ def verify(reference, optimized, epochs=5):
 
 
 def verify_decisions(old, new, replay):
-    def load(path):
-        with gzip.open(path, "rt", encoding="utf-8") as stream:
-            return json.load(stream)
-
-    traces = load(old), load(new)
+    traces = read_gzip_report(old), read_gzip_report(new)
     for trace in traces:
         if _schedule(trace["dataset"]) != replay["dataset"] or trace["configuration"] != replay["configuration"]:
             raise AssertionError("decision trace configuration or data order differs from replay")

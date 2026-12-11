@@ -421,7 +421,7 @@ initial first-bank representation. FP64, full-path normalization,
 prefix allocation, sequential identity, and the earlier pressure
 policies remain reproducible research choices outside this entry
 point.
-[Selected learner](../../lrp/standard107.py)
+The selected implementation is `lrp/standard107.py`.
 
 ## I. Reproduction and limitations
 
@@ -435,7 +435,7 @@ measured numerical backends, thread settings, data-order digests,
 CPU by training stage, worker high-water memory, and complete
 epoch checkpoints.
 
-Run from the repository root with the established MNIST archives
+Run from the `step107-research` checkout with the established MNIST archives
 in `data/mnist`. Figure regeneration uses Matplotlib.
 
 ```bash

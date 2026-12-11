@@ -42,35 +42,34 @@ The [figure index](figures/README.md) links to the plots used in the reports.
 
 ## Historical checkout
 
-The sources and runners behind Steps 1–5 are available at the
-`step05-research` Git tag. Create a historical checkout from the repository root.
+Use the matching Git tag to run a report's original commands. From the
+repository root, clone the tag into a separate directory.
 
 ```sh
-git clone . /tmp/lrp-steps-1-5
-git -C /tmp/lrp-steps-1-5 checkout --detach step05-research
+git clone --branch step05-research . /tmp/lcl-step05
 ```
 
-For Step 5.5, use the tag `step05-5-research`.
+Replace `step05-research` with the tag for your report, then open the
+report in that checkout to follow its original source links. To read one
+archived file from the current checkout, use
+`git show step05-research:lrp/credit.py`. The
+[experiment archive index](../../experiments/results/README.md) links the
+saved outputs available here.
 
-```sh
-git clone . /tmp/lrp-step05-5
-git -C /tmp/lrp-step05-5 checkout --detach step05-5-research
-```
+| Steps | Research tags, in step order |
+| --- | --- |
+| 1–5 | `step05-research` |
+| 5.5 | `step05-5-research` |
+| 6–9 | `step06-research`, `step07-research`, `step08-research`, `step09-research` |
+| 10, 10.5, 10.6, 10.7 | `step10-research`, `step105-research`, `step106-research`, `step107-research` |
+| 11, 12 | `step11-research`, `step12-research` |
+| 12.1–12.4 | `step121-research`, `step122-research`, `step123-research`, `step124-research` |
+| 12.5–12.7 | `step125-research`, `step126-research`, `step127-research` |
+| 12.a | `step12a-research` |
+| 12.b | `step12b-research` |
+| 12.c | `step12c-research` |
 
-Steps 6–9 are available at `step06-research`, `step07-research`,
-`step08-research`, and `step09-research`. Use the source links and commands inside the matching checkout. The
-[experiment archives](../../experiments/results/README.md) contain their saved
-outputs.
-
-Use `step10-research`, `step105-research`, `step106-research`, and
-`step107-research` for Steps 10 through 10.7. Use `step11-research` and `step12-research` for Steps 11 and 12.
-Use `step125-research` for Step 12.5.
-Use `step126-research` for Step 12.6 and `step127-research` for Step 12.7.
-Use `step12a-research` for the constructive LCL milestone.
-Use `step12b-research` for constructive MNIST learning.
-Use `step12c-research` for independent discovery and program transactions on MNIST.
-Use `step124-research`, `step123-research`, and `step122-research` for Steps 12.4, 12.3, and 12.2. Use `step121-research` for the LCL consolidation and
-`step121-architecture-reference` for its intermediate equivalence reference. Start with the matching
-report inside each checkout to access its source links and reproduce its commands.
+Step 12.1 also uses `step121-architecture-reference` for its intermediate
+equivalence reference.
 
 Return to the [documentation index](../README.md).
