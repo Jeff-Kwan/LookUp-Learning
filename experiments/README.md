@@ -5,6 +5,7 @@ input files in `data/mnist` or pass `--data-dir PATH` to the training driver.
 
 | Tool | Function |
 | --- | --- |
+| [`step12a_learning.py`](step12a_learning.py), [`step12a_analysis.py`](step12a_analysis.py) | Constructive growth, resume, packed auditing, fixed-width replays, and figures |
 | [`step127_behavior.py`](step127_behavior.py), [`step127_memory.py`](step127_memory.py) | Exact module and history replays on finite synthetic domains |
 | [`step127_policies.py`](step127_policies.py), [`step127_learning.py`](step127_learning.py) | Controlled serial, modular, elementary, and behavior-history learning |
 | [`step127_refactor.py`](step127_refactor.py) | Occupied-address, reachability, and one-time neutral-refactoring assays |

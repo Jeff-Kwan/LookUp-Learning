@@ -34,6 +34,7 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 12.5 Collective Learning Stability and Computational Interference](step12-5-collective-learning-stability.md)
 - [Step 12.6 Effective Smoothness and the Dynamics of Programmable Learning](step12-6-effective-smoothness.md)
 - [Step 12.7 Behavior-Centric Learning and Computational Refinability](step12-7-behavior-centric-learning.md)
+- [Step 12.a Constructive LCL Learning and Semantic Consolidation](step12-a-constructive-lcl-learning.md)
 
 The [figure index](figures/README.md) links to the plots used in the reports.
 
@@ -63,6 +64,7 @@ Use `step10-research`, `step105-research`, `step106-research`, and
 `step107-research` for Steps 10 through 10.7. Use `step11-research` and `step12-research` for Steps 11 and 12.
 Use `step125-research` for Step 12.5.
 Use `step126-research` for Step 12.6 and `step127-research` for Step 12.7.
+Use `step12a-research` for the constructive LCL milestone.
 Use `step124-research`, `step123-research`, and `step122-research` for Steps 12.4, 12.3, and 12.2. Use `step121-research` for the LCL consolidation and
 `step121-architecture-reference` for its intermediate equivalence reference. Start with the matching
 report inside each checkout to access its source links and reproduce its commands.

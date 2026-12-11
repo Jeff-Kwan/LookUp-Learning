@@ -1,5 +1,9 @@
 # Experiment output files
 
+## Step 12.a constructive LCL
+
+- [Executables, candidate checkpoints, and comparisons](step12a/README.md) index the constructive learning archive.
+
 ## Step 12.7 behavior-centric learning
 
 - [Recurrence](step127-recurrence.json.gz) and [frozen geometry](step127-geometry.json.gz) contain reconstructive replays, compatibility, and modularity records.

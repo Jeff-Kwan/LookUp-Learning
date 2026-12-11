@@ -11,6 +11,28 @@ from .program import Cell
 _SHIFT = np.expm1(np.arange(-2, 3, dtype=np.float32))
 
 
+def count_feature_wish(scores, features, coefficients, targets):
+    """Return the FP32 gain of forcing one feature to one instead of zero."""
+    classes = scores.shape[1]
+    # Forcing a prospective feature can add votes to an existing score context.
+    if 2 * classes * (int(scores.max(initial=0)) + 2) ** 2 > np.iinfo(np.int64).max:
+        raise OverflowError("feature intervention products must fit int64")
+    total_shift = coefficients.sum(axis=0, dtype=np.int64)
+    n0 = scores.sum(axis=1, dtype=np.int64)[:, None] + classes - features * total_shift
+    if targets.ndim == 1:
+        true_shift = coefficients[targets]
+        a0 = scores[np.arange(len(targets)), targets][:, None] + 1 - features * true_shift
+        numerator = n0 * true_shift - a0 * total_shift
+        denominator = a0 * (n0 + total_shift)
+        return np.log1p(np.divide(numerator, denominator, dtype=np.float32))
+    shifts = coefficients[None, :, :]
+    a0 = scores[:, :, None] + 1 - features[:, None, :] * shifts
+    numerator = n0[:, None, :] * shifts - a0 * total_shift
+    denominator = a0 * (n0 + total_shift)[:, None, :]
+    gains = np.log1p(np.divide(numerator, denominator, dtype=np.float32))
+    return (targets[:, :, None] * gains).sum(axis=1, dtype=np.float32)
+
+
 @dataclass(frozen=True)
 class UnaryHeadTrace:
     features: np.ndarray
@@ -82,19 +104,7 @@ class UnaryHead:
         words = trace.tables.reshape(self.classes, self.width)
         coefficients = (words >> 1).astype(np.int8) - (words & 1).astype(np.int8)
         if direct.objective == "count":
-            # A forced score and its shifted total are bounded by width and
-            # classes*(width + 1), respectively. This also bounds products.
-            if 2 * self.classes * (self.width + 1) ** 2 > np.iinfo(np.int64).max:
-                raise OverflowError("feature intervention products must fit int64")
-            total_shift = coefficients.sum(axis=0, dtype=np.int64)
-            if direct.labels.ndim == 2:
-                return self._soft_count_backward(trace, direct.labels, coefficients, total_shift)
-            true_shift = coefficients[direct.labels]
-            a0 = trace.scores[np.arange(len(direct.labels)), direct.labels][:, None] + 1 - trace.features * true_shift
-            n0 = trace.scores.sum(axis=1, dtype=np.int64)[:, None] + self.classes - trace.features * total_shift
-            numerator = n0 * true_shift - a0 * total_shift
-            denominator = a0 * (n0 + total_shift)
-            return np.log1p(np.divide(numerator, denominator, dtype=np.float32))
+            return count_feature_wish(trace.scores, trace.features, coefficients, direct.labels)
         rivals = direct.probabilities.copy()
         rivals[np.arange(len(direct.labels)), direct.labels] = 0
         # Work relative to the true class. Excluding its zero shift prevents
@@ -109,14 +119,3 @@ class UnaryHead:
                 change += masses[:, group] * _SHIFT[2 + direction * (value - true_coefficient)]
             signed = -direction * np.log1p(change)
         return np.clip(signed, -2, 2, out=signed)
-
-    def _soft_count_backward(self, trace, targets, coefficients, total_shift):
-        """Combine complete per-class force gains into one wish per observation."""
-        features = trace.features.astype(np.int64, copy=False)
-        n0 = trace.scores.sum(axis=1, dtype=np.int64)[:, None] + self.classes - features * total_shift
-        shifts = coefficients[None, :, :]
-        a0 = trace.scores[:, :, None] + 1 - features[:, None, :] * shifts
-        numerator = n0[:, None, :] * shifts - a0 * total_shift
-        denominator = a0 * (n0 + total_shift)[:, None, :]
-        gains = np.log1p(np.divide(numerator, denominator, dtype=np.float32))
-        return (targets[:, :, None] * gains).sum(axis=1, dtype=np.float32)

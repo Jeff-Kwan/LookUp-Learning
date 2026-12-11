@@ -1,10 +1,16 @@
-"""File and argument conventions for the active MNIST experiments."""
+"""Shared result-file conventions and MNIST argument definitions."""
 
 import argparse
 import gzip
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+
+
+def read_gzip_report(path):
+    """Load a gzip-compressed JSON report."""
+    with gzip.open(path, "rt", encoding="utf-8") as stream:
+        return json.load(stream)
 
 
 def write_report(path, data):

@@ -1,5 +1,7 @@
 # Research figures
 
+- Step 12.a [constructive learning](step12a-learning.png) and [dynamics](step12a-dynamics.png) plot development, refinement, consolidation, and split observation histories.
+
 - Step 12.7 [learning and cost](step127-learning.png), [observation controls](step127-observation.png), and [history controls](step127-memory.png) plot the adaptation trajectories.
 - Step 12.7 [refactoring](step127-refactor.png) and [repair](step127-repair.png) plot examined neighborhoods and continuations.
 
