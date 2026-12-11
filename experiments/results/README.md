@@ -1,5 +1,9 @@
 # Experiment output files
 
+## Step 12.b constructive MNIST
+
+- [Executables, learning events, and frozen assays](step12b/README.md) index the MNIST constructive learning archive.
+
 ## Step 12.a constructive LCL
 
 - [Executables, candidate checkpoints, and comparisons](step12a/README.md) index the constructive learning archive.

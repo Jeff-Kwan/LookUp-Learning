@@ -1,5 +1,7 @@
 # Research figures
 
+- Step 12.b [MNIST learning](step12b-learning.png) and [dynamics](step12b-dynamics.png) plot population trajectories, predictive displacement, and width.
+
 - Step 12.a [constructive learning](step12a-learning.png) and [dynamics](step12a-dynamics.png) plot development, refinement, consolidation, and split observation histories.
 
 - Step 12.7 [learning and cost](step127-learning.png), [observation controls](step127-observation.png), and [history controls](step127-memory.png) plot the adaptation trajectories.

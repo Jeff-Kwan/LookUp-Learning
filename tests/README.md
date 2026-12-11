@@ -41,6 +41,7 @@ training checks require NumPy.
   cover module algebra, compatibility, equivalent edits, address reachability, and neutral preservation.
 - [`test_step127_policies.py`](test_step127_policies.py) and [`test_step127_learning.py`](test_step127_learning.py)
   cover commitment controls, behavioral moment semantics, and lossless synthetic run continuation.
+- [`test_step12b_constructive.py`](test_step12b_constructive.py) covers independent batched evidence, softmax numeric ties, exact cancellation, and publication and resume semantics.
 - [`test_step12a_constructive.py`](test_step12a_constructive.py) covers constructive execution, intervention evidence, checkpoint continuation, and exact consolidation.
 - [`step05_replay.json`](step05_replay.json) is a historical replay fixture.
   Its runner is available at `step05-research`.
