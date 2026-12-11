@@ -178,3 +178,17 @@ Independent development gave each receiver its own working classifier against th
 Raw exponential softmax added a useful identity. Complementing the outgoing unary tables negates a module's relative evidence, because the original and its complement sum to a class-common vote. Exact fixtures demonstrate cancellation and replacement within ordinary shallow LCL. Natural opposing pairs did not appear in the measured runs, and raw-softmax training accumulated confident errors even as some classifications improved. Fixed-width shallow references still fit MNIST much better. The constructive results now distinguish capacity consumption, candidate quality, and transfer to the complete objective as separate limits.
 
 [Step 12.b report](../reports/step12-b-constructive-mnist.md)
+
+## Step 12.c — Separate exploration, publication, and removal
+
+Step 12.b left two promising controls. Independent banks explored more alternatives, and delayed publication selected stronger corrections. Combining them improved cold count learning at a much smaller executable width than the immediate approaches. The comparison extended to 100 epochs and measured full-training behavior alongside validation.
+
+Readiness-based publication assessed one frozen candidate on unseen training batches while other candidates kept developing. This curtailed the deterioration of the mature checkpoint, but the assessed candidates rarely qualified there. The pooled-positive control admitted more additions and increased its population loss. In cold learning, the broader window discovered stronger corrections than an early-positive policy even when the early candidate faced later evidence.
+
+The interference replays separated nonlinear count loss from the computation changed by simultaneous edits. A receiver produces a rank-one nonconstant score contribution, yet a concurrent hidden edit and head edit has a cross term. Several mixer flips can overcount the same hidden switch in an isolated prediction. The matched replay showed why reducing edit count alone was an unreliable intervention.
+
+Deletion opened a separate way to improve the count objective and reduce evidence mass. The overgrown program lost thousands of votes, substantially improving its cross-entropy and making later edits act at a larger functional scale. Its accuracy deteriorated initially, and removing a small number of modules from the original strong model gave no convincing refinement. The objective, the function under maintenance, and the ability to discover a subsequent improvement remained distinct.
+
+Conditional receiver and outgoing fitting improved an intermediate program over a matched fifteen-epoch continuation at the same published width. The same control found better fitting-batch corrections at the strong checkpoint while worsening their full-training transfer. This localized the positive result to a phase of constructive learning and retained unified finite-intervention adaptation as the general reference.
+
+[Step 12.c report](../reports/step12-c-independent-discovery.md)

@@ -5,6 +5,7 @@ input files in `data/mnist` or pass `--data-dir PATH` to the training driver.
 
 | Tool | Function |
 | --- | --- |
+| [`step12c_learning.py`](step12c_learning.py), [`step12c_diagnostics.py`](step12c_diagnostics.py), [`step12c_geometry.py`](step12c_geometry.py), [`step12c_analysis.py`](step12c_analysis.py) | Independent windows, readiness and deletion, exact frozen replays, and archiving |
 | [`step12b_learning.py`](step12b_learning.py), [`step12b_analysis.py`](step12b_analysis.py) | Constructive MNIST schedules, checkpointing, frozen discovery, and archive verification |
 | [`step12a_learning.py`](step12a_learning.py), [`step12a_analysis.py`](step12a_analysis.py) | Constructive growth, resume, packed auditing, fixed-width replays, and figures |
 | [`step127_behavior.py`](step127_behavior.py), [`step127_memory.py`](step127_memory.py) | Exact module and history replays on finite synthetic domains |

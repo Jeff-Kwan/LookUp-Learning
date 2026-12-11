@@ -8,6 +8,7 @@
 | [`unary_head.py`](unary_head.py), [`behavior.py`](behavior.py) | Unary class readout, cross-entropy, and hard- and soft-target finite-intervention evidence |
 | [`learner.py`](learner.py), [`inertia.py`](inertia.py) | Array trainer, ordinary pressure, conditional receiving fits, and simultaneous updates |
 | [`adaptation.py`](adaptation.py), [`statistical.py`](statistical.py) | Global scaled example moments, reproducible commitment, and the receiving-only reference |
+| [`constructive_transactions.py`](constructive_transactions.py) | Frozen correction support, exact deletion scoring, and consolidation previews |
 | [`constructive_scale.py`](constructive_scale.py), [`semantic_consolidation.py`](semantic_consolidation.py) | Batched candidate credit, stable count and raw-softmax decisions, and incremental exact consolidation |
 | [`constructive.py`](constructive.py), [`consolidation.py`](consolidation.py) | Shallow additive executables, prospective evidence, and exact score-preserving width reduction |
 | [`stability.py`](stability.py) | Provisional objective evaluation and checkpointable staged commitment for statistical updates |

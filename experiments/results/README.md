@@ -1,5 +1,9 @@
 # Experiment output files
 
+## Step 12.c independent discovery
+
+- [Program checkpoints, transaction ledgers, and geometry](step12c/README.md) index the MNIST discovery and deletion study.
+
 ## Step 12.b constructive MNIST
 
 - [Executables, learning events, and frozen assays](step12b/README.md) index the MNIST constructive learning archive.

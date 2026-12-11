@@ -36,6 +36,7 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 12.7 Behavior-Centric Learning and Computational Refinability](step12-7-behavior-centric-learning.md)
 - [Step 12.a Constructive LCL Learning and Semantic Consolidation](step12-a-constructive-lcl-learning.md)
 - [Step 12.b Constructive Learning on MNIST](step12-b-constructive-mnist.md)
+- [Step 12.c Independent Discovery and Objective-Aware Program Growth](step12-c-independent-discovery.md)
 
 The [figure index](figures/README.md) links to the plots used in the reports.
 
@@ -67,6 +68,7 @@ Use `step125-research` for Step 12.5.
 Use `step126-research` for Step 12.6 and `step127-research` for Step 12.7.
 Use `step12a-research` for the constructive LCL milestone.
 Use `step12b-research` for constructive MNIST learning.
+Use `step12c-research` for independent discovery and program transactions on MNIST.
 Use `step124-research`, `step123-research`, and `step122-research` for Steps 12.4, 12.3, and 12.2. Use `step121-research` for the LCL consolidation and
 `step121-architecture-reference` for its intermediate equivalence reference. Start with the matching
 report inside each checkout to access its source links and reproduce its commands.
