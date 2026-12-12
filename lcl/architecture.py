@@ -78,6 +78,11 @@ class Model:
                 raise ValueError("receiver shortcuts must match the declared bank connectivity")
             if len({(cell.train_mixer, cell.train_activation) for cell in bank}) != 1:
                 raise ValueError("all receivers in a layer must train the same families")
+            entries = {cell.receiving_entries for cell in bank}
+            if len(entries) != 1:
+                raise ValueError("all receivers in a layer must share a resolution")
+            if bank[0].receiving_entries is not None and (len(widths) != 1 or self.connectivity != "sequential"):
+                raise ValueError("fixed-resolution receiving uses a shallow sequential classifier")
             cursor += width
 
         cells = self.program.cells[cursor:]
@@ -262,6 +267,8 @@ def _encode_node(cell: Cell | DenseReceiver) -> list:
     if isinstance(cell, Cell):
         return ["lut", cell.table, cell.sources[0]]
     row = ["dense", cell.sources, hex(cell.mixer), hex(cell.activation), cell.train_mixer, cell.train_activation]
+    if cell.receiving_entries is not None:
+        return [*row, cell.receiving_entries]
     if cell.shortcut is not None:
         row.extend((cell.shortcut, cell.shortcut_kind))
     return row
@@ -271,6 +278,10 @@ def _decode_node(row: list) -> Cell | DenseReceiver:
     if len(row) == 3 and row[0] == "lut":
         _, table, source = row
         return Cell(table, (source,))
+    if len(row) == 7 and row[0] == "dense":
+        _, sources, mixer, activation, train_mixer, train_activation, entries = row
+        return DenseReceiver(tuple(sources), int(mixer, 16), int(activation, 16), train_mixer, train_activation,
+                             receiving_entries=entries)
     if len(row) in (6, 8) and row[0] == "dense":
         _, sources, mixer, activation, train_mixer, train_activation, *shortcut = row
         return DenseReceiver(tuple(sources), int(mixer, 16), int(activation, 16), train_mixer, train_activation, *shortcut)

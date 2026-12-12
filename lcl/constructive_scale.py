@@ -6,8 +6,10 @@ from time import process_time
 
 import numpy as np
 
+from .adaptation import _reduce_moments, mixer_moments, receiving_moments
 from .constructive import CompiledBank, gain_decision, gain_rows as count_gain_rows
-from .kernels import trace_bank, unary_address_reduce, unary_counts
+from .kernels import unary_address_reduce, unary_counts
+from .stability import _count_ratios, _log_count_ratios
 
 
 def from_scores(scores, labels):
@@ -76,6 +78,8 @@ def objective_gains(before, after, labels, objective):
         mass, updated = before + 1, after + 1
         numerator = mass.sum(axis=-1, keepdims=True) * updated
         denominator = updated.sum(axis=-1, keepdims=True) * mass
+        if labels.ndim == 2:
+            return (_log_count_ratios(numerator, denominator) * labels[:, None, :]).sum(axis=-1)
         rows = np.arange(len(labels))
         a, b = numerator[rows, :, labels], denominator[rows, :, labels]
         delta = a - b
@@ -125,20 +129,32 @@ def module_votes(bank, hidden):
 
 
 def contributions(bank, x, independent):
-    trace = trace_bank(x, bank.mixer, bank.receiving)
+    trace = bank.trace_receivers(x)
     votes = module_votes(bank, trace.outputs)
     return votes if independent else votes.sum(axis=1, keepdims=True, dtype=np.int32)
 
 
 def _head_wishes(scores, labels, objective):
     """Actual loss gains of adding and removing one vote in each class."""
-    true = np.arange(scores.shape[-1]) == labels[:, None, None]
     if objective == "count":
-        a = scores + 1
-        n = a.sum(axis=-1, keepdims=True)
+        if labels.ndim == 2:
+            a = scores + 1
+            n = a.sum(axis=-1, keepdims=True)
+            target = labels[:, None, :]
+            rivals = n - a
+            return (target * np.log1p(rivals / (a * (n + 1))) - (1 - target) * np.log1p(1 / n),
+                    -target * np.log1p(rivals / (np.maximum(a - 1, 1) * n))
+                    - (1 - target) * np.log1p(-1 / n))
+        rows = np.arange(len(scores))
+        a = scores[rows, :, labels] + 1
+        n = scores.sum(axis=-1) + scores.shape[-1]
         rivals = n - a
-        return (np.where(true, np.log1p(rivals / (a * (n + 1))), -np.log1p(1 / n)),
-                np.where(true, -np.log1p(rivals / (np.maximum(a - 1, 1) * n)), -np.log1p(-1 / n)))
+        plus = np.broadcast_to(-np.log1p(1 / n)[:, :, None], scores.shape).copy()
+        minus = np.broadcast_to(-np.log1p(-1 / n)[:, :, None], scores.shape).copy()
+        plus[rows, :, labels] = np.log1p(rivals / (a * (n + 1)))
+        minus[rows, :, labels] = -np.log1p(rivals / (np.maximum(a - 1, 1) * n))
+        return plus, minus
+    true = np.arange(scores.shape[-1]) == labels[:, None, None]
     shifted = scores - scores.max(axis=-1, keepdims=True)
     # Preserve tiny true-class rival mass even when p_y rounds to one.
     dtype = np.longdouble if shifted.min() < -690 else np.float64
@@ -151,15 +167,17 @@ def _head_wishes(scores, labels, objective):
                               -np.log1p(probability * np.expm1(step))) for step in (1, -1))
 
 
-def frozen_credit(bank, x, active, y, independent, objective, *, timing=None):
+def frozen_credit(bank, x, active, y, independent, objective, *, timing=None, reference_votes=None):
     """One frozen trace with isolated feature and output wishes for each module."""
     start = process_time()
-    trace = trace_bank(x, bank.mixer, bank.receiving)
+    trace = bank.trace_receivers(x)
     votes = module_votes(bank, trace.outputs)
     contribution = votes if independent else votes.sum(axis=1, keepdims=True, dtype=np.int32)
     if timing is not None:
         timing["prospective_execution_cpu"] = process_time() - start
     scores = active[:, None, :] + contribution
+    if reference_votes is not None:
+        scores -= reference_votes
     words = bank.head_matrix.T
     coefficients = (words >> 1).astype(np.int8) - (words & 1).astype(np.int8)
     off = scores - trace.outputs[:, :, None] * coefficients
@@ -187,8 +205,8 @@ def grouped_evidence(bank, trace, wish, plus, minus):
     mix = unary_address_reduce(trace.inputs, (up, down, np.abs(up), np.abs(down)))
     mixer, mixer_mass = (np.where(bank.mixer, mix[i+1], mix[i]) for i in (0, 2))
     count = bank.receiving.shape[1]
-    recv = _address_sum(trace.counts, wish, count) * (1 - 2 * bank.receiving.astype(np.int8))
-    recv_mass = _address_sum(trace.counts, np.abs(wish), count)
+    recv = _address_sum(trace.addresses, wish, count) * (1 - 2 * bank.receiving.astype(np.int8))
+    recv_mass = _address_sum(trace.addresses, np.abs(wish), count)
 
     head_shape = (bank.program.classes, bank.program.width, 2)
     bits = bank.head.reshape(head_shape).transpose(1, 0, 2)
@@ -204,6 +222,57 @@ def grouped_evidence(bank, trace, wish, plus, minus):
             "head": tuple(a.transpose(1, 0, 2).reshape(-1, 2) for a in (head, head_mass))}
 
 
+def _count_hidden_rechecks(name, bank, trace, active, labels, votes, close, positive):
+    """Compare exact odds products for all uncertain hidden edits of a module."""
+    for i in np.flatnonzero(close.reshape(bank.program.width, -1).any(axis=1)):
+        h = trace.outputs[:, i]
+        words = bank.head_matrix[:, i]
+        d = (words >> 1).astype(np.int8) - (words & 1).astype(np.int8)
+        scores = active + votes[:, i]
+        changed = scores + (1 - 2*h)[:, None] * d
+        numerator, denominator = _count_ratios(scores, changed, labels)
+        nontrivial = numerator != denominator
+        if name == "mixer":
+            j, address = np.nonzero(close[i])
+            flips = (trace.inputs[:, j] == address) & np.where(
+                bank.mixer[i, j, address], trace.d1[:, i, None] != 0, trace.d0[:, i, None] != 0)
+        else:
+            address, = np.nonzero(close[i])
+            flips = trace.addresses[:, i, None] == address
+
+        flips = flips[nontrivial].T
+        a, b = numerator[nontrivial], denominator[nontrivial]
+        direction = np.where(a > b, 1, -1)
+        divisor = np.gcd(a, b)
+        pair = np.column_stack((np.maximum(a, b)//divisor, np.minimum(a, b)//divisor))
+        # Use one integer key when all reduced ratios fit. Cancel reciprocal
+        # factors before comparing the remaining products as exact integers.
+        base = int(pair.max(initial=0)) + 1
+        if base <= 2**31:
+            keys, group = np.unique(pair[:, 0] * base + pair[:, 1], return_inverse=True)
+            odds = list(zip(map(int, keys // base), map(int, keys % base)))
+        else:
+            values, group = np.unique(pair, axis=0, return_inverse=True)
+            odds = [tuple(map(int, value)) for value in values]
+        selected, row = np.nonzero(flips)
+        counts = np.bincount(selected * len(odds) + group[row], weights=direction[row],
+                             minlength=len(flips) * len(odds)).reshape(len(flips), len(odds))
+        outcomes = np.zeros(len(flips), dtype=bool)
+        for index in np.flatnonzero(counts.any(axis=1)):
+            top, bottom = 1, 1
+            for (u, v), exponent in zip(odds, map(int, counts[index]), strict=True):
+                if exponent < 0:
+                    u, v, exponent = v, u, -exponent
+                if exponent:
+                    top *= pow(u, exponent)
+                    bottom *= pow(v, exponent)
+            outcomes[index] = top > bottom
+        if name == "mixer":
+            positive[i, j, address] = outcomes
+        else:
+            positive[i, address] = outcomes
+
+
 def _mask(name, bank, trace, totals, active, y, independent, objective, votes):
     signed, magnitude = totals
     positive = signed > 0
@@ -212,6 +281,9 @@ def _mask(name, bank, trace, totals, active, y, independent, objective, votes):
     close = (magnitude > 0) & (np.abs(signed) <= 32 * np.finfo(float).eps * len(y) * magnitude)
     if not close.any():
         return positive, 0
+    if independent and objective == "count" and name != "head":
+        _count_hidden_rechecks(name, bank, trace, active, y, votes, close, positive)
+        return positive, int(close.sum())
     features = trace.outputs
     scores = active + votes.sum(axis=1, dtype=np.int32) if not independent else None
     for key in zip(*np.nonzero(close), strict=True):
@@ -224,10 +296,10 @@ def _mask(name, bank, trace, totals, active, y, independent, objective, votes):
             if name == "mixer":
                 j, address = key[1:]
                 count = trace.counts[:, i] + (trace.inputs[:, j] == address) * (1 - 2 * int(bank.mixer[key]))
-                changed = bank.receiving[i, count].astype(np.int8)
+                changed = bank.receiving[i, bank.receiving_addresses(count)].astype(np.int8)
                 shift = changed - features[:, i]
             else:
-                shift = (trace.counts[:, i] == key[1]) * (1 - 2 * int(bank.receiving[key]))
+                shift = (trace.addresses[:, i] == key[1]) * (1 - 2 * int(bank.receiving[key]))
             words = bank.head_matrix[:, i]
             delta = shift[:, None] * ((words >> 1).astype(np.int8) - (words & 1).astype(np.int8))
         working = active + votes[:, i] if independent else scores
@@ -250,6 +322,8 @@ def develop(bank, x, active, y, *, independent, objective):
     for name, totals in evidence.items():
         edits[name], attempted = _mask(name, bank, trace, totals, active, y, independent, objective, votes)
         retries += attempted
+    train_activation = np.asarray([m.receiver.train_activation for m in bank.program.modules])
+    edits["receiving"] &= train_activation[:, None]
     if any(mask.any() for mask in edits.values()):
         changed = CompiledBank(bank.revised(**{name: getattr(bank, name) ^ mask for name, mask in edits.items()}))
     else:
@@ -263,6 +337,71 @@ def develop(bank, x, active, y, *, independent, objective):
     }
 
 
+def accumulate_evidence(readiness, evidence, decay_factor, *, tanh_scale=None):
+    """Update additive readiness or native tanh readiness."""
+    if tanh_scale is None:
+        return decay_factor * readiness + evidence
+    return np.tanh(readiness + tanh_scale * evidence)
+
+
+def develop_with_inertia(bank, x, active, y, survivors, bit_readiness, *, decay_factor, threshold,
+                         fixed_threshold=False, tanh_scale=None, reference_votes=None):
+    """Develop independent prospective bits using visit-normalized flip evidence."""
+    train_activation = np.asarray([m.receiver.train_activation for m in bank.program.modules])
+    fixed_threshold = fixed_threshold or not train_activation.any()
+    trace, votes, wish, plus, minus = frozen_credit(
+        bank, x, active, y, True, "count", reference_votes=reference_votes)
+    # Each head entry uses its own candidate's working scores. Orient the
+    # evidence toward bit one before orienting it toward a flip.
+    head = np.where(votes, -minus, plus).transpose(0, 2, 1).reshape(len(x), -1)
+    addressed = np.tile(trace.outputs, (1, bank.program.classes))
+
+    def group(values, columns):
+        visits = addressed[:, columns, None] == np.arange(2)
+        q = values[:, :, 0]
+        return (np.einsum("bk,bka->ka", q, visits), np.einsum("bk,bka->ka", np.square(q), visits))
+
+    families = {
+        "mixer": (bank.mixer, mixer_moments(trace, wish)),
+        "head": (bank.head, _reduce_moments(head[..., None], group)),
+    }
+    if not fixed_threshold:
+        families["receiving"] = (bank.receiving, receiving_moments(trace, wish, bank.receiving.shape[1]))
+    # Count frozen addresses even when their objective credit is zero.
+    mixer_ones = np.count_nonzero(trace.inputs, axis=0)
+    head_ones = np.count_nonzero(addressed, axis=0)
+    visits = {
+        "mixer": np.stack((len(x) - mixer_ones, mixer_ones), axis=-1),
+        "head": np.stack((len(x) - head_ones, head_ones), axis=-1),
+    }
+    if not fixed_threshold:
+        visits["receiving"] = _address_sum(trace.addresses, np.ones_like(trace.addresses, dtype=np.int32),
+                                          bank.receiving.shape[1])
+    bits, edits = {}, {}
+    for name, (current, moments) in families.items():
+        slots = np.tile(survivors, bank.program.classes) if name == "head" else survivors
+        if name == "receiving":
+            slots = slots & train_activation
+        signed = (1 - 2 * current.astype(np.int8)) * moments.signed
+        scale = np.sqrt(np.multiply(moments.squared, visits[name], dtype=moments.squared.dtype))
+        evidence = np.divide(signed, scale, out=np.zeros_like(signed), where=scale > 0)
+        previous = bit_readiness.get(name, np.float32(0.))
+        updated = accumulate_evidence(previous, evidence, decay_factor, tanh_scale=tanh_scale)
+        mask = slots.reshape((-1,) + (1,) * (current.ndim - 1))
+        accepted = (updated >= threshold) & mask
+        history = np.where(accepted, 0., updated)
+        if reference_votes is not None:
+            # A live slot can skip development on commitment or detachment.
+            history = np.where(mask, history, previous)
+        bit_readiness[name] = history
+        bits[name] = current ^ accepted
+        edits[name] = int(np.count_nonzero(accepted))
+    if fixed_threshold:
+        bits["receiving"] = bank.receiving
+        edits["receiving"] = 0
+    return CompiledBank(bank.revised(**bits)), tuple(edits[name] for name in ("mixer", "receiving", "head"))
+
+
 def packed_cache_scores(bank, binary_float):
     """Exact small-coefficient contraction on a prevalidated FP32 Boolean matrix."""
     if not bank.program.width:
@@ -273,7 +412,7 @@ def packed_cache_scores(bank, binary_float):
         raise ValueError("cache projection exceeds the exact binary32 accumulator")
     coef = one.astype(np.float32) - zero
     counts = (binary_float @ coef.T).astype(np.int32) + zero.sum(axis=1, dtype=np.int32)
-    hidden = bank.receiving[np.arange(bank.program.width), counts]
+    hidden = bank.receiving[np.arange(bank.program.width), bank.receiving_addresses(counts)]
     return unary_counts(hidden, bank.head_matrix & 1, bank.head_matrix >> 1).astype(np.int32, copy=False)
 
 

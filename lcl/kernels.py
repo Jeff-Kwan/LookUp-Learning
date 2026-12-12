@@ -1,9 +1,11 @@
 """NumPy kernels for ordinary dense Lookup–Count–Lookup receiver banks."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
+
+from .count_quant import count_quant
 
 
 @dataclass(frozen=True)
@@ -17,6 +19,11 @@ class DenseBank:
     outputs: np.ndarray
     d0: np.ndarray
     d1: np.ndarray
+    normalized_addresses: np.ndarray | None = field(default=None, kw_only=True)
+
+    @property
+    def addresses(self):
+        return self.counts if self.normalized_addresses is None else self.normalized_addresses
 
 
 def unpack_words(words: Sequence[int], width: int) -> np.ndarray:
@@ -115,7 +122,7 @@ def unary_counts(examples, zero, one):
     return counts + zero.sum(axis=1, dtype=counts.dtype)
 
 
-def trace_bank(inputs, mixer, activation) -> DenseBank:
+def trace_bank(inputs, mixer, activation, *, normalized=False) -> DenseBank:
     """Evaluate a bank from contiguous executable bits and frozen input rows."""
     examples = _bit_array(inputs, ndim=2)
     words = _bit_array(mixer, ndim=3)
@@ -123,10 +130,19 @@ def trace_bank(inputs, mixer, activation) -> DenseBank:
     width, fan_in, unary_width = words.shape
     if unary_width != 2 or not width or not fan_in or examples.shape[1] != fan_in:
         raise ValueError("mixer must have one two-bit unary instruction per receiver and input")
-    if tables.shape != (width, fan_in + 1):
+    if tables.shape[0] != width or (not normalized and tables.shape[1] != fan_in + 1):
         raise ValueError("activation must have one entry for every count")
     u0, u1 = words[:, :, 0], words[:, :, 1]
     counts = unary_counts(examples, u0, u1)
+    if normalized:
+        entries = tables.shape[1]
+        addresses = count_quant(counts, fan_in, entries)
+        receivers = np.arange(width)
+        here = tables[receivers, addresses]
+        above = tables[receivers, count_quant(np.minimum(counts + 1, fan_in), fan_in, entries)]
+        below = tables[receivers, count_quant(np.maximum(counts - 1, 0), fan_in, entries)]
+        return DenseBank(examples, u0, u1, counts, here, above - here, here - below,
+                         normalized_addresses=addresses)
     here, d0, d1 = adjacent(counts, tables)
     return DenseBank(examples, u0, u1, counts, here, d0, d1)
 

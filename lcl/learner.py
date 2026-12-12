@@ -126,6 +126,8 @@ class ArrayTrainer:
             raise ValueError("global adaptation state differs from the requested settings")
         self.model = model
         program = model.program
+        if program.cells[0].receiving_entries is not None:
+            raise ValueError("train fixed-resolution receivers with the shallow constructive learner")
         if state is not None and state.program != program:
             raise ValueError("optimizer state must describe the supplied executable")
         pressures = dict(zip(program.trainable_signals, state.pressures, strict=True)) if state else {}

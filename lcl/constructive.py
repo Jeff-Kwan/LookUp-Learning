@@ -10,6 +10,7 @@ import numpy as np
 from .adaptation import GlobalAdaptation, mixer_moments, output_moments, receiving_moments
 from .architecture import Model, build_programmable_classifier
 from .behavior import contribution_credit
+from .count_quant import count_quant
 from .dense import DenseReceiver
 from .kernels import _bit_array, trace_bank, unary_counts, unpack_words
 from .program import Cell, Program
@@ -32,16 +33,23 @@ class ShallowProgram:
     n_inputs: int
     classes: int
     modules: tuple[Module, ...] = ()
+    receiving_entries: int | None = None
 
     def __post_init__(self):
         if (type(self.n_inputs) is not int or type(self.classes) is not int
                 or self.n_inputs < 1 or self.classes < 2):
             raise ValueError("a shallow program needs inputs and at least two classes")
         sources = tuple(range(self.n_inputs))
+        if self.receiving_entries is not None:
+            if type(self.receiving_entries) is not int or self.receiving_entries < 1:
+                raise ValueError("receiving entries must be a positive integer")
+            if self.receiving_entries == self.n_inputs + 1:
+                object.__setattr__(self, "receiving_entries", None)
         modules = tuple(self.modules)
         for module in modules:
             if (not isinstance(module, Module) or not isinstance(module.receiver, DenseReceiver)
                     or module.receiver.sources != sources or module.receiver.shortcut is not None
+                    or module.receiver.receiving_entries != self.receiving_entries
                     or type(module.outputs) is not tuple or len(module.outputs) != self.classes
                     or any(type(word) is not int or not 0 <= word < 4 for word in module.outputs)):
                 raise ValueError("modules must share the ordinary shallow interface")
@@ -52,8 +60,14 @@ class ShallowProgram:
     def width(self):
         return len(self.modules)
 
+    @property
+    def activation_bits(self):
+        return self.n_inputs + 1 if self.receiving_entries is None else self.receiving_entries
+
     def append(self, other):
-        if (self.n_inputs, self.classes) != (other.n_inputs, other.classes):
+        if (self.n_inputs, self.classes, self.receiving_entries) != (
+            other.n_inputs, other.classes, other.receiving_entries,
+        ):
             raise ValueError("program interfaces differ")
         return replace(self, modules=self.modules + other.modules)
 
@@ -77,21 +91,27 @@ class ShallowProgram:
         return cls(model.program.n_inputs, model.classes, tuple(
             Module(cell, tuple(cells[(c + 1) * width + i].table for c in range(model.classes)))
             for i, cell in enumerate(cells[:width])
-        ))
+        ), receiving_entries=cells[0].receiving_entries)
 
     def to_payload(self):
-        return {"format": "lcl-shallow-v1", "n_inputs": self.n_inputs, "classes": self.classes,
-                "modules": [[m.receiver.mixer, m.receiver.activation, *m.outputs] for m in self.modules],
-                "trainable": [[m.receiver.train_mixer, m.receiver.train_activation] for m in self.modules]}
+        payload = {"format": "lcl-shallow-v1", "n_inputs": self.n_inputs, "classes": self.classes,
+                   "modules": [[m.receiver.mixer, m.receiver.activation, *m.outputs] for m in self.modules],
+                   "trainable": [[m.receiver.train_mixer, m.receiver.train_activation] for m in self.modules]}
+        if self.receiving_entries is not None:
+            payload.update(format="lcl-shallow-v2", receiving_entries=self.receiving_entries)
+        return payload
 
     @classmethod
     def from_payload(cls, data):
-        if data["format"] != "lcl-shallow-v1":
+        if data["format"] not in ("lcl-shallow-v1", "lcl-shallow-v2"):
             raise ValueError("unknown shallow executable format")
         inputs = data["n_inputs"]
-        modules = tuple(Module(DenseReceiver(tuple(range(inputs)), mixer, table, *flags), tuple(outputs))
+        sources = tuple(range(inputs))
+        entries = data["receiving_entries"] if data["format"] == "lcl-shallow-v2" else None
+        modules = tuple(Module(DenseReceiver(sources, mixer, table, *flags, receiving_entries=entries),
+                               tuple(outputs))
                         for (mixer, table, *outputs), flags in zip(data["modules"], data["trainable"], strict=True))
-        return cls(inputs, data["classes"], modules)
+        return cls(inputs, data["classes"], modules, receiving_entries=entries)
 
 
 def _check_width(width, classes):
@@ -99,12 +119,21 @@ def _check_width(width, classes):
         raise OverflowError("shallow class-score intervention products must fit int64")
 
 
-def initialize(n_inputs, classes, width, seed, *, zero=True):
-    """Initialize one editable bank with the existing LCL random mixer."""
+def initialize(n_inputs, classes, width, seed, *, zero=None, receiving_entries=None, train_activation=True):
+    """Initialize a shallow bank with the existing LCL random mixer."""
     if type(width) is not int or width < 1:
         raise ValueError("prospective width must be positive")
-    model = build_programmable_classifier(n_inputs, (width,), classes, seed)
+    interface = ShallowProgram(n_inputs, classes, receiving_entries=receiving_entries)
+    model = build_programmable_classifier(n_inputs, (width,), classes, seed, train_activation=train_activation)
     bank = ShallowProgram.from_model(model)
+    if interface.receiving_entries is not None:
+        entries = interface.receiving_entries
+        midpoint = (1 << entries) - (1 << (entries // 2))
+        modules = tuple(replace(module, receiver=replace(module.receiver, activation=midpoint,
+                                                         receiving_entries=entries)) for module in bank.modules)
+        bank = replace(interface, modules=modules)
+    if zero is None:
+        zero = receiving_entries is None and train_activation
     if not zero:
         return bank
     rng = np.random.default_rng(seed)
@@ -129,7 +158,7 @@ class CompiledBank:
         self.program = program
         width, n_inputs, classes = program.width, program.n_inputs, program.classes
         self.mixer = unpack_words([m.receiver.mixer for m in program.modules], 2 * n_inputs).reshape(width, n_inputs, 2)
-        self.receiving = unpack_words([m.receiver.activation for m in program.modules], n_inputs + 1)
+        self.receiving = unpack_words([m.receiver.activation for m in program.modules], program.activation_bits)
         self.head = unpack_words([m.outputs[c] for c in range(classes) for m in program.modules], 2)
         self.words = np.packbits(self.head, axis=1, bitorder="little").ravel()
         self.head_matrix = self.words.reshape(classes, width)
@@ -139,6 +168,14 @@ class CompiledBank:
     def _readout(self, hidden):
         return unary_counts(hidden, self.head_matrix & 1, self.head_matrix >> 1).astype(np.int64, copy=False)
 
+    def receiving_addresses(self, counts):
+        if self.program.receiving_entries is None:
+            return counts
+        return count_quant(counts, self.program.n_inputs, self.program.activation_bits)
+
+    def trace_receivers(self, inputs):
+        return trace_bank(inputs, self.mixer, self.receiving, normalized=self.program.receiving_entries is not None)
+
     def scores(self, inputs):
         x = _bit_array(inputs, ndim=2)
         if x.shape[1] != self.program.n_inputs:
@@ -146,10 +183,10 @@ class CompiledBank:
         if not self.program.width:
             return np.zeros((len(x), self.program.classes), dtype=np.int64)
         counts = unary_counts(x, self.mixer[:, :, 0], self.mixer[:, :, 1])
-        return self._readout(self.receiving[np.arange(self.program.width), counts])
+        return self._readout(self.receiving[np.arange(self.program.width), self.receiving_addresses(counts)])
 
     def trace(self, inputs, active):
-        bank = trace_bank(inputs, self.mixer, self.receiving)
+        bank = self.trace_receivers(inputs)
         active = np.asarray(active)
         if (active.shape != (len(inputs), self.program.classes) or active.dtype.kind not in "iu"
                 or np.any(active < 0)):
@@ -267,7 +304,7 @@ class Prospective:
         wish = count_feature_wish(head.scores, head.features, coefficients, direct.labels)
         families = {
             "mixer": (self.bank.mixer, mixer_moments(trace, wish)),
-            "receiving": (self.bank.receiving, receiving_moments(trace, wish, self.bank.program.n_inputs + 1)),
+            "receiving": (self.bank.receiving, receiving_moments(trace, wish, self.bank.program.activation_bits)),
             "head": (self.bank.head, output_moments(head, direct)),
         }
         return families, trace, head, coefficients
@@ -289,9 +326,10 @@ class Prospective:
                 if name == "mixer":
                     source, address = key[1:]
                     count = trace.counts[:, unit] + (trace.inputs[:, source] == address) * (1 - 2 * int(bits[key]))
-                    shift = self.bank.receiving[unit, count].astype(np.int8) - trace.outputs[:, unit]
+                    address_after = self.bank.receiving_addresses(count)
+                    shift = self.bank.receiving[unit, address_after].astype(np.int8) - trace.outputs[:, unit]
                 else:
-                    shift = (trace.counts[:, unit] == key[1]) * (1 - 2 * int(bits[key]))
+                    shift = (trace.addresses[:, unit] == key[1]) * (1 - 2 * int(bits[key]))
                 delta = shift[:, None] * coefficients[:, unit]
             if np.any(delta):
                 positive[key] = gain_decision(head.scores, head.scores + delta, targets)[1] > 0
@@ -306,8 +344,8 @@ class Prospective:
         one = zero - votes[0] + votes[1]
         receiving = bank.receiving.copy()
         evaluations = rows = 0
-        for k in np.unique(trace.counts[:, 0]):
-            cohort = trace.counts[:, 0] == k
+        for k in np.unique(trace.addresses[:, 0]):
+            cohort = trace.addresses[:, 0] == k
             _, sign = gain_decision(zero[cohort], one[cohort], targets[cohort])
             if sign:
                 receiving[0, k] = sign > 0

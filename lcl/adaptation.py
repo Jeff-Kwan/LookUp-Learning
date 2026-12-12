@@ -161,13 +161,13 @@ def mixer_moments(trace, fitting):
 
 
 def receiving_moments(trace, fitting, naddresses):
-    """Group example moments at each receiver's frozen count address."""
+    """Group example moments at each receiver's frozen LUT address."""
     weights = np.asarray(fitting, dtype=np.float32)
-    if weights.shape != trace.counts.shape:
+    if weights.shape != trace.addresses.shape:
         raise ValueError("Receiving wishes must match the frozen receiver trace.")
 
     def group(values, receivers):
-        return activation_moments(trace.counts[:, receivers], values[:, :, 0], naddresses)
+        return activation_moments(trace.addresses[:, receivers], values[:, :, 0], naddresses)
 
     return _reduce_moments(weights[..., None], group)
 

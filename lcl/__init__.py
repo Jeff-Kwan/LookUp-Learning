@@ -4,6 +4,7 @@ from .architecture import Model, build_programmable_classifier, load_model, save
 from .bitvectors import batch_mask, pack, unpack
 from .dense import DenseReceiver
 from .program import Cell, Program, forward, select_outputs
+from .count_quant import count_quant
 
 __all__ = [
     "Cell",
@@ -18,4 +19,5 @@ __all__ = [
     "save_model",
     "select_outputs",
     "unpack",
+    "count_quant",
 ]
