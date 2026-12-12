@@ -5,8 +5,10 @@ from .bitvectors import batch_mask, pack, unpack
 from .dense import DenseReceiver
 from .program import Cell, Program, forward, select_outputs
 from .count_quant import count_quant
+from .unary_count import UnaryCount
 
 __all__ = [
+    "UnaryCount",
     "Cell",
     "DenseReceiver",
     "Model",

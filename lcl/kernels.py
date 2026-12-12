@@ -115,14 +115,58 @@ def adjacent(counts, tables) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return here, above - here, here - below
 
 
-def unary_counts(examples, zero, one):
+def unary_counts(examples, zero, one, *, integer_only=False):
     """Count unary LUT contributions without materializing example-by-entry votes."""
+    if integer_only:
+        return _packed_unary_counts(examples, zero, one)
     coefficients = one.astype(np.int8) - zero.astype(np.int8)
     counts = exact_matmul(examples, coefficients.T)
     return counts + zero.sum(axis=1, dtype=counts.dtype)
 
 
-def trace_bank(inputs, mixer, activation, *, normalized=False) -> DenseBank:
+class PackedUnaryCount:
+    """Packed activity, negation and constant-one tables for immutable LUTs."""
+
+    def __init__(self, zero, one):
+        self.inputs = zero.shape[1]
+        self.padding = (-((self.inputs + 7) // 8)) % 8
+        self.negation = self._pack(zero)
+        self.activity = self._pack(zero ^ one)
+        self.constant = (zero & one).sum(axis=1, dtype=_int_dtype(self.inputs))
+
+    def _pack(self, bits):
+        packed = np.packbits(bits, axis=1)
+        if self.padding:
+            packed = np.pad(packed, ((0, 0), (0, self.padding)))
+        if hasattr(np, "bitwise_count"):
+            return packed.view(np.uint64)
+        return packed
+
+    def __call__(self, examples):
+        dtype = self.constant.dtype
+        result = np.empty((len(examples), len(self.constant)), dtype=dtype)
+        if not self.inputs:
+            result.fill(0)
+            return result
+        packed = self._pack(examples)
+        if hasattr(np, "bitwise_count"):
+            count_bits = np.bitwise_count
+        else:
+            table = np.unpackbits(np.arange(256, dtype=np.uint8)[:, None], axis=1).sum(axis=1, dtype=np.uint8)
+            count_bits = table.__getitem__
+        for start in range(0, len(self.constant), 64):
+            columns = slice(start, start + 64)
+            selected = packed[:, None, :] ^ self.negation[None, columns, :]
+            selected &= self.activity[None, columns, :]
+            result[:, columns] = count_bits(selected).sum(axis=-1, dtype=dtype) + self.constant[columns]
+        return result
+
+
+def _packed_unary_counts(examples, zero, one):
+    return PackedUnaryCount(zero, one)(examples)
+
+
+def trace_bank(inputs, mixer, activation, *, normalized=False, integer_only=False) -> DenseBank:
     """Evaluate a bank from contiguous executable bits and frozen input rows."""
     examples = _bit_array(inputs, ndim=2)
     words = _bit_array(mixer, ndim=3)
@@ -133,7 +177,10 @@ def trace_bank(inputs, mixer, activation, *, normalized=False) -> DenseBank:
     if tables.shape[0] != width or (not normalized and tables.shape[1] != fan_in + 1):
         raise ValueError("activation must have one entry for every count")
     u0, u1 = words[:, :, 0], words[:, :, 1]
-    counts = unary_counts(examples, u0, u1)
+    # Share the trainable Unary–Count forward; retain explicit packed execution.
+    from .unary_count import UnaryCount
+    counts = (unary_counts(examples, u0, u1, integer_only=True) if integer_only
+              else UnaryCount(words).forward(examples))
     if normalized:
         entries = tables.shape[1]
         addresses = count_quant(counts, fan_in, entries)

@@ -1,0 +1,26 @@
+# Unified additive readiness checkpoints
+
+- [Turnover](turnover/README.md) contains cold-start snapshots, the final checkpoint, and the active executable.
+- The [report](../../../../docs/reports/step12-d-continuous-plasticity.md#unified-additive-readiness) gives the rule, defaults, and comparison.
+- [Synthetic tasks](synthetic/README.md) contains all seven tasks for seeds 42–44.
+- [Adaptive midpoint receiver](adaptive-threshold-epoch-005.json.gz) contains the five-epoch MNIST checkpoint.
+- [Fixed midpoint receiver](fixed-threshold-epoch-005.json.gz) contains the five-epoch MNIST checkpoint.
+- [Fixed threshold with a 500,000-bit retirement budget](fixed-threshold-budget-500k-epoch-020.json.gz) contains the 20-epoch MNIST run.
+- [Fixed threshold without a retirement budget](fixed-threshold-no-budget-epoch-020.json.gz) contains the matched 20-epoch control.
+- [Bounded tanh with fixed receivers and a 500,000-bit budget](fixed-threshold-budget-500k-tanh-epoch-005.json.gz) contains the five-epoch MNIST run.
+- [Twenty-epoch bounded tanh](fixed-threshold-budget-500k-tanh-epoch-020.json.gz) contains the fixed-receiver MNIST run with a 500,000-bit budget.
+- The [50,000-bit additive](fixed-threshold-budget-50k-additive-epoch-005.json.gz) and [50,000-bit tanh](fixed-threshold-budget-50k-tanh-epoch-005.json.gz) checkpoints include the retirement and readmission histories.
+- The offset-rule runs include [50,000 bits, additive](fixed-threshold-offset-50000-additive-epoch-005.json.gz), [50,000 bits, tanh](fixed-threshold-offset-50000-tanh-epoch-005.json.gz), [500,000 bits, additive](fixed-threshold-offset-500000-additive-epoch-005.json.gz), [500,000 bits, tanh](fixed-threshold-offset-500000-tanh-epoch-005.json.gz).
+- The 50,000-bit antisymmetric runs include [additive](fixed-threshold-antisymmetric-50000-additive-epoch-005.json.gz) and [tanh](fixed-threshold-antisymmetric-50000-tanh-epoch-005.json.gz).
+- [Antisymmetric offset with module-only decay](fixed-threshold-antisymmetric-50000-module-decay-epoch-005.json.gz) contains the matched 50,000-bit additive run.
+- [Antisymmetric offset with clipped additive readiness](fixed-threshold-antisymmetric-50000-clip-epoch-005.json.gz) contains the matched 50,000-bit additive run.
+- The 20-epoch, 500,000-bit antisymmetric runs include [additive with module decay](fixed-threshold-antisymmetric-500k-additive-epoch-020.json.gz) and [tanh](fixed-threshold-antisymmetric-500k-tanh-epoch-020.json.gz).
+- [Fixed synthetic tasks with a 10,000-bit budget](synthetic-antisymmetric-10k/README.md) contains the additive and tanh runs.
+- [Fixed synthetic tasks with a 50,000-bit budget](synthetic-antisymmetric-50k/README.md) contains the matched additive and tanh sweep.
+- [Synthetic fixed and programmable receivers at 3,000 bits](synthetic-antisymmetric-3k/README.md) contains the matched four-way sweep.
+- Batch-size-64 checkpoints cover the matched [fixed receiver](batch64-500k-fixed-epoch-005.json.gz) and [programmable receiver](batch64-500k-programmable-epoch-005.json.gz).
+- Batch-size-512 checkpoints cover the matched [fixed receiver](batch512-500k-fixed-epoch-005.json.gz) and [programmable receiver](batch512-500k-programmable-epoch-005.json.gz).
+- [Fixed receiver with bit threshold 1.0](batch512-500k-fixed-bit-k1-epoch-005.json.gz) contains the matched five-epoch MNIST run.
+- [Fixed additive learner at one million bits](fixed-threshold-antisymmetric-1m-additive-epoch-100.json.gz) contains the 100-epoch MNIST checkpoint.
+- [Fixed tanh learner at one million bits](fixed-threshold-antisymmetric-1m-tanh-epoch-100.json.gz) contains the matched 100-epoch MNIST checkpoint.
+- [Stochastic tanh decisions at one million bits](fixed-threshold-antisymmetric-1m-tanh-stochastic-epoch-005.json.gz) contains the five-epoch fixed-receiver run.

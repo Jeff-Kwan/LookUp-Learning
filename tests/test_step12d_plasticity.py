@@ -21,6 +21,31 @@ if np is not None:
 
 @unittest.skipIf(np is None, "NumPy is optional")
 class PlasticityTests(unittest.TestCase):
+    def test_softmax_presence_uses_loss_of_actual_vote_changes(self):
+        x = np.random.default_rng(32).integers(0, 2, (30, 6), dtype=np.uint8)
+        y = x[:, 0]
+        cfg = PlasticityConfig(objective="softmax", population=8, receiving_entries=16)
+        learner = Plasticity(6, 2, cfg)
+
+        def loss(scores):
+            return np.logaddexp.reduce(scores, axis=1) - scores[np.arange(len(x)), y]
+
+        changes = np.broadcast_to(np.array([[1, 0], [0, 1], [1, 1]]), (len(x), 3, 2))
+        scores = np.tile([1, 3], (len(x), 1))
+        np.testing.assert_allclose(transition_gains(scores, changes, y, "softmax"),
+                                   np.column_stack([loss(scores) - loss(scores + delta)
+                                                    for delta in changes.transpose(1, 0, 2)]), atol=1e-14)
+        event_count = 0
+        for _ in range(12):
+            before = CompiledBank(learner.program()).scores(x)
+            event = learner.step(x, before, y)
+            after = CompiledBank(learner.program()).scores(x)
+            np.testing.assert_array_equal(before + event.delta, after)
+            self.assertAlmostEqual(event.joint_gain, (loss(before) - loss(after)).mean())
+            event_count += len(event.added) + len(event.refinements)
+        self.assertGreater(event_count, 0)
+        self.assertEqual(Plasticity(6, 2, cfg, learner.payload()).payload(), learner.payload())
+
     def test_fixed_threshold_keeps_receiving_bits_unchanged(self):
         x = np.random.default_rng(42).integers(0, 2, (32, 16), dtype=np.uint8)
         for reference in (False, True):
@@ -447,8 +472,10 @@ class PlasticityTests(unittest.TestCase):
         config = PlasticityConfig(tanh_scale=.1)
         settings = config.checkpoint_settings()
         self.assertEqual(PlasticityConfig.from_checkpoint({**settings, "stochastic_presence": False}), config)
+        stochastic = PlasticityConfig(tanh_scale=.1, stochastic_presence=True)
+        self.assertEqual(PlasticityConfig.from_checkpoint(stochastic.checkpoint_settings()), stochastic)
         with self.assertRaisesRegex(ValueError, "historical learner"):
-            PlasticityConfig.from_checkpoint({**settings, "stochastic_presence": True})
+            PlasticityConfig.from_checkpoint({**settings, "stochastic_tanh": True})
 
     def test_serialized_state_continues_exactly(self):
         configs = (
@@ -458,6 +485,11 @@ class PlasticityTests(unittest.TestCase):
                              restart=.3, retirement_budget_bits=500, budget_admission_offset=True),
             PlasticityConfig(population=10, retirement_sample=4, retire=True,
                              tanh_scale=.1, restart=.3, retirement_budget_bits=500, budget_admission_offset=True),
+            PlasticityConfig(population=10, retirement_sample=4, receiving_entries=4, surrogate_mixer_credit="adaptive"),
+            PlasticityConfig(population=10, retirement_sample=4, fixed_threshold=True,
+                             surrogate_mixer_credit="narrow", surrogate_radius=1),
+            PlasticityConfig(population=10, retirement_sample=4, receiving_entries=4,
+                             surrogate_mixer_credit="narrow", surrogate_radius=4),
         )
         for config in configs:
             with self.subTest(config=config):

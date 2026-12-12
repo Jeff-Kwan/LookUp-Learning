@@ -1,0 +1,26 @@
+# Step 12.d fresh replacement checkpoints
+
+- [No-op or fresh replacement](nothing-or-random-epoch-005.json.gz) contains the run with an equal draw between the two actions.
+- [Fresh replacement every step](random-only-epoch-005.json.gz) contains the always-replace run.
+- See the [current Step 12.d report and archive guide](../../../../../docs/reports/step12-d-continuous-plasticity.md#checkpoint-archive).
+- [Reflected stochastic replacement](reflected-shifted-epoch-005.json.gz) contains the run with independent readiness-based draws.
+- [Twenty-epoch reflected stochastic replacement](reflected-shifted-epoch-020.json.gz) contains the longer H=2 run.
+- The warm-start [initial state](reflected-warm-epoch-000.json.gz) and [20-epoch checkpoint](reflected-warm-epoch-020.json.gz) use the Step 12.b epoch-zero executable.
+- [Five-epoch retirement tracker](reflected-tracked-epoch-005.json.gz) contains the cold-start trajectory with retirement outcomes.
+- [Scalar bit shift 0.01](reflected-scalar-bit-001-epoch-005.json.gz) contains the five-epoch reflected replacement run with scalar bit inertia.
+- [Scalar bit shift 0.05](reflected-scalar-bit-005-epoch-005.json.gz) contains the five-epoch reflected replacement run with scalar bit inertia.
+- [Deterministic scalar bit threshold 0.1](reflected-scalar-deterministic-epoch-005.json.gz) contains the five-epoch reflected replacement run with scalar bit inertia.
+- [Deterministic scalar bit threshold 0.05](reflected-scalar-deterministic-005-epoch-005.json.gz) contains the five-epoch reflected replacement run with scalar bit inertia.
+- [Deterministic scalar bit and module thresholds](reflected-scalar-deterministic-both-005-epoch-005.json.gz) contains the five-epoch reflected replacement run with scalar bit inertia.
+- [Deterministic module threshold 0.1](reflected-scalar-module-01-epoch-005.json.gz) contains the five-epoch reflected replacement run with scalar bit inertia.
+- [Deterministic module threshold 0.1 with H=2](reflected-h2-module-01-epoch-005.json.gz) contains the five-epoch reflected replacement run with scalar bit inertia.
+- [H=2 statistical module readiness](reflected-h2-statistical-readiness-epoch-005.json.gz) contains the five-epoch reflected replacement run with scalar bit inertia.
+- [Visit-gated scalar bit EMA](reflected-scalar-ema-epoch-005.json.gz) contains the five-epoch reflected replacement run with scalar bit inertia.
+- [Module readiness EMA with H=2 bit inertia](reflected-h2-module-ema-epoch-005.json.gz) contains the five-epoch reflected replacement run with scalar bit inertia.
+- The module EMA cutoff 0.01 runs use [H=2 bit inertia](module-ema-001-h2-epoch-005.json.gz) and [bit EMA cutoff 0.01](module-ema-001-bit-ema-epoch-005.json.gz).
+- [Tanh scalar bit normalization by visits](reflected-scalar-visit-normalized-epoch-005.json.gz) contains the five-epoch reflected replacement run with scalar bit inertia.
+- [Visit normalization with deterministic scalar decisions](reflected-scalar-module-01-visits-epoch-005.json.gz) contains the five-epoch reflected replacement run with scalar bit inertia.
+- [Twenty-epoch visit-normalized scalar inertia](reflected-scalar-module-01-visits-epoch-020.json.gz) contains the longer visit-normalized scalar run.
+- [Visit-normalized deterministic bit EMA](reflected-scalar-ema-visits-deterministic-epoch-020.json.gz) contains the cold-start comparison against recursive tanh.
+- [Recursive identity for bits and modules](reflected-both-identity-visits-epoch-020.json.gz) contains the cold-start comparison against recursive tanh.
+- [Identity decay 0.99 for bits and modules](reflected-both-identity-decay-099-epoch-020.json.gz) contains the cold-start comparison against recursive tanh.

@@ -1,5 +1,11 @@
 # Research figures
 
+- [CountQuant MNIST continuation](count-quant-mnist-100.png) plots validation accuracy, loss, program size, and module count for the three receiver configurations.
+
+- Step 12.d [plasticity curves](step12d-plasticity.png) plot the two cold-start trajectories, resource use, and presence changes.
+- Step 12.d [retirement-floor curves](step12d-floor20.png) plot the matched twenty-epoch turnover trajectories.
+- Step 12.d [synthetic curves](step12d-synthetic.png) plot Boolean accuracy and numeric regression on the fixed domains.
+
 - Step 12.c [cold learning](step12c-learning.png), [refinement and deletion](step12c-deletion.png), and [frozen geometry](step12c-geometry.png) plot the trajectories and diagnostics.
 
 - Step 12.b [MNIST learning](step12b-learning.png) and [dynamics](step12b-dynamics.png) plot population trajectories, predictive displacement, and width.
@@ -60,3 +66,5 @@
 The [Step 10 report](../step10-dense-programmable-transformations.md) and
 [Step 10.5 report](../step10-5-dense-graded-adaptation.md) identify the conditions and checkpoints.
 The Step 10 and 10.5 renderers are available in their [historical checkouts](../README.md#historical-checkout).
+
+- [Unified Deep LCL MNIST learning curves](unified-deep-lcl-mnist.png)

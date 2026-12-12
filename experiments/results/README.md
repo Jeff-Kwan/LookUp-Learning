@@ -1,5 +1,13 @@
 # Experiment output files
 
+## Step 12.f Unified Deep LCL
+
+- [Metrics and executables](step12f/README.md) for the initial and corrected runs.
+
+## Step 12.d continuous plasticity
+
+- [Trajectories and resumable checkpoints](step12d/README.md) index the cold acquisition and turnover runs.
+
 ## Step 12.c independent discovery
 
 - [Program checkpoints, transaction ledgers, and geometry](step12c/README.md) index the MNIST discovery and deletion study.

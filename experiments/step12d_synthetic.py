@@ -71,6 +71,10 @@ def main():
     parser.add_argument("--fixed-threshold", action="store_true")
     parser.add_argument("--receiving-entries", type=int,
                         help="CountQuant receiving LUT resolution (default: one entry per raw count)")
+    parser.add_argument("--surrogate-mixer-credit", nargs="?", const="adaptive", choices=("adaptive", "narrow"),
+                        help="use adaptive slopes or a narrow band around LUT transitions")
+    parser.add_argument("--surrogate-radius", type=int, default=2,
+                        help="counts on each side of a narrow surrogate boundary (default: %(default)s)")
     parser.add_argument("--retirement-budget-bits", type=int)
     parser.add_argument("--budget-admission-offset", action="store_true")
     parser.add_argument("--bit-decay-factor", type=float, default=PlasticityConfig().bit_decay_factor,
@@ -88,7 +92,9 @@ def main():
                                   budget_admission_offset=args.budget_admission_offset,
                                   bit_decay_factor=args.bit_decay_factor, module_decay_factor=args.module_decay_factor,
                                   tanh_scale=args.tanh_scale,
-                                  receiving_entries=args.receiving_entries)
+                                  receiving_entries=args.receiving_entries,
+                                  surrogate_mixer_credit=args.surrogate_mixer_credit,
+                                  surrogate_radius=args.surrogate_radius)
     except ValueError as error:
         parser.error(str(error))
     for name in args.task or tasks():

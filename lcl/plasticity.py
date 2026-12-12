@@ -1,11 +1,15 @@
 """Reference–candidate learning for shallow LCL."""
 
 from dataclasses import asdict, dataclass, replace
+from typing import Literal
 
 import numpy as np
 
 from .constructive import CompiledBank, Module, ShallowProgram, initialize
-from .constructive_scale import accumulate_evidence, contributions, develop_with_inertia, objective_gains
+from .constructive_scale import (
+    accumulate_evidence, contributions, develop_with_inertia, linear_module_credit, linear_reference_gains,
+    objective_gains, module_votes,
+)
 from .stability import _log_count_ratios
 
 
@@ -33,8 +37,26 @@ class PlasticityConfig:
     reflected_replacement: bool = True
     fixed_threshold: bool = False
     receiving_entries: int | None = None
+    surrogate_mixer_credit: Literal["adaptive", "narrow"] | None = None
+    surrogate_radius: int = 2
+    stochastic_presence: bool = False
+    cq_bins: bool = False
+    objective: Literal["count", "softmax"] = "count"
 
     def __post_init__(self):
+        if self.objective not in ("count", "softmax"):
+            raise ValueError("unknown shallow learning objective")
+        if type(self.surrogate_mixer_credit) is bool:
+            mode = "adaptive" if self.surrogate_mixer_credit else None
+            object.__setattr__(self, "surrogate_mixer_credit", mode)
+        if self.surrogate_mixer_credit not in (None, "adaptive", "narrow"):
+            raise ValueError("unknown surrogate mixer credit mode")
+        if type(self.surrogate_radius) is not int or self.surrogate_radius < 1:
+            raise ValueError("surrogate radius must be a positive integer")
+        if self.surrogate_radius != 2 and self.surrogate_mixer_credit != "narrow":
+            raise ValueError("configurable surrogate radius requires narrow mixer credit")
+        if self.stochastic_presence and self.tanh_scale is None:
+            raise ValueError("stochastic presence requires native tanh readiness")
         if self.module_decay_factor is None:
             default_factor = .99 if self.tanh_scale is None else 1.
             object.__setattr__(self, "module_decay_factor", default_factor)
@@ -63,11 +85,19 @@ class PlasticityConfig:
 
     def checkpoint_settings(self):
         settings = asdict(self)
+        if not self.cq_bins:
+            del settings["cq_bins"]
+        if not self.stochastic_presence:
+            del settings["stochastic_presence"]
+        if self.objective == "count":
+            del settings["objective"]
         settings["reference_candidates"] = True
         if self.tanh_scale is not None:
             settings["tanh_readiness_units"] = "native"
         if self.retirement_budget_bits is not None:
-            settings["retirement_budget_rule"] = "tanh_endpoint_offset" if self.tanh_scale is not None else "offset"
+            settings["retirement_budget_rule"] = ("tanh_endpoint_offset"
+                                                  if self.tanh_scale is not None and not self.stochastic_presence
+                                                  else "offset")
         return settings
 
     @classmethod
@@ -80,7 +110,7 @@ class PlasticityConfig:
             module_forgotten = settings.pop("module_decay", None)
             settings["bit_decay_factor"] = 1. - forgotten
             settings["module_decay_factor"] = 1. - (forgotten if module_forgotten is None else module_forgotten)
-        for name in ("stochastic_presence", "stochastic_tanh", "clip_readiness", "adaptive_threshold"):
+        for name in ("stochastic_tanh", "clip_readiness", "adaptive_threshold"):
             if settings.pop(name, False):
                 raise ValueError(f"checkpoint option {name} requires the historical learner")
         rule = settings.pop("retirement_budget_rule", None)
@@ -97,7 +127,7 @@ class PlasticityConfig:
             for name in ("bit_threshold", "module_threshold"):
                 if settings.get(name) is not None:
                     settings[name] *= scale
-        if rule == "tanh_endpoint_offset" and units != "native":
+        if rule == "tanh_endpoint_offset" and (units != "native" or settings.get("stochastic_presence", False)):
             raise ValueError("the tanh endpoint budget requires native deterministic readiness")
         return cls(**settings)
 
@@ -114,11 +144,11 @@ def reflected_probability(readiness, tanh_scale=None):
     return np.clip((-readiness - start) / (full - start), 0., 1.)
 
 
-def transition_gains(scores, vote_delta, labels):
-    """Per-example count-CE gain of independently replacing each reference."""
-    if np.ndim(labels) == 2:
+def transition_gains(scores, vote_delta, labels, objective="count"):
+    """Per-example loss gain of independently replacing each reference."""
+    if objective != "count" or np.ndim(labels) == 2:
         before = np.broadcast_to(scores[:, None, :], vote_delta.shape)
-        return objective_gains(before, before + vote_delta, labels, "count")
+        return objective_gains(before, before + vote_delta, labels, objective)
     labels = np.asarray(labels, dtype=np.intp)
     a = scores[np.arange(len(scores)), labels].astype(np.int64)[:, None] + 1
     total = scores.sum(axis=1, dtype=np.int64)[:, None] + scores.shape[1]
@@ -133,6 +163,17 @@ class Established:
     birth: int
     readiness: float
     identity: int
+
+
+@dataclass(frozen=True)
+class LocalVoteCredit:
+    """Frozen output sensitivities and published module gains for one residual block."""
+
+    bank: CompiledBank
+    features: np.ndarray
+    utility: np.ndarray
+    gains: np.ndarray
+    mass_utility: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -167,6 +208,7 @@ class Plasticity:
         # Retain the renewal, retirement and replacement streams from the identity run.
         seeds = np.random.SeedSequence(config.seed).spawn(5)
         self.renewal = np.random.default_rng(seeds[0])
+        self.presence_rng = np.random.default_rng(seeds[1]) if config.stochastic_presence else None
         self.retirement = np.random.default_rng(seeds[2])
         self.post_rng = np.random.default_rng(seeds[4])
         self.fork_rng = np.random.default_rng(seeds[3])
@@ -196,6 +238,8 @@ class Plasticity:
 
             self.updates = saved["updates"]
             self.renewal.bit_generator.state = saved["renewal"]
+            if config.stochastic_presence:
+                self.presence_rng.bit_generator.state = saved["presence_rng"]
             self.retirement.bit_generator.state = saved["retirement"]
             if config.reflected_replacement:
                 self.post_rng.bit_generator.state = saved["post_rng"]
@@ -286,30 +330,61 @@ class Plasticity:
                  "retirement": self.retirement.bit_generator.state}
         if self.config.reflected_replacement:
             state["post_rng"] = self.post_rng.bit_generator.state
+        if self.config.stochastic_presence:
+            state["presence_rng"] = self.presence_rng.bit_generator.state
         state.update(active_ids=[entry.identity for entry in self.active],
                      references=self.references.tolist(), next_identity=self.next_identity,
                      fork_rng=self.fork_rng.bit_generator.state)
         return state
 
-    def step(self, x, scores, labels):
+    def _sample_presence(self, readiness):
+        return self.presence_rng.random(readiness.shape) < np.clip(readiness, 0., 1.)
+
+    def step(self, x, scores, labels=None, *, local_credit=None, integer_only=False):
         cfg = self.config
+        if cfg.objective == "softmax" and (local_credit is not None or np.ndim(labels) != 1):
+            raise ValueError("softmax plasticity requires shallow hard-label training")
         self.updates += 1
         self.ages += 1
         current = self.prospective.program
-        on_votes = contributions(self.prospective, x, True)
         active_by_id = {entry.identity: entry for entry in self.active}
         linked = self.references >= 0
-        reference_votes = np.zeros_like(on_votes)
-        if linked.any():
-            modules = tuple(active_by_id[identity].module for identity in self.references[linked])
-            bank = CompiledBank(replace(self.interface, modules=modules))
-            reference_votes[:, linked] = contributions(bank, x, True)
-        on_delta = on_votes - reference_votes
-        on_gains = transition_gains(scores, on_delta, labels)
+        reference_votes = linear_credit = prepared = None
+        if local_credit is None:
+            if cfg.cq_bins:
+                trace = self.prospective.cq_trace(x, integer_only=integer_only)
+                on_votes = module_votes(self.prospective, trace.outputs)
+                prepared = trace, on_votes
+            else:
+                on_votes = contributions(self.prospective, x, True, integer_only=integer_only)
+            reference_votes = np.zeros_like(on_votes)
+            if linked.any():
+                modules = tuple(active_by_id[identity].module for identity in self.references[linked])
+                bank = CompiledBank(replace(self.interface, modules=modules))
+                reference_votes[:, linked] = contributions(bank, x, True, integer_only=integer_only)
+            on_delta = on_votes - reference_votes
+            on_gains = transition_gains(scores, on_delta, labels, cfg.objective)
+        else:
+            positions = {entry.identity: i for i, entry in enumerate(self.active)}
+            reference_columns = np.array([positions[identity] for identity in self.references[linked]], dtype=np.intp)
+            trace_fn = self.prospective.cq_trace if cfg.cq_bins else self.prospective.trace_receivers
+            trace = trace_fn(x, integer_only=integer_only)
+            on_gains, wish = linear_module_credit(self.prospective, trace.outputs, local_credit.utility)
+            if linked.any():
+                on_gains[:, linked] = linear_reference_gains(
+                    local_credit.utility, self.prospective.head_matrix[:, linked], trace.outputs[:, linked],
+                    local_credit.bank.head_matrix[:, reference_columns], local_credit.features[:, reference_columns],
+                )
+            if local_credit.mass_utility is not None:
+                on_gains[:, ~linked] += local_credit.mass_utility[:, None]
+            linear_credit = trace, wish, local_credit.utility
         on = cfg.observe_readiness(self.readiness, on_gains)
         occupancy = (self.committed_lut_bits / cfg.retirement_budget_bits
                      if cfg.retirement_budget_bits is not None else 0.)
-        if cfg.tanh_scale is not None and cfg.budget_admission_offset:
+        if cfg.stochastic_presence:
+            offset = occupancy * cfg.tanh_scale * ~linked if cfg.budget_admission_offset else 0.
+            activate = self._sample_presence(on - offset)
+        elif cfg.tanh_scale is not None and cfg.budget_admission_offset:
             cutoff = cfg.module_threshold + occupancy * (1. - cfg.module_threshold) * ~linked
             # Saturated +1 cannot admit new width at or above budget.
             activate = (on >= cutoff) & (linked | (occupancy < 1.))
@@ -326,17 +401,29 @@ class Plasticity:
         replacements = {self.references[i]: current.modules[i] for i in np.flatnonzero(activate & linked)}
         removal = ()
         detached = np.zeros_like(activate)
-        delta = on_delta[:, activate].sum(axis=1, dtype=np.int32)
+        if local_credit is None:
+            delta = on_delta[:, activate].sum(axis=1, dtype=np.int32)
+        else:
+            delta = self.prospective.readout(trace.outputs, activate, integer_only=integer_only)
+            delta -= local_credit.bank.readout(local_credit.features, reference_columns[activate[linked]],
+                                               integer_only=integer_only)
         isolated = float(on_gains[:, activate].sum(axis=1).mean())
         if cfg.retire and cfg.retirement_sample and self.active:
             sample = self.retirement.choice(len(self.active), min(cfg.retirement_sample, len(self.active)),
                                             replace=False, shuffle=False)
             sampled = [self.active[i] for i in sample]
-            bank = CompiledBank(replace(self.interface, modules=tuple(e.module for e in sampled)))
-            off_votes = contributions(bank, x, True)
-            off_gains = transition_gains(scores, -off_votes, labels)
+            if local_credit is None:
+                bank = CompiledBank(replace(self.interface, modules=tuple(e.module for e in sampled)))
+                off_votes = contributions(bank, x, True, integer_only=integer_only)
+                off_gains = transition_gains(scores, -off_votes, labels, cfg.objective)
+            else:
+                off_gains = -local_credit.gains[:, sample]
+                if local_credit.mass_utility is not None:
+                    off_gains -= local_credit.mass_utility[:, None]
             off = cfg.observe_readiness(np.asarray([entry.readiness for entry in sampled]), off_gains)
-            if cfg.retirement_budget_bits is None:
+            if cfg.stochastic_presence:
+                retire = self._sample_presence(off + occupancy * cfg.tanh_scale)
+            elif cfg.retirement_budget_bits is None:
                 retire = off >= cfg.module_threshold
             elif cfg.tanh_scale is not None:
                 # Include saturated -1 once the budget reaches the endpoint.
@@ -354,7 +441,10 @@ class Plasticity:
             retired_ages = np.asarray([self.updates - entry.birth
                                        for entry, yes in zip(sampled, retire, strict=True) if yes], dtype=np.int64)
             off_abs = float(np.abs(off_gains).mean())
-            delta -= off_votes[:, retire].sum(axis=1, dtype=np.int32)
+            if local_credit is None:
+                delta -= off_votes[:, retire].sum(axis=1, dtype=np.int32)
+            else:
+                delta -= local_credit.bank.readout(local_credit.features, sample[retire], integer_only=integer_only)
             isolated += float(off_gains[:, retire].sum(axis=1).mean())
             for entry, readiness, removed in zip(sampled, off, retire, strict=True):
                 if not removed:
@@ -364,7 +454,12 @@ class Plasticity:
         if activate.any() or removal:
             if np.any(scores + delta < 0):
                 raise AssertionError("removed votes exceeded the active scores")
-            joint = float(objective_gains(scores, scores + delta, labels, "count").mean())
+            if local_credit is None:
+                joint = float(objective_gains(scores, scores + delta, labels, cfg.objective).mean())
+            else:
+                joint = float((local_credit.utility * delta).sum(axis=1).mean())
+                if local_credit.mass_utility is not None:
+                    joint += float(local_credit.mass_utility.mean()) * (len(addition) - len(removal))
 
         protected = activate | detached
         survivor = ~protected
@@ -383,7 +478,10 @@ class Plasticity:
             developed, changed = develop_with_inertia(
                 self.prospective, x, scores, labels, survivor, self.bit_readiness,
                 decay_factor=cfg.bit_decay_factor, threshold=cfg.bit_threshold, fixed_threshold=cfg.fixed_threshold,
-                tanh_scale=cfg.tanh_scale, reference_votes=reference_votes)
+                tanh_scale=cfg.tanh_scale, reference_votes=reference_votes,
+                surrogate_mixer_credit=cfg.surrogate_mixer_credit, surrogate_radius=cfg.surrogate_radius,
+                linear_credit=linear_credit, integer_only=integer_only, objective=cfg.objective,
+                cq_bins=cfg.cq_bins, prepared=prepared)
             for i in np.flatnonzero(survivor):
                 new_modules[i] = developed.program.modules[i]
 

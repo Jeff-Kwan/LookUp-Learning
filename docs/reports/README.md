@@ -37,6 +37,16 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 12.a Constructive LCL Learning and Semantic Consolidation](step12-a-constructive-lcl-learning.md)
 - [Step 12.b Constructive Learning on MNIST](step12-b-constructive-mnist.md)
 - [Step 12.c Independent Discovery and Objective-Aware Program Growth](step12-c-independent-discovery.md)
+- [Step 12.d Continuous Computational Plasticity](step12-d-continuous-plasticity.md)
+- [Step 12.d Synthetic Recycling](step12-d-synthetic-recycling.md)
+- [CountQuant and Fixed-Resolution Receiving LUTs](count-quant.md)
+- [Adaptive Surrogate Mixer Credit](adaptive-surrogate-mixer-credit.md)
+- [Step 12.e Compositional LCL with Integer Residual Votes](step12-e-residual-lcl.md)
+- [Unary–Count Projection Implementation](unary-count-projection.md)
+- [Unified Deep LCL initial benchmark archive](unified-deep-lcl.md)
+- [Step 12.f Unified Deep LCL](step12-f-unified-deep-lcl.md)
+- [TIRN implementation and first MNIST comparison](tirn-mnist.md)
+- [Shallow Additive LCL with Softmax and Count Cross-Entropy](shallow-additive-objectives.md)
 
 The [figure index](figures/README.md) links to the plots used in the reports.
 
@@ -68,6 +78,7 @@ saved outputs available here.
 | 12.a | `step12a-research` |
 | 12.b | `step12b-research` |
 | 12.c | `step12c-research` |
+| 12.d | `step12d-research` |
 
 Step 12.1 also uses `step121-architecture-reference` for its intermediate
 equivalence reference.

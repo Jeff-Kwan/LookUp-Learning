@@ -143,11 +143,23 @@ def _select_unary(zero, one, lattice):
     return selected.view(np.float32)
 
 
-def mixer_moments(trace, fitting):
-    """Group signed qD and q²|D| at the addressed entry of each unary LUT."""
+def mixer_moments(trace, fitting, *, slope=None):
+    """Group first and second mixer evidence moments at visited unary entries."""
     weights = np.asarray(fitting, dtype=np.float32)
     if weights.shape != trace.counts.shape:
         raise ValueError("Mixer wishes must match the frozen receiver trace.")
+
+    if slope is not None:
+        if slope.shape != weights.shape:
+            raise ValueError("Surrogate slopes must match the frozen receiver trace.")
+
+        def surrogate_group(values, _receivers):
+            qd = values[:, :, 0]
+            return unary_address_reduce(trace.inputs, (qd, np.square(qd)))
+
+        # In the locally additive rule the signed displacement is applied
+        # when orienting the aggregated first moment toward a bit flip.
+        return _reduce_moments((weights * slope)[..., None], surrogate_group)
 
     def group(values, receivers):
         q = values[:, :, 0]
@@ -185,6 +197,43 @@ def output_moments(trace, direct):
         return np.where(selected, grouped[1], grouped[0]), np.where(selected, grouped[3], grouped[2])
 
     batch = _reduce_moments(np.stack((direct.zero, direct.one), axis=2), group)
+    parts = (batch.signed, batch.squared, batch.exponent)
+    return ScaledMoments(*(part.reshape(-1, 2) for part in parts), batch.broad_groups)
+
+
+def complement_moments(features, utility):
+    """Visited moments using two contractions and row-total complements."""
+    x = features.astype(np.float32, copy=False)
+
+    def group(values, _columns):
+        g = values[:, :, 0]
+        g2 = np.square(g)
+        reduced = np.concatenate((g, g2), axis=1).T @ x
+        p1, q1 = np.split(reduced, 2, axis=0)
+        qtotal = g2.sum(axis=0)[:, None]
+        p0 = g.sum(axis=0)[:, None] - p1
+        q0 = qtotal - q1
+        # Recover sparse complements whose squared mass was lost to subtraction.
+        near_zero = (qtotal > 0) & (q0 < qtotal * 1e-4)
+        cols = np.flatnonzero(near_zero.any(axis=1))
+        if len(cols):
+            inverse = 1 - x
+            p0[cols] = g[:, cols].T @ inverse
+            q0[cols] = g2[:, cols].T @ inverse
+        return np.stack((p0, p1), axis=-1), np.stack((q0, q1), axis=-1)
+
+    result = _reduce_moments(utility[..., None], group)
+    return ScaledMoments(*(part.reshape(-1, 2) for part in (result.signed, result.squared, result.exponent)),
+                         result.broad_groups)
+
+
+def linear_output_moments(features, utility):
+    """Group vote-count utility by output channel and visited feature bit."""
+    def group(values, _populations):
+        q = values[:, :, 0]
+        return unary_address_reduce(features, (q, np.square(q)))
+
+    batch = _reduce_moments(utility[..., None], group)
     parts = (batch.signed, batch.squared, batch.exponent)
     return ScaledMoments(*(part.reshape(-1, 2) for part in parts), batch.broad_groups)
 

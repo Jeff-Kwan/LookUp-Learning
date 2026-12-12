@@ -2,14 +2,17 @@
 
 from collections import Counter
 from decimal import Decimal, localcontext
+from functools import partial
 from time import process_time
 
 import numpy as np
 
-from .adaptation import _reduce_moments, mixer_moments, receiving_moments
+from .adaptation import _reduce_moments, complement_moments, linear_output_moments, mixer_moments, receiving_moments
 from .constructive import CompiledBank, gain_decision, gain_rows as count_gain_rows
 from .kernels import unary_address_reduce, unary_counts
 from .stability import _count_ratios, _log_count_ratios
+from .surrogate import adaptive_count_slopes, narrow_count_slopes
+from .unary_count import UnaryCount
 
 
 def from_scores(scores, labels):
@@ -128,8 +131,8 @@ def module_votes(bank, hidden):
     return ((bank.head_matrix.T[None, :, :] >> hidden[:, :, None]) & 1).astype(np.int8)
 
 
-def contributions(bank, x, independent):
-    trace = bank.trace_receivers(x)
+def contributions(bank, x, independent, *, integer_only=False):
+    trace = bank.trace_receivers(x, integer_only=integer_only)
     votes = module_votes(bank, trace.outputs)
     return votes if independent else votes.sum(axis=1, keepdims=True, dtype=np.int32)
 
@@ -167,11 +170,15 @@ def _head_wishes(scores, labels, objective):
                               -np.log1p(probability * np.expm1(step))) for step in (1, -1))
 
 
-def frozen_credit(bank, x, active, y, independent, objective, *, timing=None, reference_votes=None):
+def frozen_credit(bank, x, active, y, independent, objective, *, timing=None, reference_votes=None,
+                  integer_only=False, prepared=None):
     """One frozen trace with isolated feature and output wishes for each module."""
     start = process_time()
-    trace = bank.trace_receivers(x)
-    votes = module_votes(bank, trace.outputs)
+    if prepared is None:
+        trace = bank.trace_receivers(x, integer_only=integer_only)
+        votes = module_votes(bank, trace.outputs)
+    else:
+        trace, votes = prepared
     contribution = votes if independent else votes.sum(axis=1, keepdims=True, dtype=np.int32)
     if timing is not None:
         timing["prospective_execution_cpu"] = process_time() - start
@@ -344,16 +351,37 @@ def accumulate_evidence(readiness, evidence, decay_factor, *, tanh_scale=None):
     return np.tanh(readiness + tanh_scale * evidence)
 
 
-def develop_with_inertia(bank, x, active, y, survivors, bit_readiness, *, decay_factor, threshold,
-                         fixed_threshold=False, tanh_scale=None, reference_votes=None):
-    """Develop independent prospective bits using visit-normalized flip evidence."""
-    train_activation = np.asarray([m.receiver.train_activation for m in bank.program.modules])
-    fixed_threshold = fixed_threshold or not train_activation.any()
-    trace, votes, wish, plus, minus = frozen_credit(
-        bank, x, active, y, True, "count", reference_votes=reference_votes)
-    # Each head entry uses its own candidate's working scores. Orient the
-    # evidence toward bit one before orienting it toward a flip.
-    head = np.where(votes, -minus, plus).transpose(0, 2, 1).reshape(len(x), -1)
+def receiver_slopes(bank, counts, *, mode, radius):
+    """Gather one raw-count surrogate slope per receiver and example."""
+    program = bank.program
+    slope_table = (partial(narrow_count_slopes, radius=radius) if mode == "narrow" else adaptive_count_slopes)
+    return np.column_stack([
+        slope_table(module.receiver.activation, program.n_inputs, program.activation_bits)[counts[:, slot]]
+        for slot, module in enumerate(program.modules)
+    ])
+
+
+def linear_module_credit(bank, features, utility):
+    """Return each module's linear vote utility and receiver wish."""
+    zero = (bank.head_matrix & 1).astype(np.float32)
+    bits = np.stack((bank.head_matrix & 1, bank.head_matrix >> 1), axis=-1)
+    wish = UnaryCount(bits).backward(utility)
+    return utility @ zero + features * wish, wish
+
+
+def linear_reference_gains(utility, candidate_words, candidate_features, reference_words, reference_features):
+    """Project the actual vote differences so unchanged votes give exactly zero gain."""
+    differences = [((candidate_words >> candidate) & 1).astype(np.float32) - ((reference_words >> reference) & 1)
+                   for reference in (0, 1) for candidate in (0, 1)]
+    coefficients = np.stack(differences, axis=-1).reshape(utility.shape[1], -1)
+    gains = (utility @ coefficients).reshape(*candidate_features.shape, 4)
+    addresses = candidate_features + 2 * reference_features
+    return np.take_along_axis(gains, addresses[..., None], axis=-1)[..., 0]
+
+
+def _head_moments(bank, trace, votes, plus, minus):
+    # Orient toward bit one before orienting toward a flip.
+    head = np.where(votes, -minus, plus).transpose(0, 2, 1).reshape(len(trace.inputs), -1)
     addressed = np.tile(trace.outputs, (1, bank.program.classes))
 
     def group(values, columns):
@@ -361,15 +389,40 @@ def develop_with_inertia(bank, x, active, y, survivors, bit_readiness, *, decay_
         q = values[:, :, 0]
         return (np.einsum("bk,bka->ka", q, visits), np.einsum("bk,bka->ka", np.square(q), visits))
 
+    return _reduce_moments(head[..., None], group)
+
+
+def develop_with_inertia(bank, x, active, y, survivors, bit_readiness, *, decay_factor, threshold,
+                         fixed_threshold=False, tanh_scale=None, reference_votes=None, surrogate_mixer_credit=None,
+                         surrogate_radius=2, linear_credit=None, integer_only=False, objective="count",
+                         cq_bins=False, prepared=None):
+    """Develop independent prospective bits using visit-normalized flip evidence."""
+    train_activation = np.asarray([m.receiver.train_activation for m in bank.program.modules])
+    fixed_threshold = fixed_threshold or not train_activation.any()
+    if linear_credit is None:
+        trace, votes, wish, plus, minus = frozen_credit(
+            bank, x, active, y, True, objective, reference_votes=reference_votes, integer_only=integer_only, prepared=prepared)
+        head_moments = _head_moments(bank, trace, votes, plus, minus)
+    else:
+        trace, wish, utility = linear_credit
+        head_moments = (complement_moments if cq_bins else linear_output_moments)(trace.outputs, utility)
+    slope = (receiver_slopes(bank, trace.counts, mode=surrogate_mixer_credit, radius=surrogate_radius)
+             if surrogate_mixer_credit else None)
+
+    mixing = (complement_moments(trace.inputs, (wish * bank.cq_slopes(trace)).astype(np.float32))
+              if cq_bins else mixer_moments(trace, wish, slope=slope))
+    if cq_bins:
+        mixing = type(mixing)(*(part.reshape(bank.mixer.shape) for part in
+                               (mixing.signed, mixing.squared, mixing.exponent)), mixing.broad_groups)
     families = {
-        "mixer": (bank.mixer, mixer_moments(trace, wish)),
-        "head": (bank.head, _reduce_moments(head[..., None], group)),
+        "mixer": (bank.mixer, mixing),
+        "head": (bank.head, head_moments),
     }
     if not fixed_threshold:
         families["receiving"] = (bank.receiving, receiving_moments(trace, wish, bank.receiving.shape[1]))
     # Count frozen addresses even when their objective credit is zero.
     mixer_ones = np.count_nonzero(trace.inputs, axis=0)
-    head_ones = np.count_nonzero(addressed, axis=0)
+    head_ones = np.tile(np.count_nonzero(trace.outputs, axis=0), bank.program.classes)
     visits = {
         "mixer": np.stack((len(x) - mixer_ones, mixer_ones), axis=-1),
         "head": np.stack((len(x) - head_ones, head_ones), axis=-1),
@@ -390,7 +443,7 @@ def develop_with_inertia(bank, x, active, y, survivors, bit_readiness, *, decay_
         mask = slots.reshape((-1,) + (1,) * (current.ndim - 1))
         accepted = (updated >= threshold) & mask
         history = np.where(accepted, 0., updated)
-        if reference_votes is not None:
+        if reference_votes is not None or linear_credit is not None:
             # A live slot can skip development on commitment or detachment.
             history = np.where(mask, history, previous)
         bit_readiness[name] = history

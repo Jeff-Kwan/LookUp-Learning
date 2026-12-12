@@ -1,6 +1,7 @@
 """Immutable shallow LCL programs and finite-intervention development."""
 
 from dataclasses import dataclass, replace
+from functools import cached_property
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from math import fsum
@@ -10,9 +11,9 @@ import numpy as np
 from .adaptation import GlobalAdaptation, mixer_moments, output_moments, receiving_moments
 from .architecture import Model, build_programmable_classifier
 from .behavior import contribution_credit
-from .count_quant import count_quant
+from .count_quant import count_quant, cq_indices, cq_surrogate
 from .dense import DenseReceiver
-from .kernels import _bit_array, trace_bank, unary_counts, unpack_words
+from .kernels import PackedUnaryCount, _bit_array, trace_bank, unary_counts, unpack_words
 from .program import Cell, Program
 from .stability import _log_count_ratios, count_decision
 from .unary_head import UnaryDirect, UnaryHeadTrace, count_feature_wish
@@ -151,6 +152,15 @@ def _pack(bits):
     return tuple(int.from_bytes(row, "little") for row in np.packbits(bits, axis=1, bitorder="little"))
 
 
+@dataclass(frozen=True)
+class CQTrace:
+    inputs: np.ndarray
+    counts: np.ndarray
+    indices: np.ndarray
+    addresses: np.ndarray
+    outputs: np.ndarray
+
+
 class CompiledBank:
     """Vectorized execution of an immutable program, without optimizer arrays."""
 
@@ -165,16 +175,58 @@ class CompiledBank:
         for array in (self.mixer, self.receiving, self.head, self.words, self.head_matrix):
             array.setflags(write=False)
 
-    def _readout(self, hidden):
-        return unary_counts(hidden, self.head_matrix & 1, self.head_matrix >> 1).astype(np.int64, copy=False)
+    @cached_property
+    def cq_weights(self):
+        weights = self.mixer[..., 1].astype(np.float32) - self.mixer[..., 0]
+        return weights, self.mixer[..., 0].sum(axis=1, dtype=np.int32)
+
+    @cached_property
+    def cq_output_change(self):
+        return (self.head_matrix >> 1).astype(np.int8) - (self.head_matrix & 1).astype(np.int8)
+
+    @cached_property
+    def cq_packed_mixer(self):
+        return PackedUnaryCount(self.mixer[..., 0], self.mixer[..., 1])
+
+    @cached_property
+    def cq_packed_readout(self):
+        return PackedUnaryCount(self.head_matrix & 1, self.head_matrix >> 1)
+
+    def cq_trace(self, inputs, *, integer_only=False):
+        if integer_only:
+            counts = self.cq_packed_mixer(inputs)
+        elif self.program.n_inputs > 2**24:
+            counts = unary_counts(inputs, self.mixer[..., 0], self.mixer[..., 1])
+        else:
+            weights, bias = self.cq_weights
+            counts = (inputs.astype(np.float32, copy=False) @ weights.T).astype(np.int32) + bias
+        entries = self.program.activation_bits
+        indices = cq_indices(counts, self.program.n_inputs, entries)
+        addresses = np.minimum(indices, entries - 1)
+        return CQTrace(inputs, counts, indices, addresses,
+                       self.receiving[np.arange(self.program.width), addresses])
+
+    def cq_slopes(self, trace):
+        slopes, _ = cq_surrogate(self.receiving, trace.counts, self.program.n_inputs)
+        return slopes
+
+    def readout(self, hidden, columns=slice(None), *, integer_only=False):
+        """Sum the unary output votes from a selection of receiver columns."""
+        words = self.head_matrix[:, columns]
+        if integer_only or not words.shape[1]:
+            return unary_counts(hidden[:, columns], words & 1, words >> 1,
+                                integer_only=integer_only).astype(np.int64, copy=False)
+        from .unary_count import UnaryCount
+        return UnaryCount(np.stack((words & 1, words >> 1), axis=-1)).forward(hidden[:, columns])
 
     def receiving_addresses(self, counts):
         if self.program.receiving_entries is None:
             return counts
         return count_quant(counts, self.program.n_inputs, self.program.activation_bits)
 
-    def trace_receivers(self, inputs):
-        return trace_bank(inputs, self.mixer, self.receiving, normalized=self.program.receiving_entries is not None)
+    def trace_receivers(self, inputs, *, integer_only=False):
+        return trace_bank(inputs, self.mixer, self.receiving, normalized=self.program.receiving_entries is not None,
+                          integer_only=integer_only)
 
     def scores(self, inputs):
         x = _bit_array(inputs, ndim=2)
@@ -182,8 +234,9 @@ class CompiledBank:
             raise ValueError("input width differs from the program interface")
         if not self.program.width:
             return np.zeros((len(x), self.program.classes), dtype=np.int64)
-        counts = unary_counts(x, self.mixer[:, :, 0], self.mixer[:, :, 1])
-        return self._readout(self.receiving[np.arange(self.program.width), self.receiving_addresses(counts)])
+        from .unary_count import UnaryCount
+        counts = UnaryCount(self.mixer).forward(x)
+        return self.readout(self.receiving[np.arange(self.program.width), self.receiving_addresses(counts)])
 
     def trace(self, inputs, active):
         bank = self.trace_receivers(inputs)
@@ -192,7 +245,7 @@ class CompiledBank:
                 or np.any(active < 0)):
             raise ValueError("active scores must be aligned nonnegative integers")
         _check_width(int(active.max(initial=0)) + self.program.width, self.program.classes)
-        scores = active.astype(np.int64, copy=False) + self._readout(bank.outputs)
+        scores = active.astype(np.int64, copy=False) + self.readout(bank.outputs)
         return bank, UnaryHeadTrace(bank.outputs, scores, self.words)
 
     def revised(self, mixer, receiving, head):

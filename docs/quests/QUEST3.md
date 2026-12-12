@@ -192,3 +192,29 @@ Deletion opened a separate way to improve the count objective and reduce evidenc
 Conditional receiver and outgoing fitting improved an intermediate program over a matched fifteen-epoch continuation at the same published width. The same control found better fitting-batch corrections at the strong checkpoint while worsening their full-training transfer. This localized the positive result to a phase of constructive learning and retained unified finite-intervention adaptation as the general reference.
 
 [Step 12.c report](../reports/step12-c-independent-discovery.md)
+
+## Step 12.d — Learn computational presence continuously
+
+Step 12.c developed corrections and assessed selected snapshots. Step 12.d moved those decisions into each update. Early stochastic acquisition stalled even when a prospective snapshot would have improved full-training loss. That gap motivated a separate readiness history for admission, retirement, and bit edits, and the subsequent deterministic tests showed that the cold start could learn without a separate publication window.
+
+The maintained learner uses a shared additive or bounded tanh accumulator. It develops a prospective pool against frozen committed scores, recycles retired modules, and can use an antisymmetric budget offset to discourage admission and encourage retirement as the executable grows. A very tight retirement-only budget produced frequent re-admission of retired modules. The antisymmetric rule reduced that cycling. The receiver comparison also became task-specific. Fixed receivers fit MNIST well at batch size 512, while programmable receivers solved interval and nonmonotonic count on the synthetic domains.
+
+With fixed receivers and a 1M-bit budget, the matched 100-epoch MNIST cold starts finished at 86.22% validation accuracy for additive and 86.52% for tanh, both under budget on the measured seed.
+
+[Step 12.d report](../reports/step12-d-continuous-plasticity.md)
+
+## Step 12.e — Carry credit through integer residual votes
+
+CountQuant gave each receiving LUT a fixed number of addresses even when its mixer read hundreds of input bits. Narrow threshold slopes gave the mixer a shared local credit signal. The residual experiment used those two ideas inside independently growing LCL blocks and carried separate one- and zero-vote counts between them. Binary Vote supplied each block's Boolean input. VoteNorm capped the accumulated mass while preserving the majority. Backward credit combined the path through the block with the direct residual path, while the terminal classifier kept exact count-loss interventions.
+
+All residual blocks acquired computation from empty. In the five-epoch MNIST comparison, validation accuracy fell from 86.58% for the shallow control to 64.78% with one residual block and 35.26% with three. Training accuracy fell along with it. Bypassing the first block sharply hurt the frozen deeper models, while bypassing either later block slightly helped the depth-four model. The experiment established that the constructive learner could grow and use residual computation. Turning that activity into better task fit remained open.
+
+[Step 12.e report](../reports/step12-e-residual-lcl.md)
+
+## Step 12.f — Unify the integer residual stream
+
+The vote-pair architecture showed that residual branches could acquire useful computation. The trainable embedding was essential to the stronger follow-ups. Unified Deep LCL kept that embedding and the constructive classifier and replaced the vote pair with one count per coordinate and a shared mass. The same Unary–Count projections and trainable 16-entry readers now span the network. Backward credit uses a local surrogate scaled to the count mass and accounts for the mass change when a residual module enters or leaves the program.
+
+In the corrected five-epoch MNIST runs, depth 1 reached 90.78% validation accuracy and depth 4 reached 91.62%. Depth 2 reached 89.58%. The deepest model had the lowest train and validation loss, while the shallowest trained in 41% of its wall time on this seed.
+
+[Step 12.f report](../reports/step12-f-unified-deep-lcl.md)

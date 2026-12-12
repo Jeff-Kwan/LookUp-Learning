@@ -135,8 +135,8 @@ def run(data, max_epochs, destination, *, config=None, batch=BATCH):
     clocks["initialization"] += process_time() - t
     history = state["history"] if state else []
     initial = state["initial"] if state else {"width": 0, "updates": 0,
-              "training": metrics(scores[0], data.targets, "count"),
-              "validation": metrics(scores[1], data.val_targets, "count")}
+              "training": metrics(scores[0], data.targets, config.objective),
+              "validation": metrics(scores[1], data.val_targets, config.objective)}
     bins = readiness_bins(config)
     if state:
         bins = state["readiness_bins"]
@@ -163,22 +163,25 @@ def run(data, max_epochs, destination, *, config=None, batch=BATCH):
             for x, cached in zip((data.train, data.validation), scores, strict=True):
                 if not np.array_equal(cached, cache_scores(p, x)) or np.any(cached < 0):
                     raise AssertionError("population score cache differs from the executable")
-        training = metrics(scores[0], data.targets, "count")
-        validation = metrics(scores[1], data.val_targets, "count")
+        paired = {objective: {"training": metrics(scores[0], data.targets, objective),
+                              "validation": metrics(scores[1], data.val_targets, objective)}
+                  for objective in ("count", "softmax")}
+        training, validation = paired[config.objective]["training"], paired[config.objective]["validation"]
         distinct = len({(m.receiver.mixer, m.receiver.activation, m.outputs) for m in p.modules})
         clocks["evaluation_and_audits"] += process_time() - started
         fates = learner.retirement_fates()
         row = {"epoch": epoch, "updates": learner.updates, "width": p.width, "distinct": distinct,
                "retirement_fates": fates,
                "lut_bits": learner.committed_lut_bits, "training": training,
-               "validation": validation, "cpu_seconds": sum(clocks.values()), "activity": observed.payload()}
+               "validation": validation, "paired_objectives": paired,
+               "cpu_seconds": sum(clocks.values()), "activity": observed.payload()}
         history.append(row)
         payload = {"configuration": options, "readiness_bins": bins, "initial": initial,
                    "history": history, "cpu": dict(clocks), "state": learner.payload()}
         write_report(latest, payload)
         if epoch in LANDMARKS or epoch == max_epochs:
             write_report(path / f"epoch-{epoch:03d}.json.gz", payload)
-        print(f"reference–candidate e{epoch:03d} train {training['accuracy']:.4f}/{training['ce']:.5f} "
+        print(f"reference–candidate {config.objective} e{epoch:03d} train {training['accuracy']:.4f}/{training['ce']:.5f} "
               f"val {validation['accuracy']:.4f}/{validation['ce']:.5f} width {p.width} "
               f"on {observed.events['activation']} off {observed.events['retirement']} "
               f"refined {observed.events['refinement']} "
@@ -192,6 +195,7 @@ def main():
     p.add_argument("--batch-size", type=int, default=BATCH,
                    help="number of training examples per update (default: %(default)s)")
     defaults = PlasticityConfig()
+    p.add_argument("--objective", choices=("count", "softmax"), default=defaults.objective)
     p.add_argument("--bit-decay-factor", type=float, default=defaults.bit_decay_factor,
                    help="fraction of previous bit readiness retained (default: %(default)s)")
     p.add_argument("--module-decay-factor", type=float,
@@ -213,6 +217,10 @@ def main():
                    help="CountQuant receiving LUT resolution (default: one entry per raw count)")
     p.add_argument("--fixed-threshold", action="store_true",
                    help="freeze the receiving LUT at its midpoint initialization")
+    p.add_argument("--surrogate-mixer-credit", nargs="?", const="adaptive", choices=("adaptive", "narrow"),
+                   help="use adaptive slopes or a narrow band around LUT transitions")
+    p.add_argument("--surrogate-radius", type=int, default=2,
+                   help="counts on each side of a narrow surrogate boundary (default: %(default)s)")
     p.add_argument("--no-reflected-replacement", dest="reflected_replacement", action="store_false",
                    help="disable reflected stochastic replacement of prospective modules")
     p.add_argument("--data-dir", type=Path, default=Path("data/mnist"))
@@ -230,7 +238,9 @@ def main():
                                   retirement_budget_bits=args.retirement_budget_bits,
                                   budget_admission_offset=args.budget_admission_offset,
                                   reflected_replacement=args.reflected_replacement, fixed_threshold=args.fixed_threshold,
-                                  receiving_entries=args.receiving_entries)
+                                  receiving_entries=args.receiving_entries,
+                                  surrogate_mixer_credit=args.surrogate_mixer_credit,
+                                  surrogate_radius=args.surrogate_radius, objective=args.objective)
     except ValueError as error:
         p.error(str(error))
     run(Data(args.data_dir), args.epochs, args.destination, config=config, batch=args.batch_size)
