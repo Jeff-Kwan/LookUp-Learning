@@ -1,5 +1,7 @@
 # Step 12.e — Compositional LCL with integer residual votes
 
+Historical paths refer to earlier checkouts. See the [historical checkout guide](README.md#historical-checkout).
+
 The tanh experiments below record historical configurations. The current training code uses additive accumulators.
 
 All residual blocks grew from empty and changed the representation seen by the classifier. After five epochs, validation accuracy was 86.58% for the shallow control, 64.78% with one residual block and 35.26% with three. Both deeper runs also fit the training split worse. At depth four, the frozen classifier relied strongly on the first block, while bypassing either later block slightly improved validation accuracy.
@@ -85,7 +87,7 @@ done
 
 A fresh output directory gives a cold start. Pass `--destination` to select it. The driver writes a resumable checkpoint after each epoch and retains the first and last checkpoints.
 
-Local final checkpoints include the complete epoch histories, per-layer widths and turnover, and optimizer state. [Depth 1](../../artifacts/step12e-residual-mnist-five-verified/depth-1/epoch-005.json.gz) · [Depth 2](../../artifacts/step12e-residual-mnist-five-verified/depth-2/epoch-005.json.gz) · [Depth 4](../../artifacts/step12e-residual-mnist-five-verified/depth-4/epoch-005.json.gz)
+Local final checkpoints include the complete epoch histories, per-layer widths and turnover, and optimizer state. Depth 1 (former local output `artifacts/step12e-residual-mnist-five-verified/depth-1/epoch-005.json.gz`) · Depth 2 (former local output `artifacts/step12e-residual-mnist-five-verified/depth-2/epoch-005.json.gz`) · Depth 4 (former local output `artifacts/step12e-residual-mnist-five-verified/depth-4/epoch-005.json.gz`)
 
 ## Follow-up with 64 input votes and deterministic additive readiness
 
@@ -101,7 +103,7 @@ An empty residual block gives the head a stream margin of −64 or +64 on every 
 | 4 | 85.30% | 85.12% | 1.19220 | 1.19525 | 0 / 58 |
 | 5 | 86.34% | 86.26% | 1.15520 | 1.15968 | 0 / 60 |
 
-Across 540 minibatches, the residual block made zero bit flips and zero admissions. Validation vote mass stayed at 64, so VoteNorm never applied its cap. The final program occupied 96,240 bits, all in the head. Its complete head state matched the shallow additive count-CE checkpoint, and training and validation metrics matched at every epoch. All 202 tests passed. [Final checkpoint](../../artifacts/step12e-residual-strong-input-additive/depth-2/epoch-005.json.gz) · [Shallow comparison](shallow-additive-objectives.md)
+Across 540 minibatches, the residual block made zero bit flips and zero admissions. Validation vote mass stayed at 64, so VoteNorm never applied its cap. The final program occupied 96,240 bits, all in the head. Its complete head state matched the shallow additive count-CE checkpoint, and training and validation metrics matched at every epoch. All 202 tests passed. Final checkpoint (former local output `artifacts/step12e-residual-strong-input-additive/depth-2/epoch-005.json.gz`) · [Shallow comparison](shallow-additive-objectives.md)
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.step12e_residual \
@@ -118,7 +120,7 @@ Two matched five-epoch runs kept the deterministic additive gates and moved the 
 | 2 | 75.20% | 74.06% | 0.99281 | 1.00764 | 39 / 90 | 328,440 | 26.90% |
 | 3 | 65.23% | 65.08% | 1.13963 | 1.14706 | 32 / 77 | 274,548 | 12.82% |
 
-The two-vote run led validation accuracy at each epoch and peaked at 74.08% in epoch four. Its residual block admitted and retired 214 and 175 modules, respectively. The three-vote run admitted 172 and retired 140. VoteNorm capped zero validation coordinates at each saved epoch evaluation in both runs. Bypassing the residual branch held the trained head fixed. Both saved models reproduced their full validation metrics after restoration. [Two-vote checkpoint](../../artifacts/step12e-residual-additive-mass-2/depth-2/epoch-005.json.gz) · [Three-vote checkpoint](../../artifacts/step12e-residual-additive-mass-3/depth-2/epoch-005.json.gz)
+The two-vote run led validation accuracy at each epoch and peaked at 74.08% in epoch four. Its residual block admitted and retired 214 and 175 modules, respectively. The three-vote run admitted 172 and retired 140. VoteNorm capped zero validation coordinates at each saved epoch evaluation in both runs. Bypassing the residual branch held the trained head fixed. Both saved models reproduced their full validation metrics after restoration. Two-vote checkpoint (former local output `artifacts/step12e-residual-additive-mass-2/depth-2/epoch-005.json.gz`) · Three-vote checkpoint (former local output `artifacts/step12e-residual-additive-mass-3/depth-2/epoch-005.json.gz`)
 
 Reproduce with the strong-input command above, setting `--mass-cap 63`, `--input-vote-mass 2` or `3`, and a fresh destination for each run.
 
@@ -140,7 +142,7 @@ The depth-two model finished 1.90 percentage points above the shallow additive r
 
 The residual block admitted 165 modules, retired 124 and published 244 same-width refinements. At epoch five it flipped 6.38% of the head's input bits relative to the original pixels. VoteNorm capped 0.039% of validation coordinates. With the classifier frozen, bypassing the block reduced validation accuracy from 88.16% to 60.94% and raised CE from 1.04483 to 1.49014.
 
-All 203 tests passed, including a finite-difference check of the signed vote-displacement credit. The restored checkpoint reproduced its full validation metrics. Its streams and terminal class counts matched the packed executor and scalar VoteNorm on 64 validation examples. [Final checkpoint](../../artifacts/step12e-residual-proportion-16/depth-2/epoch-005.json.gz) · [Audit](../../artifacts/step12e-residual-proportion-16/depth-2/audit.json)
+All 203 tests passed, including a finite-difference check of the signed vote-displacement credit. The restored checkpoint reproduced its full validation metrics. Its streams and terminal class counts matched the packed executor and scalar VoteNorm on 64 validation examples. Final checkpoint (former local output `artifacts/step12e-residual-proportion-16/depth-2/epoch-005.json.gz`) · Audit (former local output `artifacts/step12e-residual-proportion-16/depth-2/audit.json`)
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.step12e_residual \
@@ -166,7 +168,7 @@ The final model used 1,821,336 logical bits including the frozen mixer. Epoch-fi
 
 The residual block admitted 156 modules, retired 53 and published 218 refinements. VoteNorm capped every coordinate at all five validation evaluations. By epoch five the residual block changed 12.79% of the mixer's binary decisions. With the mixer and head frozen, bypassing the residual block dropped validation accuracy to 56.44% and raised CE to 1.63485.
 
-All 204 tests passed. The final checkpoint reproduced its full validation metrics. Independent projection, packed execution and scalar VoteNorm matched on 64 validation examples. [Final checkpoint](../../artifacts/step12e-frozen-input-mixer/depth-2/epoch-005.json.gz) · [Audit](../../artifacts/step12e-frozen-input-mixer/depth-2/audit.json)
+All 204 tests passed. The final checkpoint reproduced its full validation metrics. Independent projection, packed execution and scalar VoteNorm matched on 64 validation examples. Final checkpoint (former local output `artifacts/step12e-frozen-input-mixer/depth-2/epoch-005.json.gz`) · Audit (former local output `artifacts/step12e-frozen-input-mixer/depth-2/audit.json`)
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.step12e_residual \
@@ -192,7 +194,7 @@ An entry retains its accumulated evidence until it flips and resets to zero. Vis
 
 The final mixer had 524,154 set bits and 563,026 entries differed from initialization. Bypassing the residual block with the learned input mixer and classifier held fixed reduced validation accuracy to 83.84%. Restoring the input mixer to its initial values with both trained LCL banks held fixed reduced validation accuracy to 11.66%. These are frozen-component interventions. The final program occupied 2,818,592 logical LUT bits including the trainable input mixer.
 
-All 206 tests passed. The final checkpoint reproduced full validation metrics, and its initial residual stream matched an independent integer evaluation of the trained mixer on 32 validation examples. [Final checkpoint](../../artifacts/step12e-trainable-sparse-input/depth-2/epoch-005.json.gz) · [Audit](../../artifacts/step12e-trainable-sparse-input/depth-2/audit.json)
+All 206 tests passed. The final checkpoint reproduced full validation metrics, and its initial residual stream matched an independent integer evaluation of the trained mixer on 32 validation examples. Final checkpoint (former local output `artifacts/step12e-trainable-sparse-input/depth-2/epoch-005.json.gz`) · Audit (former local output `artifacts/step12e-trainable-sparse-input/depth-2/audit.json`)
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.step12e_residual \

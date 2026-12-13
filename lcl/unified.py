@@ -6,16 +6,13 @@ from time import process_time
 import numpy as np
 
 from .adaptation import complement_moments, receiving_moments
-from .constructive import CompiledBank, ShallowProgram, _pack
+from .constructive import ENTRIES, BankProgram, CompiledBank, _pack
 from .constructive_scale import accumulate_evidence, linear_module_credit
 from .count_quant import cq_indices, cq_sparse_bits, cq_surrogate
 from .kernels import PackedUnaryCount, _bit_array, unpack_words
 from .plasticity import LocalVoteCredit, Plasticity, PlasticityConfig
 from .unary_count import UnaryCount
 from .unary_head import count_feature_wish
-
-
-ENTRIES = 16
 
 
 @dataclass(frozen=True)
@@ -136,7 +133,7 @@ class UnifiedProgram:
     def from_payload(cls, payload):
         if payload["format"] != "unified-lcl-v1":
             raise ValueError("unknown unified LCL format")
-        banks = [ShallowProgram.from_payload(bank) for bank in payload["banks"]]
+        banks = [BankProgram.from_payload(bank) for bank in payload["banks"]]
         readers = [Reader(unpack_words(words, ENTRIES)) for words in payload["readers"]]
         record = payload["embedding"]
         embedding = None
@@ -150,10 +147,7 @@ class UnifiedPlasticity:
     def __init__(self, inputs, classes, depth, *, width=256, config=PlasticityConfig()):
         if min(inputs, classes, depth, width) < 1:
             raise ValueError("input, classes, depth and width must be positive")
-        if config.objective != "count":
-            raise ValueError("unified LCL requires count CE and deterministic additive accumulators")
-        self.config = replace(config, receiving_entries=ENTRIES, cq_bins=True,
-                              fixed_threshold=False, surrogate_mixer_credit=None, surrogate_radius=2)
+        self.config = config
         seeds = np.random.SeedSequence(config.seed).spawn(depth + 1)
         # Keep the head's seed fixed when varying the number of residual blocks.
         interfaces = [(width, width)] * (depth - 1) + [(width, classes)]

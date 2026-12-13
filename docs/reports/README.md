@@ -3,6 +3,10 @@
 Keep a separate report for each major investigation step. Include its methods,
 reproduction commands, observations, and limitations in the step report.
 
+## Active investigation
+
+- [Step 12.f Unified Deep LCL](step12-f-unified-deep-lcl.md)
+
 ## Quest 1
 
 - [Step 1 Lookup, Routing, and Popcount](step01-lookup-routing-popcount.md)
@@ -44,7 +48,6 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 12.e Compositional LCL with Integer Residual Votes](step12-e-residual-lcl.md)
 - [Unary–Count Projection Implementation](unary-count-projection.md)
 - [Unified Deep LCL initial benchmark archive](unified-deep-lcl.md)
-- [Step 12.f Unified Deep LCL](step12-f-unified-deep-lcl.md)
 - [TIRN implementation and first MNIST comparison](tirn-mnist.md)
 - [Shallow Additive LCL with Softmax and Count Cross-Entropy](shallow-additive-objectives.md)
 
@@ -52,7 +55,7 @@ The [figure index](figures/README.md) links to the plots used in the reports.
 
 ## Historical checkout
 
-Use the matching Git tag to run a report's original commands. From the
+Commit `6db5917` contains the older constructive, residual LCL, and TIRN implementations before the UD-LCL-only cleanup. Use the matching Git tag for earlier study versions. From the
 repository root, clone the tag into a separate directory.
 
 ```sh
@@ -78,7 +81,7 @@ saved outputs available here.
 | 12.a | `step12a-research` |
 | 12.b | `step12b-research` |
 | 12.c | `step12c-research` |
-| 12.d | `step12d-research` |
+| 12.d | `6db5917` |
 
 Step 12.1 also uses `step121-architecture-reference` for its intermediate
 equivalence reference.

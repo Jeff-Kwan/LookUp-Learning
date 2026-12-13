@@ -1,5 +1,7 @@
 # Step 12.7 — Behavior-Centric Learning and Computational Refinability
 
+Historical paths refer to earlier checkouts. See the [historical checkout guide](README.md#historical-checkout).
+
 Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
 
 Step 12.6 separated the existence of fine useful edits from their successful collective execution. Step 12.7 studies the receiver and its output votes as a unit of adaptation. The experiments use the same single hidden bank, point-basis lookup tables, add-one count probabilities, deterministic magnitude learner, and fixed synthetic domains. The existing learner and decoded executable format remain the reference.
@@ -54,7 +56,7 @@ The unmodified \(H=2\) continuation matched the archived next 100 masks and metr
 
 From the later pass-300 state, 300 further serial passes reached 0.498467 after 29 edits and then held. Before its last update there were 71 beneficial singleton directions in the exhaustive assay and none eligible. Module composition from the same state reached 0.498344 after 95 edits. At its final probe 107 singleton moves were still beneficial, with best gain only 0.000082 and none eligible. This is finite-budget history gating after near-floor refinement. From the mature width-32 teacher fork, simultaneous, serial and module composition all reached 98.44% full accuracy and CE 0.32030, while the oracle reached the same accuracy at CE 0.28067. Historical accessibility can also limit count calibration after classification behavior largely stabilizes.
 
-[Accessibility trajectories](../../experiments/results/step127-access.json.gz) · Long serial continuation (archive path `experiments/results/step127-serial-continuation.json.gz`)
+Accessibility trajectories (historical path `experiments/results/step127-access.json.gz`) · Long serial continuation (archive path `experiments/results/step127-serial-continuation.json.gz`)
 
 ## C. When a correction is a statistical unit
 
@@ -88,7 +90,7 @@ Transfer was mixed under limited observation. At B16, teacher module accuracy wa
 
 The frozen modularity samples explain why structural independence does not guarantee independent refinement. In the oscillating triangle state, the useful best representatives of 63 different modules had pairwise score cosine averaging +0.579. Their full union lost 0.15136 nats despite +0.10258 in summed gains. The stable \(H=4\) triangle state's representatives averaged +0.079. At teacher width 32, modules with a useful singleton fell from 31 to 20 to 11 after passes 1, 20, and 100. The score effects often cover many of the same input patterns. The archive also records active readout tables, localized effect sizes, cross-module loss curvature, and exact conditional contributions. A class vote traveling through one module does not make its effect independent of the other votes or their current class mass.
 
-[Core learning curves](figures/step127-learning.png) · [Module comparisons](../../experiments/results/step127-modules.json.gz) · [Long continuations](../../experiments/results/step127-module-continuation.json.gz) · Seed and width confirmations (archive path `experiments/results/step127-confirm.json.gz`) · Observation controls (archive path `experiments/results/step127-observation.json.gz`) · [Observation curves](figures/step127-observation.png)
+[Core learning curves](figures/step127-learning.png) · Module comparisons (historical path `experiments/results/step127-modules.json.gz`) · Long continuations (historical path `experiments/results/step127-module-continuation.json.gz`) · Seed and width confirmations (archive path `experiments/results/step127-confirm.json.gz`) · Observation controls (archive path `experiments/results/step127-observation.json.gz`) · [Observation curves](figures/step127-observation.png)
 
 ## E. Effective capacity and neutral refactoring
 
@@ -143,7 +145,7 @@ Effective LUT capacity includes currently used addresses, dormant but reachable 
 
 ## H. Reproduction and verification
 
-The Step 12.6 task definitions and teachers (archive path `experiments/results/step126-tasks/README.md`), original optimizer checkpoints, and [repair programs](../../experiments/results/step126-repairs/README.md) supply the complete specified domains and source programs. The Step 12.7 [checkpoint inventory](../../experiments/results/step127-checkpoints/README.md) contains ordinary decoded LCL executables and continuation NPZs. Plans, masks, behavioral-memory arrays, support counters, functional trajectories and intervention neighborhoods are retained in the linked archives.
+The Step 12.6 task definitions and teachers (archive path `experiments/results/step126-tasks/README.md`), original optimizer checkpoints, and repair programs (historical path `experiments/results/step126-repairs/README.md`) supply the complete specified domains and source programs. The Step 12.7 checkpoint inventory (historical path `experiments/results/step127-checkpoints/README.md`) contains ordinary decoded LCL executables and continuation NPZs. Plans, masks, behavioral-memory arrays, support counters, functional trajectories and intervention neighborhoods are retained in the linked archives.
 
 Correctness checks cover exact module recomposition against packed execution, exhaustive small hard-label compatibility and soft-target interval comparisons, exact isolated behavioral wishes, shared-history reconstruction and context counterexamples, per-code squaring before aggregation, strict acceptance and fallback, immutable diagnostics, neutral address reachability, constructive repair, and bitwise behavior-memory continuation. The baseline reproduced all 300 Step 12.6 updates and the exact pass-100 and pass-300 optimizer states. For floating-point soft-target comparisons the routines use stable count probability ratios and stronger precision near zero. The strict-descent argument assumes correct gain signs.
 

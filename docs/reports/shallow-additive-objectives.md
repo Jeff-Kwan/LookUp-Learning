@@ -1,5 +1,7 @@
 # Shallow additive LCL with softmax and count cross-entropy
 
+Historical paths refer to earlier checkouts. See the [historical checkout guide](README.md#historical-checkout).
+
 Two cold-start MNIST runs use the same reference–candidate shallow LCL, programmable 16-entry CountQuant receivers, exact finite-intervention credit, and additive accumulators. Both use seed 42, batches of 512, the existing 55,000/5,000 train/validation split, and a 500,000-bit antisymmetric budget. The objective drives bit evidence, admissions, refinements and retirements. The training schedule and optimizer settings match between runs.
 
 For a class count vector $v$, the count objective uses $p_y=(v_y+1)/(\sum_c v_c+C)$, where $C$ is the number of classes. The softmax objective treats $v$ as logits at temperature one and uses $p_y=\exp(v_y)/\sum_c\exp(v_c)$. Both predict the class with the highest count. Cross-entropy values compare across models when evaluated with the same probability formula.
@@ -23,7 +25,7 @@ Softmax led validation accuracy in epochs one and two. By epoch five it used 51.
 
 Softmax training admitted 29 modules, published 43 same-width refinements and retired zero modules. Count training admitted 76, published 221 refinements and retired 16. Despite its smaller program, the softmax-trained model averaged 130.45 total class votes per validation example, versus 14.00 for the count-trained model. Softmax is invariant to a common vote added to every class. Under count normalization, common votes pull the probabilities toward uniform.
 
-The score caches matched executable recomputation at epochs one and five, and all 201 tests passed. [Count checkpoint](../../artifacts/step12f-objective-comparison/count/turnover/epoch-005.json.gz) · [Softmax checkpoint](../../artifacts/step12f-objective-comparison/softmax/turnover/epoch-005.json.gz)
+The score caches matched executable recomputation at epochs one and five, and all 201 tests passed. Count checkpoint (former local output `artifacts/step12f-objective-comparison/count/turnover/epoch-005.json.gz`) · Softmax checkpoint (former local output `artifacts/step12f-objective-comparison/softmax/turnover/epoch-005.json.gz`)
 
 ## Reproduction
 

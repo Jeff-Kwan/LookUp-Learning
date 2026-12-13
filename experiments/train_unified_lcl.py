@@ -13,13 +13,13 @@ from lcl.plasticity import PlasticityConfig
 from lcl.unified import UnifiedPlasticity, UnifiedProgram
 
 from .io import write_report
-from .step12b_learning import BATCH, Data
+from .epoch_data import BATCH, Data
 
 
 def evaluate(network, x, y):
     scores = np.concatenate([network.forward(x[start:start + BATCH]).scores
                              for start in range(0, len(x), BATCH)])
-    return metrics(scores, y, "count")
+    return metrics(scores, y)
 
 
 def run(data, depth, epochs, path, budget, *, module_threshold=None):
@@ -84,7 +84,7 @@ def run(data, depth, epochs, path, budget, *, module_threshold=None):
                    peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
         history.append(row)
         write_report(path / "model.json.gz", payload)
-        write_report(path / "metrics.json", dict(depth=depth, config=learner.config.checkpoint_settings(),
+        write_report(path / "metrics.json", dict(depth=depth, config=learner.config.settings(),
                                                  dataset=data.metadata, history=history))
         print(f"Unified LCL depth {depth} epoch {epoch} "
               f"train {training['accuracy']:.4f}/{training['ce']:.5f} "

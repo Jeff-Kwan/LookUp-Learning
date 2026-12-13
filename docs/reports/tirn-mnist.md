@@ -1,5 +1,7 @@
 # TIRN implementation and first MNIST comparison
 
+Historical paths refer to earlier checkouts. See the [historical checkout guide](README.md#historical-checkout).
+
 TIRN uses one sparse ternary input projection, a stack of constructive
 residual blocks, and a sparse ternary affine classifier. Depth counts residual
 blocks. Every affine bias begins at zero. The embedding, head, and initial
@@ -58,8 +60,8 @@ Each export matched vectorized logits on 64 examples per epoch. Final packed
 execution reproduced accuracy and CE on the full validation split for both
 depths. All 218 repository tests passed.
 
-[Two-block metrics](../../artifacts/tirn-mnist/depth-2/metrics.json) ·
-[Four-block metrics](../../artifacts/tirn-mnist/depth-4/metrics.json)
+Two-block metrics (former local output `artifacts/tirn-mnist/depth-2/metrics.json`) ·
+Four-block metrics (former local output `artifacts/tirn-mnist/depth-4/metrics.json`)
 
 ## Parameter inertia at 1.0
 
@@ -79,8 +81,8 @@ The four-block run improved at every matched epoch, but accuracy fell after
 epoch two. The two-block run improved through epoch four before both splits
 collapsed at epoch five.
 
-[Two-block metrics](../../artifacts/tirn-mnist-inertia-1/depth-2/metrics.json) ·
-[Four-block metrics](../../artifacts/tirn-mnist-inertia-1/depth-4/metrics.json)
+Two-block metrics (former local output `artifacts/tirn-mnist-inertia-1/depth-2/metrics.json`) ·
+Four-block metrics (former local output `artifacts/tirn-mnist-inertia-1/depth-4/metrics.json`)
 
 ## Constructive output head at parameter inertia 0.5
 
@@ -106,5 +108,5 @@ with the fixed-head experiments at threshold 0.5. The two-bank model lost
 gained 29.56 points. Moving a bank from the residual stream to the output
 also changes the model topology. These runs do not isolate a depth effect.
 
-[One-block metrics](../../artifacts/tirn-mnist-constructive-head/depth-1/metrics.json) ·
-[Three-block metrics](../../artifacts/tirn-mnist-constructive-head/depth-3/metrics.json)
+One-block metrics (former local output `artifacts/tirn-mnist-constructive-head/depth-1/metrics.json`) ·
+Three-block metrics (former local output `artifacts/tirn-mnist-constructive-head/depth-3/metrics.json`)

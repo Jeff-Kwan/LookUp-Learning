@@ -1,16 +1,10 @@
-"""Shared result-file conventions and MNIST argument definitions."""
+"""Atomic JSON and gzip JSON result files."""
 
-import argparse
+
 import gzip
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-
-
-def read_gzip_report(path):
-    """Load a gzip-compressed JSON report."""
-    with gzip.open(path, "rt", encoding="utf-8") as stream:
-        return json.load(stream)
 
 
 def write_report(path, data):
@@ -27,8 +21,3 @@ def write_report(path, data):
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
-
-
-def add_data_arguments(parser: argparse.ArgumentParser):
-    parser.add_argument("--data-dir", type=Path, default=Path("data/mnist"))
-    parser.add_argument("--download", action="store_true", help="fetch missing MNIST files")

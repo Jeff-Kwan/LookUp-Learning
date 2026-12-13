@@ -5,12 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lookup-count-lookup"
 version = "0.1.0"
-description = "Lookup–Count–Lookup programmable Boolean layers and discrete learning"
+description = "Unified Deep Lookup–Count–Lookup and constructive discrete learning"
 readme = "README.md"
 requires-python = ">=3.11"
-
-[project.optional-dependencies]
-mnist = ["numpy"]
+dependencies = ["numpy"]
 
 [tool.setuptools]
 packages = ["lcl"]

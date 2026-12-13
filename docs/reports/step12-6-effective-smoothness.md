@@ -1,5 +1,7 @@
 # Step 12.6 — Effective Smoothness and the Dynamics of Programmable Learning
 
+Historical paths refer to earlier checkouts. See the [historical checkout guide](README.md#historical-checkout).
+
 Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
 
 Step 12.5 showed that individually reliable credit can coexist with destructive collective changes. Here the shallow architecture removes approximate credit transmission between banks. Every hidden parameter acts through one receiver, so the relation between isolated evidence and exact classifier behavior is available directly. The investigation separates elementary resolution, the number of independent directions, the geometry of collective changes, and which changes ordinary statistical learning installs.
@@ -173,7 +175,7 @@ Both learned-program arms found the original repair at update two with support 2
 
 The offline neighborhoods test every singleton and 256 states of an explicitly selected eight-bit cube per distinct start. For the learned plant, the examined cube contains a proposal with mean regional gain 0.3203, mean preservation TV 0.0245, and zero new preservation errors. That possibility illustrates an opportunity available to the executable that was separate from the ordinary selected trajectory. For the changed specification, the best repair-region gain inside the chosen cube reaches 0.6068, but the corresponding state creates 10 preservation errors. The frontier displays the tradeoff rather than ranking repairs by a single scalar objective. These are selected defects and diagnostic neighborhoods. They establish concrete behavior and counterexamples without estimating the population frequency of repair.
 
-[Repair/regression figure](figures/step126-repair.png) · [Full repair trajectories and frontiers](../../experiments/results/step126-repair.json.gz) · [Repair checkpoints and executable pairs](../../experiments/results/step126-repairs/README.md)
+[Repair/regression figure](figures/step126-repair.png) · Full repair trajectories and frontiers (historical path `experiments/results/step126-repair.json.gz`) · Repair checkpoints and executable pairs (historical path `experiments/results/step126-repairs/README.md`)
 
 ## H. Theoretical synthesis
 
@@ -191,7 +193,7 @@ Training reports distinguish examples processed, global updates, committed edits
 
 The full command block below regenerated all thirteen result archives in a fresh directory and reproduced their measurements, masks, and decisions. Runtime metadata and file paths recorded the new run. All 120 tests passed.
 
-[Width seed 42](../../experiments/results/step126-width-seed42.json.gz) · Width confirmations (archive path `experiments/results/step126-width-confirmation.json.gz`) · Support and observation controls (archive path `experiments/results/step126-controls-seed42.json.gz`) · Observation confirmations (archive path `experiments/results/step126-controls-confirmation.json.gz`) · Selected continuations (archive path `experiments/results/step126-learning-continuation.json.gz`) · Wide-triangle H4 continuation (archive path `experiments/results/step126-wide-triangle-H4.json.gz`) · [Checkpoint inventory](../../experiments/results/step126-checkpoints/README.md)
+Width seed 42 (historical path `experiments/results/step126-width-seed42.json.gz`) · Width confirmations (archive path `experiments/results/step126-width-confirmation.json.gz`) · Support and observation controls (archive path `experiments/results/step126-controls-seed42.json.gz`) · Observation confirmations (archive path `experiments/results/step126-controls-confirmation.json.gz`) · Selected continuations (archive path `experiments/results/step126-learning-continuation.json.gz`) · Wide-triangle H4 continuation (archive path `experiments/results/step126-wide-triangle-H4.json.gz`) · Checkpoint inventory (historical path `experiments/results/step126-checkpoints/README.md`)
 
 From the tagged repository root, reproduce in a scratch destination as follows.
 

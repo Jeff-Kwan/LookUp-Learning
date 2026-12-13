@@ -1,5 +1,7 @@
 # Step 12.d — Signed recycling on seven synthetic tasks
 
+Historical paths refer to earlier checkouts. See the [historical checkout guide](README.md#historical-checkout).
+
 The tanh experiments below record historical configurations. The current training code uses additive accumulators.
 
 The MNIST formulation transferred to all seven finite learning problems. Majority and parity reached exact accuracy on every seed. Interval and nonmonotonic count had occasional endpoint errors. The overlapping teacher stayed short of exact recovery. Both regression fits came within about 2% of the RMSE imposed by the thermometer encoding.
@@ -42,7 +44,7 @@ The 64 scalar samples collapse to 16 distinct input codes. Every executable must
 
 For seed 42, the retired and recycled counts were 18 for majority, 23 for interval, zero for parity, 7 for nonmonotonic count, 25 for the overlapping teacher, 6 for triangle, and 20 for shifted sinusoid. Every retirement was recycled. These runs test the whole formulation. They do not isolate the effect of recycling from the statistical parameter update or the presence rule.
 
-Every run checked all 64 final score rows against a separate packed execution of the archived Boolean program. The [archive](../../experiments/results/step12d/synthetic/README.md) contains all 21 full trajectories and checkpoint states.
+Every run checked all 64 final score rows against a separate packed execution of the archived Boolean program. The archive (historical path `experiments/results/step12d/synthetic/README.md`) contains all 21 full trajectories and checkpoint states.
 
 ~~~sh
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
@@ -65,7 +67,7 @@ Both learners start empty and see the full 64-point domain on each update. The c
 | Triangle | RMSE | 0.03596 / 0.03620 / 0.03593 | 0.03675 / 0.03811 / 0.03561 | 64 / 41 / 42 |
 | Shifted sinusoid | RMSE | 0.04008 / 0.04021 / 0.04027 | 0.03994 / 0.04036 / 0.03987 | 94 / 95 / 101 |
 
-A final update is shown in parentheses for any early stop. The [checkpoints](../../experiments/results/step12d/unified/synthetic/README.md) include every update and the packed score audit.
+A final update is shown in parentheses for any early stop. The checkpoints (historical path `experiments/results/step12d/unified/synthetic/README.md`) include every update and the packed score audit.
 
 ### Width at first exact Boolean fit
 
@@ -138,7 +140,7 @@ A final update shown in parentheses indicates an early stop. The following sizes
 | Triangle | 2,150 / 1,750 / 2,500 | 3,750 / 1,950 / 2,200 | 6 / 3 | 11 / 4 |
 | Shifted sinusoid | 4,000 / 3,650 / 3,700 | 4,450 / 3,300 / 3,700 | 10 / 6 | 10 / 6 |
 
-The [checkpoints](../../experiments/results/step12d/unified/synthetic-antisymmetric-10k/README.md) include complete per-update histories and packed execution audits.
+The checkpoints (historical path `experiments/results/step12d/unified/synthetic-antisymmetric-10k/README.md`) include complete per-update histories and packed execution audits.
 Peak size across all updates was 4,000 bits for additive and 4,450 bits for tanh. Neither arm crossed the 10,000-bit budget. The offset still affected decisions below budget.
 
 ## Fixed threshold with a 50,000-bit antisymmetric budget on synthetic tasks
@@ -160,7 +162,7 @@ The 50,000-bit sweep changes only the budget from the 10,000-bit sweep. Both lea
 | Additive | 5 → 4 | 56.0 → 55.8 | 166 → 157 | 65 → 54 | 4,550 |
 | Tanh | 5 → 6 | 62.2 → 60.4 | 196 → 198 | 74 → 70 | 4,850 |
 
-All entries use seed order 42 / 43 / 44. The [checkpoints](../../experiments/results/step12d/unified/synthetic-antisymmetric-50k/README.md) include every update and the packed score audits.
+All entries use seed order 42 / 43 / 44. The checkpoints (historical path `experiments/results/step12d/unified/synthetic-antisymmetric-50k/README.md`) include every update and the packed score audits.
 
 ## Fixed and programmable receivers with a 3,000-bit antisymmetric budget
 
@@ -193,4 +195,4 @@ All four arms use the same complete 64-example domains, seeds 42–44, zero bit 
 | LUT additive | 12 / 15 | 59.6 | 234 / 112 | 3 / 21 | 3,750 |
 | LUT tanh | 12 / 15 | 63.9 | 281 / 135 | 3 / 21 | 3,850 |
 
-Per-seed columns use seed order 42 / 43 / 44. The [checkpoints](../../experiments/results/step12d/unified/synthetic-antisymmetric-3k/README.md) contain complete update histories and packed score audits.
+Per-seed columns use seed order 42 / 43 / 44. The checkpoints (historical path `experiments/results/step12d/unified/synthetic-antisymmetric-3k/README.md`) contain complete update histories and packed score audits.

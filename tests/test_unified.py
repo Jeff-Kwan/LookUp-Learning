@@ -80,7 +80,7 @@ class UnifiedTests(unittest.TestCase):
         bits[:, :6] = 1
         bits[:, 0, 1] = 0
         learner.network.refresh_embedding()
-        module = initialize(8, 3, 1, 1, receiving_entries=16).modules[0]
+        module = initialize(8, 3, 1, 1).modules[0]
         module = replace(module, receiver=replace(module.receiver, mixer=2 | (3 << 2) | (3 << 4) | (3 << 6)),
                          outputs=(2, 0, 0))
         layer.active = [Established(module, 0, 0., 0)]
@@ -97,13 +97,10 @@ class UnifiedTests(unittest.TestCase):
         np.testing.assert_array_equal(network.forward(x, packed=True).scores, trace.scores)
 
     def test_only_embedding_uses_sparse_initialization(self):
-        from dataclasses import replace
-
         learner = UnifiedPlasticity(31, 3, 2, width=16)
         for layer in learner.layers:
-            ordinary = Plasticity(layer.interface.n_inputs, layer.interface.classes,
-                                  replace(layer.config, cq_bins=False))
-            self.assertEqual(layer.prospective.program, ordinary.prospective.program)
+            mixer = layer.prospective.mixer
+            self.assertGreater(np.mean(mixer[..., 0] != mixer[..., 1]), .35)
         bits = learner.network.embedding.bits
         self.assertLess(np.mean(bits[..., 0] != bits[..., 1]), .2)
 
@@ -111,7 +108,7 @@ class UnifiedTests(unittest.TestCase):
         rng = np.random.default_rng(13)
         network = UnifiedPlasticity(19, 3, 4, width=7).network
         for i, width in enumerate((3, 0, 5, 9)):
-            bank = initialize(7, 7 if i < 3 else 3, max(1, width), i, receiving_entries=16)
+            bank = initialize(7, 7 if i < 3 else 3, max(1, width), i)
             if not width:
                 from dataclasses import replace
                 bank = replace(bank, modules=())
@@ -145,7 +142,7 @@ class UnifiedTests(unittest.TestCase):
         learner = UnifiedPlasticity(17, 3, 4, width=9)
         network = learner.network
         for i in range(4):
-            network.banks[i] = CompiledBank(initialize(9, 9 if i < 3 else 3, 5, i + 3, receiving_entries=16))
+            network.banks[i] = CompiledBank(initialize(9, 9 if i < 3 else 3, 5, i + 3))
         network.refresh_masses()
         rng = np.random.default_rng(2)
         x = rng.integers(2, size=(18, 17), dtype=np.uint8)
@@ -193,8 +190,8 @@ class UnifiedTests(unittest.TestCase):
                 q = mixer(bank, trace.receivers[i - 1], wishes, n)
 
     def test_mass_credit_commits_and_retires_without_count_credit(self):
-        cfg = PlasticityConfig(population=1, restart=0, reflected_replacement=False, cq_bins=True,
-                               receiving_entries=16, module_threshold=.9)
+        cfg = PlasticityConfig(population=1, restart=0, reflected_replacement=False,
+                               module_threshold=.9)
         layer = Plasticity(4, 3, cfg)
         x = np.ones((3, 4), dtype=np.uint8)
         g = np.zeros((3, 3), dtype=np.float32)

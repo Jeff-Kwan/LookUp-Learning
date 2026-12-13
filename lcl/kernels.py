@@ -1,29 +1,8 @@
-"""NumPy kernels for ordinary dense Lookup–Count–Lookup receiver banks."""
+"""Integer affine, packed counting, and grouped evidence kernels."""
+
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
-
 import numpy as np
-
-from .count_quant import count_quant
-
-
-@dataclass(frozen=True)
-class DenseBank:
-    """Arrays belonging to one frozen forward trace, in example-major order."""
-
-    inputs: np.ndarray
-    u0: np.ndarray
-    u1: np.ndarray
-    counts: np.ndarray
-    outputs: np.ndarray
-    d0: np.ndarray
-    d1: np.ndarray
-    normalized_addresses: np.ndarray | None = field(default=None, kw_only=True)
-
-    @property
-    def addresses(self):
-        return self.counts if self.normalized_addresses is None else self.normalized_addresses
 
 
 def unpack_words(words: Sequence[int], width: int) -> np.ndarray:
@@ -36,18 +15,6 @@ def unpack_words(words: Sequence[int], width: int) -> np.ndarray:
     buffer = b"".join(word.to_bytes(word_bytes, "little") for word in words)
     packed = np.frombuffer(buffer, dtype=np.uint8).reshape(len(words), word_bytes)
     return np.unpackbits(packed, axis=1, count=width, bitorder="little")
-
-
-def unpack_columns(columns: Sequence[int], size: int) -> np.ndarray:
-    """Read packed Boolean signals as contiguous examples by signals."""
-    return np.ascontiguousarray(unpack_words(columns, size).T)
-
-
-def pack_columns(matrix: np.ndarray) -> tuple[int, ...]:
-    """Pack example-major Boolean signals, giving the first row bit zero."""
-    bits = _bit_array(matrix, ndim=2)
-    by_column = np.ascontiguousarray(np.packbits(bits, axis=0, bitorder="little").T)
-    return tuple(int.from_bytes(row, "little") for row in by_column)
 
 
 def _bit_array(array, *, ndim: int) -> np.ndarray:
@@ -101,20 +68,6 @@ def _checked_counts(counts, addresses: int) -> np.ndarray:
     return values
 
 
-def adjacent(counts, tables) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Evaluate output and both shared adjacent-count differences."""
-    table_bits = _bit_array(tables, ndim=2).view(np.int8)
-    last = table_bits.shape[1] - 1
-    address = _checked_counts(counts, last + 1).astype(np.intp, copy=False)
-    if address.shape[1] != table_bits.shape[0]:
-        raise ValueError("count and activation matrices must agree on receiver width")
-    receiver = np.arange(address.shape[1])
-    here = table_bits[receiver, address]
-    above = table_bits[receiver, np.minimum(address + 1, last)]
-    below = table_bits[receiver, np.maximum(address - 1, 0)]
-    return here, above - here, here - below
-
-
 def unary_counts(examples, zero, one, *, integer_only=False):
     """Count unary LUT contributions without materializing example-by-entry votes."""
     if integer_only:
@@ -166,55 +119,11 @@ def _packed_unary_counts(examples, zero, one):
     return PackedUnaryCount(zero, one)(examples)
 
 
-def trace_bank(inputs, mixer, activation, *, normalized=False, integer_only=False) -> DenseBank:
-    """Evaluate a bank from contiguous executable bits and frozen input rows."""
-    examples = _bit_array(inputs, ndim=2)
-    words = _bit_array(mixer, ndim=3)
-    tables = _bit_array(activation, ndim=2).view(np.int8)
-    width, fan_in, unary_width = words.shape
-    if unary_width != 2 or not width or not fan_in or examples.shape[1] != fan_in:
-        raise ValueError("mixer must have one two-bit unary instruction per receiver and input")
-    if tables.shape[0] != width or (not normalized and tables.shape[1] != fan_in + 1):
-        raise ValueError("activation must have one entry for every count")
-    u0, u1 = words[:, :, 0], words[:, :, 1]
-    # Share the trainable Unary–Count forward; retain explicit packed execution.
-    from .unary_count import UnaryCount
-    counts = (unary_counts(examples, u0, u1, integer_only=True) if integer_only
-              else UnaryCount(words).forward(examples))
-    if normalized:
-        entries = tables.shape[1]
-        addresses = count_quant(counts, fan_in, entries)
-        receivers = np.arange(width)
-        here = tables[receivers, addresses]
-        above = tables[receivers, count_quant(np.minimum(counts + 1, fan_in), fan_in, entries)]
-        below = tables[receivers, count_quant(np.maximum(counts - 1, 0), fan_in, entries)]
-        return DenseBank(examples, u0, u1, counts, here, above - here, here - below,
-                         normalized_addresses=addresses)
-    here, d0, d1 = adjacent(counts, tables)
-    return DenseBank(examples, u0, u1, counts, here, d0, d1)
-
-
 def _fitting_weights(weights, shape: tuple[int, int]) -> np.ndarray:
     array = np.asarray(weights, dtype=np.float32)
     if array.shape != shape or not np.isfinite(array).all():
         raise ValueError("fitting weights must be finite and aligned with the trace")
     return array
-
-
-def mixer_evidence(inputs, u0, u1, d0, d1, weights) -> np.ndarray:
-    """Reduce signed entry evidence for both unary rows without a 3-D trace."""
-    inputs, u0, u1, d0, d1 = map(np.asarray, (inputs, u0, u1, d0, d1))
-    if inputs.ndim != 2 or d0.ndim != 2 or d1.shape != d0.shape or inputs.shape[0] != d0.shape[0]:
-        raise ValueError("input and adjacent sensitivities must be example-major matrices")
-    if u0.shape != (d0.shape[1], inputs.shape[1]) or u1.shape != u0.shape:
-        raise ValueError("mixer bits must be receiver by input matrices")
-    rho = _fitting_weights(weights, d0.shape)
-    joined = np.concatenate((rho * d0, rho * d1), axis=1)
-    input_one = joined.T @ inputs.astype(np.float32, copy=False)
-    totals = joined.sum(axis=0)
-    input_zero0, input_zero1 = np.split(totals[:, None] - input_one, 2, axis=0)
-    input_one0, input_one1 = np.split(input_one, 2, axis=0)
-    return np.stack((np.where(u0, input_zero1, input_zero0), np.where(u1, input_one1, input_one0)), axis=2)
 
 
 def _address_indices(counts, weights, naddresses):
@@ -228,12 +137,6 @@ def _group_addresses(indices, evidence, naddresses):
     result = np.zeros((indices.shape[1], naddresses), dtype=np.float32)
     np.add.at(result.ravel(), indices.ravel(), evidence.ravel())
     return result
-
-
-def activation_evidence(counts, weights, naddresses: int) -> np.ndarray:
-    """Group FP32 fitting evidence by receiver and visited count address."""
-    indices, fitting = _address_indices(counts, weights, naddresses)
-    return _group_addresses(indices, fitting, naddresses)
 
 
 def activation_moments(counts, weights, naddresses: int) -> tuple[np.ndarray, np.ndarray]:

@@ -1,5 +1,7 @@
 # Step 12.b — Constructive learning at scale, opportunistic incorporation, and semantic cancellation
 
+Historical paths refer to earlier checkouts. See the [historical checkout guide](README.md#historical-checkout).
+
 Constructive shallow LCL learns useful MNIST computations from an empty executable. The strongest sustained count learning came from two complementary controls. Independent prospective banks found better functions at the same published width, and an eight-update window selected useful corrections while allocating much less permanent capacity. Fast publication on the current minibatch often bought a strictly positive local gain while consuming a large amount of width for little improvement in full-training cross-entropy. On the mature warm start it made the full-training objective worse.
 
 Softmax made exact semantic cancellation possible with ordinary Boolean votes. The algebra and the executable transformations passed independent tests. Naturally occurring opposing pairs were absent in the measured trajectories. Raw-softmax accuracy and population loss also separated. The loss rose substantially after its early improvement, including under windowed publication. The results establish sustained cold learning under count normalization and identify candidate discovery and population transfer as different problems.
@@ -169,7 +171,7 @@ The principal conclusion is about learning dynamics. The successful count-window
 
 ## F. Reproduction and verification
 
-The [MNIST runner](../../experiments/step12b_learning.py) defines all named conditions and exact seed, cap, split, and publication settings. The [array evidence](../../lcl/constructive_scale.py) and [incremental consolidation](../../lcl/semantic_consolidation.py) keep ordinary LCL inference. The [analysis driver](../../experiments/step12b_analysis.py) packs accepted and rejected candidate records, checks saved executable scores via independent packed execution and complete population metrics, and regenerates the figures and frozen assays. [Machine-readable archive](../../experiments/results/step12b/README.md)
+The MNIST runner (historical path `experiments/step12b_learning.py`) defines all named conditions and exact seed, cap, split, and publication settings. The [array evidence](../../lcl/constructive_scale.py) and incremental consolidation (historical path `lcl/semantic_consolidation.py`) keep ordinary LCL inference. The analysis driver (historical path `experiments/step12b_analysis.py`) packs accepted and rejected candidate records, checks saved executable scores via independent packed execution and complete population metrics, and regenerates the figures and frozen assays. Machine-readable archive (historical path `experiments/results/step12b/README.md`)
 
 ```sh
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
@@ -211,7 +213,7 @@ python -m experiments.step12b_analysis --source "$work/runs" \
 python -m unittest discover -s tests -q
 ```
 
-Rerun a condition using the same scratch destination with a later budget to resume from its exact RNG and prospective state at the most recent epoch checkpoint. The replay verifies pre/post selection, candidate expiry and gain invalidation after publication, frozen active computation, no validation influence, dynamic insertion, and exact compression identities. The control archive supplies full dataset hashes, stage trajectories, and final checkpoint hashes. The version-control milestone is `step12b-research`. [Independent verification tests](../../tests/test_step12b_constructive.py)
+Rerun a condition using the same scratch destination with a later budget to resume from its exact RNG and prospective state at the most recent epoch checkpoint. The replay verifies pre/post selection, candidate expiry and gain invalidation after publication, frozen active computation, no validation influence, dynamic insertion, and exact compression identities. The control archive supplies full dataset hashes, stage trajectories, and final checkpoint hashes. The version-control milestone is `step12b-research`. Independent verification tests (historical path `tests/test_step12b_constructive.py`)
 
 
 A clean Step 12.a replay matched 9 numerical checkpoints across the single-bank and matched compression panels. Its full 100-checkpoint packed audit was also repeated. For Step 12.b, 23 final programs matched independent packed scores on the training audit batch and reproduced complete training and validation metrics. The archive contains exact executable snapshots for all 89 recorded width landmarks. The 150-test suite passed. A real MNIST continuation from the epoch-five checkpoint also exactly reproduced all 108 epoch-six candidate updates and the full-training and validation metrics.

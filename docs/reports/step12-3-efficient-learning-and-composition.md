@@ -1,5 +1,7 @@
 # Step 12.3 — Efficient statistical learning and computational composition
 
+Historical paths refer to earlier checkouts. See the [historical checkout guide](README.md#historical-checkout).
+
 Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
 
 Step 12.2 established that a shared two-moment learner can train every executable Lookup–Count–Lookup (LCL) table family. The next question was whether the cost belonged to the statistic or to its implementation. With that question isolated in a tagged replay, the investigation compared supervision, support and batch dynamics, sign history, and programmable composition.
@@ -325,7 +327,7 @@ python -m experiments.step123_forgetting \
   --output "$step123_out/step123-forgetting.json.gz"
 ```
 
-For a restoration, pass one or more `--checkpoint PATH` arguments to `python -m experiments.step123_diagnostics` and an `--output PATH`. The fitted model and optimizer are fingerprinted before and after the diagnostic. For frozen-history replay and aggregation, `python -m experiments.step123_interference` accepts each `--archive PATH` and `--checkpoint PATH` separately. The full archive preserves fixed-probe scores, model metadata, timing, and per-update commitment telemetry. NPZ checkpoints save optimizer moment mantissas and exponents or sign counters, Boolean programs, the data order prefix, and PCG64 state. Packed JSON programs can execute independently from the NumPy learner. [Reports and exact result files](../../experiments/results/README.md) · Model files (archive path `experiments/results/step123-models/README.md`) · [Checkpoints](../../experiments/results/step123-checkpoints/README.md)
+For a restoration, pass one or more `--checkpoint PATH` arguments to `python -m experiments.step123_diagnostics` and an `--output PATH`. The fitted model and optimizer are fingerprinted before and after the diagnostic. For frozen-history replay and aggregation, `python -m experiments.step123_interference` accepts each `--archive PATH` and `--checkpoint PATH` separately. The full archive preserves fixed-probe scores, model metadata, timing, and per-update commitment telemetry. NPZ checkpoints save optimizer moment mantissas and exponents or sign counters, Boolean programs, the data order prefix, and PCG64 state. Packed JSON programs can execute independently from the NumPy learner. [Reports and exact result files](../../experiments/results/README.md) · Model files (archive path `experiments/results/step123-models/README.md`) · Checkpoints (historical path `experiments/results/step123-checkpoints/README.md`)
 
 The figures are generated from the archived results and show all plotted quarter-epoch points against training examples, updates, and training CPU. The two activity plots use the alternative axes described in Section C. [Figure inventory](figures/README.md) · Complete plotted data (archive path `experiments/results/step123-curves.json.gz`)
 

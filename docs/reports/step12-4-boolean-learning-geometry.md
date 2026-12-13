@@ -1,5 +1,7 @@
 # Step 12.4 — Boolean learning geometry, shallow scaling, and compositional learning
 
+Historical paths refer to earlier checkouts. See the [historical checkout guide](README.md#historical-checkout).
+
 Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
 
 Step 12.3 established a fast point-basis learner and separated weak fitting, instability, and poor validation transfer by comparing full training with validation. Step 12.4 asks whether more shallow features, different elementary receiving-table edits, or a state-preserving composition make useful Boolean programs easier to discover. The prior code, results, and checkpoints are retained at `step123-research`.
@@ -145,7 +147,7 @@ Evidence priority is useful relative to calibrated uniform thinning in the healt
 
 ## Reproduction and artifacts
 
-From the repository root, use the standard MNIST files under `data/mnist`. The commands below use one BLAS thread per worker and write into a separate artifact directory. The condition name encodes width or connectivity and the metadata records basis, support, batch, seed, data hashes, and timing. The NPZ checkpoints store the executable, coefficient-basis configuration, scaled optimizer arrays, RNG, and completed order prefix. Model JSONs contain the decoded packed programs. All 29 run archives were checked against their exported programs and restored optimizer checkpoints. [Outputs](../../experiments/results/README.md) · [Checkpoints](../../experiments/results/step124-checkpoints/README.md) · Executables (archive path `experiments/results/step124-models/README.md`)
+From the repository root, use the standard MNIST files under `data/mnist`. The commands below use one BLAS thread per worker and write into a separate artifact directory. The condition name encodes width or connectivity and the metadata records basis, support, batch, seed, data hashes, and timing. The NPZ checkpoints store the executable, coefficient-basis configuration, scaled optimizer arrays, RNG, and completed order prefix. Model JSONs contain the decoded packed programs. All 29 run archives were checked against their exported programs and restored optimizer checkpoints. [Outputs](../../experiments/results/README.md) · Checkpoints (historical path `experiments/results/step124-checkpoints/README.md`) · Executables (archive path `experiments/results/step124-models/README.md`)
 
 ```sh
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 BLIS_NUM_THREADS=1

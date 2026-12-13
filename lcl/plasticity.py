@@ -1,16 +1,14 @@
-"""Reference–candidate learning for shallow LCL."""
+"""Reference–candidate learning for Unified Deep LCL banks."""
 
 from dataclasses import asdict, dataclass, replace
-from typing import Literal
 
 import numpy as np
 
-from .constructive import CompiledBank, Module, ShallowProgram, initialize
+from .constructive import ENTRIES, BankProgram, CompiledBank, Module, initialize, log_count_ratios
 from .constructive_scale import (
-    accumulate_evidence, contributions, develop_with_inertia, linear_module_credit, linear_reference_gains,
+    accumulate_evidence, develop_with_inertia, linear_module_credit, linear_reference_gains,
     objective_gains, module_votes,
 )
-from .stability import _log_count_ratios
 
 
 @dataclass(frozen=True)
@@ -27,25 +25,7 @@ class PlasticityConfig:
     retirement_budget_bits: int | None = None
     budget_admission_offset: bool = False
     reflected_replacement: bool = True
-    fixed_threshold: bool = False
-    receiving_entries: int | None = None
-    surrogate_mixer_credit: Literal["adaptive", "narrow"] | None = None
-    surrogate_radius: int = 2
-    cq_bins: bool = False
-    objective: Literal["count", "softmax"] = "count"
-
     def __post_init__(self):
-        if self.objective not in ("count", "softmax"):
-            raise ValueError("unknown shallow learning objective")
-        if type(self.surrogate_mixer_credit) is bool:
-            mode = "adaptive" if self.surrogate_mixer_credit else None
-            object.__setattr__(self, "surrogate_mixer_credit", mode)
-        if self.surrogate_mixer_credit not in (None, "adaptive", "narrow"):
-            raise ValueError("unknown surrogate mixer credit mode")
-        if type(self.surrogate_radius) is not int or self.surrogate_radius < 1:
-            raise ValueError("surrogate radius must be a positive integer")
-        if self.surrogate_radius != 2 and self.surrogate_mixer_credit != "narrow":
-            raise ValueError("configurable surrogate radius requires narrow mixer credit")
         if self.module_decay_factor is None:
             object.__setattr__(self, "module_decay_factor", .99)
         if any(not 0. <= factor <= 1. for factor in (self.bit_decay_factor, self.module_decay_factor)):
@@ -62,44 +42,12 @@ class PlasticityConfig:
             raise ValueError("retirement budget must be a positive integer number of LUT bits")
         if self.budget_admission_offset and (not self.retire or budget is None):
             raise ValueError("the admission offset requires retirement and a retirement budget")
-        if self.receiving_entries is not None and (type(self.receiving_entries) is not int or self.receiving_entries < 1):
-            raise ValueError("receiving entries must be a positive integer")
-
-    def checkpoint_settings(self):
+    def settings(self):
         settings = asdict(self)
-        if not self.cq_bins:
-            del settings["cq_bins"]
-        if self.objective == "count":
-            del settings["objective"]
         settings["reference_candidates"] = True
         if self.retirement_budget_bits is not None:
             settings["retirement_budget_rule"] = "offset"
         return settings
-
-    @classmethod
-    def from_checkpoint(cls, settings):
-        settings = dict(settings)
-        if settings.pop("reference_candidates", None) is not True:
-            raise ValueError("original learning checkpoints require the historical learner for resume")
-        if "decay" in settings:
-            forgotten = settings.pop("decay")
-            module_forgotten = settings.pop("module_decay", None)
-            settings["bit_decay_factor"] = 1. - forgotten
-            settings["module_decay_factor"] = 1. - (forgotten if module_forgotten is None else module_forgotten)
-        for name in ("stochastic_tanh", "clip_readiness", "adaptive_threshold"):
-            if settings.pop(name, False):
-                raise ValueError(f"checkpoint option {name} requires the historical learner")
-        retired_options = ("tanh_scale", "tanh_readiness_units", "stochastic_presence")
-        for name in retired_options:
-            if settings.pop(name, None):
-                raise ValueError(f"checkpoint option {name} requires the historical learner")
-        rule = settings.pop("retirement_budget_rule", None)
-        if rule not in (None, "offset"):
-            raise ValueError("unknown retirement budget rule")
-        if (rule is None and settings.get("retirement_budget_bits") is not None
-                and settings.get("module_threshold", 1.) != 1.):
-            raise ValueError("the historical budget multiplier requires a module threshold of 1 to resume")
-        return cls(**settings)
 
     def observe_readiness(self, previous, gains):
         rms = np.sqrt(np.square(gains).mean(axis=0))
@@ -113,17 +61,17 @@ def reflected_probability(readiness):
     return np.clip((-readiness - start) / (full - start), 0., 1.)
 
 
-def transition_gains(scores, vote_delta, labels, objective="count"):
+def transition_gains(scores, vote_delta, labels):
     """Per-example loss gain of independently replacing each reference."""
-    if objective != "count" or np.ndim(labels) == 2:
+    if np.ndim(labels) == 2:
         before = np.broadcast_to(scores[:, None, :], vote_delta.shape)
-        return objective_gains(before, before + vote_delta, labels, objective)
+        return objective_gains(before, before + vote_delta, labels)
     labels = np.asarray(labels, dtype=np.intp)
     a = scores[np.arange(len(scores)), labels].astype(np.int64)[:, None] + 1
     total = scores.sum(axis=1, dtype=np.int64)[:, None] + scores.shape[1]
     new_total = total + vote_delta.sum(axis=2)
     new_true = a + vote_delta[np.arange(len(scores)), :, labels]
-    return _log_count_ratios(total * new_true, new_total * a)
+    return log_count_ratios(total * new_true, new_total * a)
 
 
 @dataclass
@@ -171,8 +119,8 @@ class PresenceStep:
 class Plasticity:
     """One shared active score snapshot and a vectorized independent candidate bank."""
 
-    def __init__(self, inputs, classes, config, saved=None):
-        self.interface = ShallowProgram(inputs, classes, receiving_entries=config.receiving_entries)
+    def __init__(self, inputs, classes, config):
+        self.interface = BankProgram(inputs, classes)
         self.config = config
         # Retain the renewal, retirement and replacement streams from the identity run.
         seeds = np.random.SeedSequence(config.seed).spawn(5)
@@ -191,56 +139,12 @@ class Plasticity:
         self.retirees_readmitted = 0
         self.retirees_discarded = 0
         self.bit_readiness = {}
-        if saved is None:
-            self.prospective = self._draw(config.population)
-        else:
-            if PlasticityConfig.from_checkpoint(saved["config"]) != config:
-                raise ValueError("checkpoint plasticity configuration changed")
-            self.updates = saved["updates"]
-            self.renewal.bit_generator.state = saved["renewal"]
-            self.retirement.bit_generator.state = saved["retirement"]
-            if config.reflected_replacement:
-                self.post_rng.bit_generator.state = saved["post_rng"]
-            self.prospective = CompiledBank(ShallowProgram.from_payload(saved["prospective"]))
-            self.readiness = np.asarray(saved["readiness"], float)
-            self.bit_readiness = {
-                name: np.asarray(values, np.float32)
-                for name, values in saved["bit_readiness"].items()
-            }
-            self.ages = np.asarray(saved["ages"], dtype=np.int64)
-            active = ShallowProgram.from_payload(saved["active"])
-            if any(replace(program, modules=()) != self.interface for program in (active, self.prospective.program)):
-                raise ValueError("checkpoint shallow program interface changed")
-            identities = saved["active_ids"]
-            off_readiness = np.asarray(saved["off_readiness"], float).tolist()
-            self.active = [Established(module, born, readiness, identity)
-                           for module, born, readiness, identity in zip(active.modules, saved["birth"],
-                                                                        off_readiness, identities, strict=True)]
-            self.references = np.asarray(saved["references"], dtype=np.int64)
-            self.next_identity = saved["next_identity"]
-            self.fork_rng.bit_generator.state = saved["fork_rng"]
-            linked = self.references[self.references != -1].tolist()
-            if (self.references.shape != (config.population,) or len(set(identities)) != active.width
-                    or len(set(linked)) != len(linked) or not set(linked).issubset(identities)
-                    or any(not 0 <= identity < self.next_identity for identity in identities)):
-                raise ValueError("checkpoint has inconsistent candidate references")
-            tracker = saved.get("retirement_tracker")
-            if tracker is None:
-                self.retirement_tracking_start = self.updates
-            else:
-                self.recycled_slots[:] = tracker["recycled_slots"]
-                self.retirement_tracking_start = tracker["start_update"]
-                self.retirees_readmitted = tracker["readmitted"]
-                self.retirees_discarded = tracker["discarded"]
+        self.prospective = self._draw(config.population)
 
     def _draw(self, count, rng=None):
         # The ordinary random mixer and head use the existing midpoint threshold.
         seed = int((self.renewal if rng is None else rng).integers(2**63))
-        entries = self.interface.receiving_entries
-        # Keep legacy full-resolution executable flags compatible with its checkpoints.
-        train_activation = entries is None or not self.config.fixed_threshold
-        return CompiledBank(initialize(self.interface.n_inputs, self.interface.classes, count, seed, zero=False,
-                                       receiving_entries=entries, train_activation=train_activation))
+        return CompiledBank(initialize(self.interface.n_inputs, self.interface.classes, count, seed))
 
     def _initialize(self, slots, modules, rng=None):
         self.references[slots] = -1
@@ -264,7 +168,7 @@ class Plasticity:
     @property
     def committed_lut_bits(self):
         """Logical LUT bits in the committed program's current encoding."""
-        return len(self.active) * (2 * self.interface.n_inputs + self.interface.activation_bits
+        return len(self.active) * (2 * self.interface.n_inputs + ENTRIES
                                    + 2 * self.interface.classes)
 
     def retirement_fates(self):
@@ -275,28 +179,8 @@ class Plasticity:
                 "readmitted": self.retirees_readmitted, "discarded": self.retirees_discarded,
                 "pending": pending}
 
-    def payload(self):
-        state = {"config": self.config.checkpoint_settings(), "updates": self.updates,
-                 "prospective": self.prospective.program.to_payload(),
-                 "readiness": self.readiness.tolist(), "ages": self.ages.tolist(),
-                 "retirement_tracker": {**self.retirement_fates(),
-                                        "recycled_slots": self.recycled_slots.tolist()},
-                 "active": self.program().to_payload(), "birth": [e.birth for e in self.active],
-                 "off_readiness": [e.readiness for e in self.active],
-                 "bit_readiness": {name: values.tolist() for name, values in self.bit_readiness.items()},
-                 "renewal": self.renewal.bit_generator.state,
-                 "retirement": self.retirement.bit_generator.state}
-        if self.config.reflected_replacement:
-            state["post_rng"] = self.post_rng.bit_generator.state
-        state.update(active_ids=[entry.identity for entry in self.active],
-                     references=self.references.tolist(), next_identity=self.next_identity,
-                     fork_rng=self.fork_rng.bit_generator.state)
-        return state
-
     def step(self, x, scores, labels=None, *, local_credit=None, integer_only=False):
         cfg = self.config
-        if cfg.objective == "softmax" and (local_credit is not None or np.ndim(labels) != 1):
-            raise ValueError("softmax plasticity requires shallow hard-label training")
         self.updates += 1
         self.ages += 1
         current = self.prospective.program
@@ -304,24 +188,20 @@ class Plasticity:
         linked = self.references >= 0
         reference_votes = linear_credit = prepared = None
         if local_credit is None:
-            if cfg.cq_bins:
-                trace = self.prospective.cq_trace(x, integer_only=integer_only)
-                on_votes = module_votes(self.prospective, trace.outputs)
-                prepared = trace, on_votes
-            else:
-                on_votes = contributions(self.prospective, x, True, integer_only=integer_only)
+            trace = self.prospective.cq_trace(x, integer_only=integer_only)
+            on_votes = module_votes(self.prospective, trace.outputs)
+            prepared = trace, on_votes
             reference_votes = np.zeros_like(on_votes)
             if linked.any():
                 modules = tuple(active_by_id[identity].module for identity in self.references[linked])
                 bank = CompiledBank(replace(self.interface, modules=modules))
-                reference_votes[:, linked] = contributions(bank, x, True, integer_only=integer_only)
+                reference_votes[:, linked] = module_votes(bank, bank.cq_trace(x, integer_only=integer_only).outputs)
             on_delta = on_votes - reference_votes
-            on_gains = transition_gains(scores, on_delta, labels, cfg.objective)
+            on_gains = transition_gains(scores, on_delta, labels)
         else:
             positions = {entry.identity: i for i, entry in enumerate(self.active)}
             reference_columns = np.array([positions[identity] for identity in self.references[linked]], dtype=np.intp)
-            trace_fn = self.prospective.cq_trace if cfg.cq_bins else self.prospective.trace_receivers
-            trace = trace_fn(x, integer_only=integer_only)
+            trace = self.prospective.cq_trace(x, integer_only=integer_only)
             on_gains, wish = linear_module_credit(self.prospective, trace.outputs, local_credit.utility)
             if linked.any():
                 on_gains[:, linked] = linear_reference_gains(
@@ -359,8 +239,8 @@ class Plasticity:
             sampled = [self.active[i] for i in sample]
             if local_credit is None:
                 bank = CompiledBank(replace(self.interface, modules=tuple(e.module for e in sampled)))
-                off_votes = contributions(bank, x, True, integer_only=integer_only)
-                off_gains = transition_gains(scores, -off_votes, labels, cfg.objective)
+                off_votes = module_votes(bank, bank.cq_trace(x, integer_only=integer_only).outputs)
+                off_gains = transition_gains(scores, -off_votes, labels)
             else:
                 off_gains = -local_credit.gains[:, sample]
                 if local_credit.mass_utility is not None:
@@ -394,7 +274,7 @@ class Plasticity:
             if np.any(scores + delta < 0):
                 raise AssertionError("removed votes exceeded the active scores")
             if local_credit is None:
-                joint = float(objective_gains(scores, scores + delta, labels, cfg.objective).mean())
+                joint = float(objective_gains(scores, scores + delta, labels).mean())
             else:
                 joint = float((local_credit.utility * delta).sum(axis=1).mean())
                 if local_credit.mass_utility is not None:
@@ -415,12 +295,9 @@ class Plasticity:
         changed = (0, 0, 0)
         if survivor.any():
             developed, changed = develop_with_inertia(
-                self.prospective, x, scores, labels, survivor, self.bit_readiness,
-                decay_factor=cfg.bit_decay_factor, threshold=cfg.bit_threshold, fixed_threshold=cfg.fixed_threshold,
-                reference_votes=reference_votes,
-                surrogate_mixer_credit=cfg.surrogate_mixer_credit, surrogate_radius=cfg.surrogate_radius,
-                linear_credit=linear_credit, integer_only=integer_only, objective=cfg.objective,
-                cq_bins=cfg.cq_bins, prepared=prepared)
+                self.prospective, scores, labels, survivor, self.bit_readiness,
+                decay_factor=cfg.bit_decay_factor, threshold=cfg.bit_threshold, reference_votes=reference_votes,
+                linear_credit=linear_credit, prepared=prepared)
             for i in np.flatnonzero(survivor):
                 new_modules[i] = developed.program.modules[i]
 

@@ -1,5 +1,7 @@
 # Step 12.1 — Lookup–Count–Lookup consolidation
 
+Historical paths refer to earlier checkouts. See the [historical checkout guide](README.md#historical-checkout).
+
 Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
 
 The active package is now `lcl`. Step 12's code, measurements, and original terminology are preserved at `step12-research` (`8166f87`). The pre-numerical refactor was verified and saved at `step121-architecture-reference` (`3f57bf9`). The complete consolidation is tagged `step121-research`.
@@ -16,13 +18,13 @@ Ordinary FP32 pressure at \(H=32\), greedy mixer fitting, conditional receiving 
 
 Training uses \(L(\mathbf S,y)=\log\sum_c\exp(S_c)-S_y\) directly on integer counts. Class-count differences are formed before conversion to FP32. Max-shifted exponentials and \(\log1p\) preserve small losses when the correct class leads.
 
-An isolated output contribution or final-feature intervention supplies \(q=L(F=0)-L(F=1)\). Output contributions share two exact class cases. A final feature's intervention accounts for all affected class scores jointly. Its implementation groups rival softmax mass by the unary coefficient and calculates the normalization change relative to the true class. This preserves small evidence that can disappear when subtracting two rounded losses or undoing a near-unit class probability. A common score shift gives exactly zero credit. Output contribution evidence has absolute bound one. Final-feature evidence has bound two and goes directly into the existing bounded backward average. The old logit multiplier, scaled loss, and extra terminal division are removed. [Numerical kernels](../../lcl/behavior.py) · [Terminal interventions](../../lcl/unary_head.py)
+An isolated output contribution or final-feature intervention supplies \(q=L(F=0)-L(F=1)\). Output contributions share two exact class cases. A final feature's intervention accounts for all affected class scores jointly. Its implementation groups rival softmax mass by the unary coefficient and calculates the normalization change relative to the true class. This preserves small evidence that can disappear when subtracting two rounded losses or undoing a near-unit class probability. A common score shift gives exactly zero credit. Output contribution evidence has absolute bound one. Final-feature evidence has bound two and goes directly into the existing bounded backward average. The old logit multiplier, scaled loss, and extra terminal division are removed. Numerical kernels (historical path `lcl/behavior.py`) · [Terminal interventions](../../lcl/unary_head.py)
 
 The optional statistical receiving path groups each frozen row's opposing evidence at its addressed count:
 \[
 e_p(x)=(1-2T[p])q(x)\mathbf1[s(x)=p].
 \]
-It adds \(\sum_xe_p(x)\) to signed \(M_p\) and \(\sum_xe_p(x)^2\) to nonnegative \(Q_p\). When a mixer proposal changes counts, grouping uses those proposed counts once. The statistic \(M_p/\sqrt{Q_p}\) is zero at \(Q_p=0\). Nonpositive minibatch support does not clear the accumulators. An executable edit clears both moments for its address. The provisional support threshold of two and positive-current condition are applied after accumulation. They were exercised in verification only. For a fixed evidence stream, repartitioning preserves both moments within FP32 reduction error. A uniform positive rescaling changes the moments by the scale and its square and preserves their support ratio within the numerical range. Partition changes can alter commitment timing and subsequent evidence during training. [Grouped reductions](../../lcl/kernels.py) · [Statistical accumulator](../../lcl/statistical.py)
+It adds \(\sum_xe_p(x)\) to signed \(M_p\) and \(\sum_xe_p(x)^2\) to nonnegative \(Q_p\). When a mixer proposal changes counts, grouping uses those proposed counts once. The statistic \(M_p/\sqrt{Q_p}\) is zero at \(Q_p=0\). Nonpositive minibatch support does not clear the accumulators. An executable edit clears both moments for its address. The provisional support threshold of two and positive-current condition are applied after accumulation. They were exercised in verification only. For a fixed evidence stream, repartitioning preserves both moments within FP32 reduction error. A uniform positive rescaling changes the moments by the scale and its square and preserves their support ratio within the numerical range. Partition changes can alter commitment timing and subsequent evidence during training. [Grouped reductions](../../lcl/kernels.py) · Statistical accumulator (historical path `lcl/statistical.py`)
 
 ## Verification and numerical limits
 
