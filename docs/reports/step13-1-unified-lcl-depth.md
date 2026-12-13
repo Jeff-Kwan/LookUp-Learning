@@ -25,16 +25,62 @@ Depth 1 had the highest accuracy and lowest count CE on both splits. The output 
 
 Depth 8 retained 52 modules in the last residual bank and five in the first. Its seven residual banks logged 261 commits and 101 retirements. Each depth used one seed and the same 20-epoch budget.
 
+## Residual-bank bypass
+
+On the 5,000-example validation split, we bypassed each residual bank
+individually and then all residual banks together. Each intervention
+removed the selected bank's votes from the raw residual stream and
+recomputed downstream ZoomNorm, readers, and scores with the trained
+parameters frozen. The intact evaluations matched the saved epoch-20 metrics.
+
+| Depth | Intact accuracy | Accuracy with each bank bypassed in order | All bypassed accuracy | All bypassed count CE | Predictions changed with all bypassed |
+| ---: | ---: | --- | ---: | ---: | ---: |
+| 2 | 94.02% | 89.42% | 89.42% | 0.8497 | 10.56% |
+| 4 | 94.34% | 92.58% / 92.72% / 92.62% | 65.82% | 1.3096 | 33.44% |
+| 8 | 93.56% | 93.50% / 93.82% / 93.54% / 92.98% / 93.98% / 93.42% / 93.02% | 74.80% | 1.1796 | 24.74% |
+
+At depth 4, bypassing any single bank reduced accuracy by 1.62 to 1.76
+percentage points, while bypassing all three reduced it by 28.52 points.
+At depth 8, the largest single-bank drops were 0.58 and 0.54 points for
+banks 4 and 7. Bypassing all seven reduced accuracy by 18.76 points.
+The joint drops establish that the trained classifiers depend on residual
+votes. Single-bank effects depend on the retained banks and downstream
+readers, so the effects cannot be added to estimate the joint bypass.
+
+The existing [inference probe](../../experiments/probe_unified_lcl.py)
+reproduces the single-bank bypasses. The all-bank intervention uses the
+same empty-bank substitution on every residual bank in one executable.
+
 ## Reproduction
 
-From the repository root, run each depth with the canonical defaults.
+From the repository root, run each depth with the original 1/100 radius.
 
 ```sh
 destination=$(mktemp -d artifacts/udlcl-depth-sweep-20ep-XXXXXXXX)
 for depth in 1 2 4 8; do
   OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.train_unified_lcl \
-    --depth "$depth" --epochs 20 --destination "$destination/run-$depth"
+    --depth "$depth" --epochs 20 --surrogate-radius 0.01 --destination "$destination/run-$depth"
 done
 ```
 
 The [original local run directory](../../artifacts/udlcl-depth-sweep-20ep-5qxx7aBS/) contains the logs, per-epoch metrics, and final executables.
+
+## CQLUT surrogate radius
+
+The follow-up held depth at 4 and varied the central-difference radius as a
+fraction of the attainable count mass. All five runs used 20 epochs and the
+same seed. Widths list the three residual banks and the output bank.
+
+| Radius | Train accuracy | Validation accuracy | Train count CE | Validation count CE | Final widths |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 1/1000 | 82.77% | 82.42% | 0.7373 | 0.7500 | 10 / 14 / 24 / 153 |
+| 1/100 | 95.59% | 94.34% | 0.5683 | 0.5931 | 29 / 38 / 68 / 158 |
+| 1/64 | 96.03% | 94.50% | 0.5379 | 0.5714 | 30 / 39 / 74 / 154 |
+| 1/32 | 95.57% | 94.28% | 0.5493 | 0.5794 | 43 / 51 / 94 / 153 |
+| 1/16 | 93.90% | 92.68% | 0.6248 | 0.6561 | 59 / 90 / 148 / 139 |
+
+The 1/64 radius had the highest final validation accuracy and lowest count
+CE in the sweep and became the UD-LCL default. To reproduce the sweep,
+use the command above with depth 4 and set `--surrogate-radius` to
+`0.001`, `0.01`, `0.015625`, `0.03125`, or `0.0625`, using a fresh
+destination for each run.

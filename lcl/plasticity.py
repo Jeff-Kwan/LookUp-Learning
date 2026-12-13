@@ -8,7 +8,7 @@ import numpy as np
 from .adaptation import accumulate_evidence
 from .bank_credit import develop_with_inertia
 from .constructive import BankProgram, CompiledBank, Module, initialize
-from .count_quant import ENTRIES
+from .count_quant import DEFAULT_SURROGATE_RADIUS, ENTRIES
 from .terminal_credit import TerminalCredit
 
 
@@ -24,8 +24,11 @@ class PlasticityConfig:
     module_threshold: float | None = None
     reflected_replacement: bool = True
     module_penalty: float = 0.
+    surrogate_radius: float = DEFAULT_SURROGATE_RADIUS
 
     def __post_init__(self):
+        if not 0. < self.surrogate_radius <= 1.:
+            raise ValueError("surrogate radius must be in (0, 1]")
         if self.module_decay_factor is None:
             object.__setattr__(self, "module_decay_factor", .99)
         if any(not 0. <= factor <= 1. for factor in (self.bit_decay_factor, self.module_decay_factor)):
@@ -343,7 +346,7 @@ class Plasticity:
             developed, changed, coverage = develop_with_inertia(
                 self.prospective, trace, wish, moments, survivor, self.bit_readiness,
                 decay_factor=cfg.bit_decay_factor, threshold=cfg.bit_threshold,
-                directional=self.directional, smooth=self.smooth)
+                directional=self.directional, smooth=self.smooth, surrogate_radius=cfg.surrogate_radius)
 
         refinements = self._publish(
             retirements.positions, replacements, active_by_id, retirements.detached, recycled, acquired_slots, additions)

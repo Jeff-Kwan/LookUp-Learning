@@ -7,7 +7,7 @@ from random import Random
 
 import numpy as np
 
-from .count_quant import ENTRIES, cq_read, cq_surrogate
+from .count_quant import DEFAULT_SURROGATE_RADIUS, ENTRIES, cq_read, cq_surrogate
 from .kernels import PackedUnaryCount, _bit_array, pack_words, unary_counts, unpack_words
 
 
@@ -244,8 +244,8 @@ class CompiledBank:
         indices, addresses, outputs = cq_read(self.receiving, counts, self.n_inputs)
         return CQTrace(inputs, counts, indices, addresses, outputs)
 
-    def cq_slopes(self, trace):
-        slopes, _ = cq_surrogate(self.receiving, trace.counts, self.n_inputs)
+    def cq_slopes(self, trace, radius=DEFAULT_SURROGATE_RADIUS):
+        slopes, _ = cq_surrogate(self.receiving, trace.counts, self.n_inputs, radius)
         return slopes
 
     def readout(self, hidden, columns=slice(None), *, integer_only=False):

@@ -1,11 +1,13 @@
 """Fixed-resolution LUT addressing, directional credit, and surrogate credit."""
 
+from fractions import Fraction
 from functools import lru_cache
 
 import numpy as np
 
 
 ENTRIES = 16
+DEFAULT_SURROGATE_RADIUS = .01
 
 
 def cq_indices(counts, mass, entries):
@@ -60,20 +62,27 @@ def cq_directional(tables, counts, mass, outputs, wish):
     return np.asarray(wish, dtype=np.float32) * plus, np.asarray(wish, dtype=np.float32) * minus
 
 
-def _surrogate_addresses(counts, mass, entries):
+@lru_cache(maxsize=32)
+def _radius_fraction(radius):
+    return Fraction(str(radius)).as_integer_ratio()
+
+
+def _surrogate_addresses(counts, mass, entries, radius):
+    numerator, denominator = _radius_fraction(radius)
     limit = np.iinfo(np.int64).max
     largest = int(mass.max(initial=0)) if isinstance(mass, np.ndarray) else mass
-    scaled = counts.astype(np.int64 if 101 * largest * entries <= limit else object,
-                           copy=False) * 100
+    scaled = counts.astype(np.int64 if (numerator + denominator) * largest * entries <= limit else object,
+                           copy=False) * denominator
     if isinstance(mass, np.ndarray):
         mass = mass[..., None].astype(scaled.dtype, copy=False)
-    denominator = 100 * mass
+    offset = numerator * mass
+    mass_scaled = denominator * mass
 
     def address(shifted):
         # Keep fractional counts through quantization, clipping to the endpoint bins.
-        return np.clip(shifted * entries // denominator, 0, entries - 1).astype(np.intp, copy=False)
+        return np.clip(shifted * entries // mass_scaled, 0, entries - 1).astype(np.intp, copy=False)
 
-    return address(scaled + mass), address(scaled - mass)
+    return address(scaled + offset), address(scaled - offset)
 
 
 def _can_lookup(counts, mass):
@@ -82,27 +91,29 @@ def _can_lookup(counts, mass):
 
 
 @lru_cache(maxsize=32)
-def _count_addresses(mass, entries):
+def _count_addresses(mass, entries, radius=DEFAULT_SURROGATE_RADIUS):
     # Addresses depend on mass and resolution. Trainable table bits stay live.
     counts = np.arange(mass + 1, dtype=np.int64)
     # One flat index identifies the pair of probe addresses.
-    positive, negative = _surrogate_addresses(counts, mass, entries)
+    positive, negative = _surrogate_addresses(counts, mass, entries, radius)
     result = cq_indices(counts, mass, entries), positive * entries + negative
     for addresses in result:
         addresses.setflags(write=False)
     return result
 
 
-def cq_surrogate(tables, counts, mass):
-    """Central difference with radius 1% of the attainable count mass."""
+def cq_surrogate(tables, counts, mass, radius=DEFAULT_SURROGATE_RADIUS):
+    """Central difference with radius expressed as a fraction of attainable mass."""
     entries = tables.shape[1]
     rows = np.arange(tables.shape[0])
     if not isinstance(mass, np.ndarray) and 0 < entries <= ENTRIES and _can_lookup(counts, mass):
-        _, pairs = _count_addresses(mass, entries)
+        _, pairs = _count_addresses(mass, entries, radius)
         differences = tables[:, :, None].astype(np.int8) - tables[:, None, :]
         difference = differences.reshape(len(tables), entries * entries)[rows, pairs[counts]]
     else:
-        upper, lower = _surrogate_addresses(counts, mass, entries)
+        upper, lower = _surrogate_addresses(counts, mass, entries, radius)
         difference = tables[rows, upper].astype(np.int8) - tables[rows, lower]
-    scale = (np.float32(50) / mass.astype(np.float32))[..., None] if isinstance(mass, np.ndarray) else np.float32(50 / mass)
+    inverse_span = .5 / radius
+    scale = ((np.float32(inverse_span) / mass.astype(np.float32))[..., None]
+             if isinstance(mass, np.ndarray) else np.float32(inverse_span / mass))
     return difference * scale, difference

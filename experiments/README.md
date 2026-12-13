@@ -27,6 +27,8 @@ minibatch (default 0.99).
 Module readiness retention uses `--module-decay-factor`.
 Use `--bit-threshold` and `--module-threshold` to set the accumulator
 thresholds (defaults 0.5 and 1.0).
+Use `--surrogate-radius` to set the CQLUT probe radius as a fraction of
+attainable count mass (default 1/64).
 Use `--restart` to set the random prospect restart probability per update
 (default 1e-3).
 Use `--module-penalty PRICE` to charge an equal count CE price per published

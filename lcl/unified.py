@@ -17,7 +17,8 @@ from .unary_count import CompiledUnaryCount, UnaryCount
 from .zoom_norm import ZoomNormTrace, zoom_norm, zoom_norm_backward
 
 
-DEFAULT_UD_LCL_CONFIG = PlasticityConfig(population=128, module_penalty=3e-5, restart=1e-3)
+DEFAULT_UD_LCL_CONFIG = PlasticityConfig(population=128, module_penalty=3e-5, restart=1e-3,
+                                       surrogate_radius=1 / 64)
 DEFAULT_UD_LCL_DEPTH = 2
 
 
@@ -108,9 +109,10 @@ class UnifiedPlasticity:
         head = banks[-1]
         if terminal is None:
             terminal = TerminalCredit(head, trace.head_receiver.outputs, trace.scores, labels)
+        radius = self.config.surrogate_radius
         wish = terminal.feature_wish()
-        wish = (wish * head.cq_slopes(trace.head_receiver)) @ head.cq_weights[0]
-        gs, gm, slopes = self.network.readers[-1].backward(trace.readers[-1], wish)
+        wish = (wish * head.cq_slopes(trace.head_receiver, radius)) @ head.cq_weights[0]
+        gs, gm, slopes = self.network.readers[-1].backward(trace.readers[-1], wish, radius=radius)
         gs, _ = zoom_norm_backward(trace.norms[-1], gs, gm)
         wishes, credit, diagnostics = [wish], [], [(gs, slopes)]
         for i in range(len(banks) - 2, -1, -1):
@@ -120,8 +122,8 @@ class UnifiedPlasticity:
             else:
                 gains = module_wish = np.empty((len(gs), 0), dtype=np.float32)
             credit.append(LocalVoteCredit(bank, received.outputs, gs, gains))
-            wish = (module_wish * bank.cq_slopes(received)) @ bank.cq_weights[0]
-            branch, mass_branch, slopes = self.network.readers[i].backward(trace.readers[i], wish)
+            wish = (module_wish * bank.cq_slopes(received, radius)) @ bank.cq_weights[0]
+            branch, mass_branch, slopes = self.network.readers[i].backward(trace.readers[i], wish, radius=radius)
             branch, _ = zoom_norm_backward(trace.norms[i], branch, mass_branch)
             gs = gs + branch
             wishes.append(wish)

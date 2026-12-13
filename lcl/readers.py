@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .adaptation import addressed_evidence, receiving_statistics, step_bit_readiness
-from .count_quant import ENTRIES, cq_read, cq_surrogate
+from .count_quant import DEFAULT_SURROGATE_RADIUS, ENTRIES, cq_read, cq_surrogate
 from .kernels import pack_words, unpack_words
 
 
@@ -28,8 +28,8 @@ class Reader:
         indices, addresses, outputs = cq_read(self.tables, counts, mass)
         return ReaderTrace(counts, mass, indices, addresses, outputs)
 
-    def backward(self, trace, wish):
-        slopes, differences = cq_surrogate(self.tables, trace.counts, trace.mass)
+    def backward(self, trace, wish, *, radius=DEFAULT_SURROGATE_RADIUS):
+        slopes, differences = cq_surrogate(self.tables, trace.counts, trace.mass, radius)
         utility = wish * slopes
         weighted_counts = np.einsum("bi,bi->b", utility, trace.counts, dtype=np.float32, casting="unsafe")
         mass_utility = -weighted_counts / np.float32(trace.mass)

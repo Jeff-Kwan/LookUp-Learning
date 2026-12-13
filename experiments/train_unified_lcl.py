@@ -46,11 +46,11 @@ def _fit_epoch(learner, data, train, epoch, executor):
 def run(data, depth, epochs, path, *, population=DEFAULT_UD_LCL_CONFIG.population, bit_threshold=None, module_threshold=None,
         bit_decay_factor=DEFAULT_UD_LCL_CONFIG.bit_decay_factor, module_decay_factor=None,
         module_penalty=DEFAULT_UD_LCL_CONFIG.module_penalty, restart=DEFAULT_UD_LCL_CONFIG.restart,
-        executor=None):
+        surrogate_radius=DEFAULT_UD_LCL_CONFIG.surrogate_radius, executor=None):
     config = PlasticityConfig(population=population, bit_decay_factor=bit_decay_factor, bit_threshold=bit_threshold,
                               restart=restart,
                               module_threshold=module_threshold, module_decay_factor=module_decay_factor,
-                              module_penalty=module_penalty)
+                              module_penalty=module_penalty, surrogate_radius=surrogate_radius)
     learner = UnifiedPlasticity(data.train.shape[1], 10, depth, config=config)
     train = data.train.astype(np.uint8, copy=False)
     validation = data.validation.astype(np.uint8, copy=False)
@@ -104,6 +104,8 @@ def main():
                         help="random restart probability per prospective candidate per update")
     parser.add_argument("--bit-decay-factor", type=float, default=DEFAULT_UD_LCL_CONFIG.bit_decay_factor,
                         help="fraction of bit inertia retained per minibatch (default: %(default)s)")
+    parser.add_argument("--surrogate-radius", type=float, default=DEFAULT_UD_LCL_CONFIG.surrogate_radius,
+                        help="CQLUT probe radius as a fraction of attainable mass (default: %(default)s)")
     parser.add_argument("--module-decay-factor", type=float, help="fraction of module readiness retained per update")
     parser.add_argument("--population", type=int, default=DEFAULT_UD_LCL_CONFIG.population,
                         help="prospective modules per bank (default: %(default)s)")
@@ -115,13 +117,15 @@ def main():
         parser.error("--bit-decay-factor must be in [0, 1]")
     if not 0. <= args.restart <= 1.:
         parser.error("--restart must be in [0, 1]")
+    if not 0. < args.surrogate_radius <= 1.:
+        parser.error("--surrogate-radius must be in (0, 1]")
     data = Data(args.data_dir)
     with update_workers(args.workers) as executor:
         run(data, args.depth, args.epochs, args.destination / f"depth-{args.depth}",
             population=args.population, bit_threshold=args.bit_threshold, module_threshold=args.module_threshold,
             bit_decay_factor=args.bit_decay_factor,
             module_decay_factor=args.module_decay_factor, module_penalty=args.module_penalty,
-            restart=args.restart, executor=executor)
+            restart=args.restart, surrogate_radius=args.surrogate_radius, executor=executor)
 
 
 if __name__ == "__main__":

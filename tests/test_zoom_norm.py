@@ -73,8 +73,15 @@ class ZoomNormTests(unittest.TestCase):
         tables = rng.integers(2, size=(11, 16), dtype=np.uint8)
         mass = np.array([2, 15, 16, 101, 799])
         counts = rng.integers(0, mass[:, None] + 1, size=(len(mass), len(tables)))
-        slopes, differences = cq_surrogate(tables, counts, mass)
-        for row, attainable in enumerate(mass):
-            expected_slope, expected_difference = cq_surrogate(tables, counts[row], int(attainable))
-            np.testing.assert_array_equal(differences[row], expected_difference)
-            np.testing.assert_array_equal(slopes[row], expected_slope)
+        for denominator in (100, 1000, 64, 32, 16):
+            radius = 1 / denominator
+            slopes, differences = cq_surrogate(tables, counts, mass, radius)
+            for row, attainable in enumerate(mass):
+                scalar_slope, scalar_difference = cq_surrogate(tables, counts[row], int(attainable), radius)
+                upper = np.clip(16 * (denominator * counts[row] + attainable) // (denominator * attainable), 0, 15)
+                lower = np.clip(16 * (denominator * counts[row] - attainable) // (denominator * attainable), 0, 15)
+                features = np.arange(len(tables))
+                expected = tables[features, upper].astype(np.int8) - tables[features, lower]
+                np.testing.assert_array_equal(differences[row], expected)
+                np.testing.assert_array_equal(scalar_difference, expected)
+                np.testing.assert_array_equal(slopes[row], scalar_slope)

@@ -9,7 +9,7 @@ from .adaptation import (
     step_bit_readiness, unary_visits,
 )
 from .constructive import CompiledBank
-from .count_quant import ENTRIES, cq_directional
+from .count_quant import DEFAULT_SURROGATE_RADIUS, ENTRIES, cq_directional
 
 
 def linear_module_credit(bank, features, utility):
@@ -30,13 +30,14 @@ def linear_reference_gains(utility, candidate_words, candidate_features, referen
 
 
 def develop_with_inertia(bank, trace, wish, head_moments, survivors, bit_readiness, *,
-                         decay_factor, threshold, directional=False, smooth=False):
+                         decay_factor, threshold, directional=False, smooth=False,
+                         surrogate_radius=DEFAULT_SURROGATE_RADIUS):
     """Develop prospective bits and return telemetry in mixer, receiver, head order."""
     if directional and not smooth:
         plus, minus = cq_directional(bank.receiving, trace.counts, bank.n_inputs, trace.outputs, wish)
         mixing = complement_moments(trace.inputs, plus, minus, bits=bank.mixer)
     else:
-        mixing = complement_moments(trace.inputs, (wish * bank.cq_slopes(trace)).astype(np.float32))
+        mixing = complement_moments(trace.inputs, (wish * bank.cq_slopes(trace, surrogate_radius)).astype(np.float32))
     # Count frozen addresses even when their objective credit is zero.
     families = [("mixer", bank.mixer, mixing, unary_visits(trace.inputs), survivors)]
     edits = dict.fromkeys(("mixer", "receiving", "head"), 0)
