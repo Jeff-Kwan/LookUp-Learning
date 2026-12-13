@@ -102,7 +102,7 @@ to reproduce the measurement window.
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 BLIS_NUM_THREADS=1 \\
   python -m experiments.profile_unified_lcl \\
-  --depth 4 --warmup-steps 120 --steps 30 --profile-steps 0
+  --depth 4 --budget 500000 --warmup-steps 120 --steps 30 --profile-steps 0
 ```
 
 Local raw benchmark data is recorded in `artifacts/udlcl-runtime-optimization.json`.

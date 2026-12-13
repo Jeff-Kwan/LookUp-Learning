@@ -44,7 +44,7 @@ cancellation.
 
 ```sh
 for depth in 1 2 4; do
-  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.train_unified_lcl --depth "$depth"
+  OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.train_unified_lcl --depth "$depth" --budget 500000
 done
 OPENBLAS_NUM_THREADS=1 python -m unittest discover
 ```

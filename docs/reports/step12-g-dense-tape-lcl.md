@@ -268,7 +268,7 @@ values except for the first depth-4 block, which grew from one to two.
 
 ## BinaryVote in the embedding and all tape banks
 
-The `--binary-vote` variant uses strict majority for the embedding, each
+The archived `--binary-vote` variant used strict majority for the embedding, each
 module receiver, and intermediate exports. Each active unary connection
 casts one vote for zero or one. If the one count is \(A\) and the fan-in or
 published width is \(M\), the zero count is \(B=M-A\). The forward output
@@ -329,3 +329,36 @@ Smoothed credit reduced count CE on both splits at all depths. Validation
 accuracy rose at depths 1 and 2 and fell at depth 4. Every intermediate
 bank published modules. At depth 4, the first bank grew to 30 modules
 and the later two ended at one each.
+
+## ZoomNorm before tape readers
+
+`--zoom-readers` adds ZoomNorm before the embedding and intermediate export
+readers. Each example's count range determines the mass used by its reader.
+The CQLUTs inside the constructive banks still use mixer fan-in. The tape
+stores the resulting Boolean features in the same append-only layout.
+
+This variant uses smoothed reader credit and propagates both count and mass
+sensitivities through ZoomNorm. The original mass has zero task utility.
+An empty export is a uniform vector, so ZoomNorm maps it to count 1 and
+mass 2. Its initially midpoint LUT emits one, and the tied-extrema rule
+provides a count sensitivity for evaluating first admissions.
+
+The depth-2 and depth-4 runs use five MNIST epochs, seed 42, 64 prospective
+modules per bank, and the full tape with initially empty published banks.
+The plain CQLUT controls use the same settings and smoothed credit. Both
+use the current zero-penalty learner. The earlier CQLUT runs above used a
+500,000-bit per-bank budget.
+
+| Depth | Reader configuration | Train accuracy | Validation accuracy | Train count CE | Validation count CE | Final widths |
+| ---: | :--- | ---: | ---: | ---: | ---: | :--- |
+| 2 | CQLUT, historical budgeted run | 93.15% | 91.90% | 0.80657 | 0.82558 | [1, 103] |
+| 2 | CQLUT, current control | 88.32% | 87.40% | 0.85212 | 0.87039 | [1, 101] |
+| 2 | ZoomNorm + CQLUT | 94.04% | 92.86% | 0.77646 | 0.79462 | [1, 104] |
+| 4 | CQLUT, historical budgeted run | 84.01% | 83.14% | 0.85182 | 0.86527 | [30, 1, 1, 107] |
+| 4 | CQLUT, current control | 88.77% | 87.86% | 0.87761 | 0.90056 | [32, 1, 1, 102] |
+| 4 | ZoomNorm + CQLUT | 93.88% | 93.12% | 0.85581 | 0.87254 | [1, 1, 1, 93] |
+
+Relative to the matched controls, ZoomNorm improved validation accuracy by
+5.46 points at depth 2 and 5.26 points at depth 4. At depth 4, each
+intermediate bank finished with one published module. These single-seed
+runs measure whole-model performance and bank width.

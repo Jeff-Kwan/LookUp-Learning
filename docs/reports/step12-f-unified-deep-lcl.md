@@ -1,6 +1,6 @@
 # Step 12.f — Unified Deep LCL
 
-Unified Deep LCL (UD-LCL) carries one integer count per residual coordinate and one shared count mass. The same two operations, Unary–Count and a 16-entry count-addressed LUT, implement the trainable embedding, residual branches, and constructive classifier. In the corrected five-epoch MNIST runs, depth 4 achieved the highest validation accuracy and lowest validation loss. Depth 1 came within 0.84 percentage points of its validation accuracy with 41% of its training wall time.
+Unified Deep LCL (UD-LCL) carries one integer count per residual coordinate and applies [ZoomNorm before every stream reader](#zoomnorm-placement), including the classifier reader. Unary–Count projections and 16-entry count-addressed LUTs implement the trainable embedding, residual branches, and constructive classifier. In the corrected five-epoch MNIST runs before ZoomNorm, depth 4 achieved the highest validation accuracy and lowest validation loss. Depth 1 came within 0.84 percentage points of its validation accuracy with 41% of its training wall time.
 
 ## How the design evolved
 
@@ -12,7 +12,7 @@ Replacing fixed input votes with a random mixer separated the embedding from pix
 
 The [first unified benchmark](unified-deep-lcl.md) introduced the single-count stream. It also omitted the trainable embedding at depth 1, extended sparse initialization to bank mixers, and used a surrogate that probed a whole normalized LUT bin on either side. The final configuration trains the embedding at every depth, restricts sparse initialization to the embedding, restores ordinary random bank mixers, and uses the 1%-of-mass surrogate. The results below come from the corrected runs. The corrections were evaluated together on one seed, so their individual effects remain unmeasured.
 
-## Forward execution
+## Forward execution before ZoomNorm
 
 A Unary–Count projection assigns a two-entry Boolean table \(U_{ji}\) to each input-output connection. On binary input \(x\), its integer output is
 
@@ -31,7 +31,7 @@ A count-addressed LUT (CQLUT) reads \(H(s;M)=T[\min(15,\lfloor16s/M\rfloor)]\). 
 
 The final stream reader feeds the same kind of bank, whose readout emits ten class counts \(o\). Depth includes this head. The depth-1 model has zero residual banks and still learns its embedding, stream reader, and head. Depths 2 and 4 have one and three residual banks respectively.
 
-## Backward credit and construction
+## Backward credit and construction before ZoomNorm
 
 For target \(y\) and \(C\) classes, the terminal loss is \(-\log((o_y+1)/(\sum_c o_c+C))\). The head evaluates exact loss changes for isolated structural proposals. Its downstream wish for a receiver feature is the loss gain from forcing that feature to one versus zero.
 
@@ -195,9 +195,141 @@ Packing and unpacking bit words and validating module records ranked high,
 alongside reducing evidence moments. The function profile ranks hot paths.
 The phase table uses timings collected without the call profiler.
 
+## Prospective population at depth 2
+
+Three five-epoch runs from empty compared 64, 256, and 1,024 prospective
+modules per bank. The hidden width stayed at 256. All runs used seed 42, batch size
+512, a 500,000-bit budget per bank, a retirement sample of 64, and one BLAS
+thread.
+
+| Prospects per bank | Train accuracy | Validation accuracy | Train count CE | Validation count CE | Published widths, head last | Training wall time |
+| ---: | ---: | ---: | ---: | ---: | :--- | ---: |
+| 64 | 90.68% | 89.58% | 0.83357 | 0.85339 | [44, 106] | 33.5 s |
+| 256 | 94.10% | 93.28% | 0.49169 | 0.51170 | [102, 257] | 85.3 s |
+| 1,024 | 94.59% | 93.40% | 0.30266 | 0.33291 | [120, 753] | 257.2 s |
+
+Increasing the pool from 64 to 256 improved validation accuracy by 3.70
+percentage points. Increasing it from 256 to 1,024 added 0.12 points
+on the same seed.
+
+## Linear structural complexity regularization
+
+UD-LCL can price a published module at `--module-penalty PRICE`, with the
+same price at every bank. For each example the task gain is reduced by the
+price on admission, increased by it on retirement, and kept unchanged
+for a same-width refinement. Those adjusted gains enter RMS normalization
+before updating readiness. Admission and retirement both use the inclusive
+readiness threshold in this mode. Bit fitting continues to use task credit.
+
+Epoch evaluation reports ordinary count CE and the regularized objective
+separately. The latter adds the price times the total published width to
+both train and validation count CE. The default price is zero. The legacy
+occupancy offsets were removed from the learner and are documented below
+with the historical benchmarks.
+
+## ZoomNorm placement
+
+ZoomNorm shifts each example's minimum one-vote count to 1 and sets the
+attainable mass to the count range plus 2. CountQuant uses that per-example
+mass to address its LUTs and set its backward probe radius.
+
+The `pre-residual` placement feeds normalized counts to the residual readers
+and adds each bank's votes to the incoming stream. The `pre-all` placement
+also normalizes the classifier reader input. With `post`, the embedding
+projection and each residual addition are followed by ZoomNorm. The result
+feeds both the next reader and the next residual addition.
+
+For pre-norm, the ZoomNorm backward map applies only to the reader branch.
+For post-norm, it applies after combining reader and skip-path utility.
+Each instance uses its forward extrema, splits their credit across ties,
+and returns zero task utility for the incoming mass.
+
+All three placements trained from empty for five MNIST epochs with depth 2,
+128 prospective candidates per bank, seed 42, and zero module penalty.
+The earlier no-ZoomNorm run used the same settings. Widths and cumulative
+events are listed in residual-bank and output-bank order.
+
+| Placement | Train accuracy | Validation accuracy | Train count CE | Validation count CE | Final widths | Commits | Retirements |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| None | 93.41% | 92.42% | 0.6283 | 0.6537 | 77 / 169 | 77 / 188 | 0 / 19 |
+| Pre-norm, residual only | 94.25% | 93.16% | 0.6290 | 0.6523 | 79 / 161 | 79 / 182 | 0 / 21 |
+| Pre-norm, residual and output | 94.50% | 93.56% | 0.5879 | 0.6102 | 48 / 160 | 48 / 170 | 0 / 10 |
+| Post-norm | 93.93% | 92.84% | 0.6515 | 0.6732 | 44 / 148 | 46 / 162 | 2 / 14 |
+
+Pre-norm at both readers had the highest accuracy and lowest count CE,
+with 208 published modules compared with 246 in the baseline. Post-norm
+had the fewest published modules at 192, alongside a smaller accuracy
+gain and higher count CE than the baseline. Each setting used one run.
+
+Canonical UD-LCL uses pre-norm before both residual and classifier readers.
+The skip carries the raw counts and adds each bank's emitted vote vector.
+ZoomNorm removes the incoming mass from the backward dependency, so
+residual admission and retirement task credit use the vote displacement
+alone. The output bank still evaluates exact count CE changes.
+
+Train the canonical model with `python -m experiments.train_unified_lcl
+--depth 2 --population 128 --epochs 5 --module-penalty 0 --destination "$destination"`.
+The earlier placements and their v1 checkpoint formats are historical.
+
+## Exhaustive retirement credit
+
+Each published module receives a retirement readiness update on every
+minibatch. Retirement proposes replacing the module with a null candidate,
+so it adds the module price to the task gain before RMS normalization.
+Refinement still takes precedence when both transitions target the same
+reference. A retired module's votes enter the joint delta only after its
+retirement is selected.
+
+The residual path negates the per-example gains already computed during
+backward credit. The terminal path reuses Boolean receiver activations and
+the cached per-module vote totals for both receiver states. Hard targets
+gather the correct-class vote directly. Soft targets use two matrix
+contractions of the class log-ratio terms. Neither path builds an
+example-by-module-by-class tensor.
+
+Tests compare hard gains exactly and soft gains within floating-point
+rounding against explicit vote deltas. They cover empty banks, classes
+without votes, silent modules, cache refresh on publication, and retirement
+and recycling across two consecutive updates of an 80-module bank.
+
+## Shared terminal credit
+
+The terminal learner now builds one batch-local context from the frozen
+published bank, activations, scores, and targets. For hard targets, the
+context holds the smoothed total and correct-class counts. Admission,
+refinement, and retirement use the same stable count-ratio expression.
+Refinements gather their reference counts from the published context.
+Prospective receiver development reuses the resulting candidate counts,
+and published receiver credit retains the direct FP32 `log1p` formulation.
+Only selected transitions produce aggregate class-vote deltas.
+
+Outgoing hard-target moment accumulation evaluates four utilities per
+example and prospect, for the current vote in a target or rival class.
+It selects those utilities in blocks of up to four classes, then reduces
+the two addresses independently with the original FP32 rounding, scales,
+class order, and minibatch order. Soft-target development keeps the exact
+dense calculation and uses the optimized contraction for retirement.
+
+### Correctness
+
+The hard-target verification fixtures matched structural gains,
+published and prospective receiver wishes, and signed, squared, and
+exponent arrays exactly. Repository tests also compare outgoing bit
+moments against independently computed dense interventions for 3, 11, and
+33 classes. They include mixed linked and unlinked prospects, unchanged
+references, and empty published banks.
+
+Deterministic MNIST replays matched at every minibatch for 216 updates at
+depth 2 and 108 at depth 4. The comparison covered traces, bit and module
+accumulators, reference IDs, structural events, learned parameters, RNG
+states, and final validation scores. Packed and affine scores matched. A
+120-update synthetic soft-target replay also matched its original learner
+state and events, including 56 admissions, 28 retirements, and 46 refinements.
+All 42 repository tests passed.
+
 ## Reproduction and artifacts
 
-From the repository root, choose a fresh output directory. The command below runs the three depths sequentially, so wall times can differ from the concurrent run.
+These commands describe the historical runs before ZoomNorm. Use the corresponding historical implementation to reproduce them. The loop runs the three depths sequentially, so wall times can differ from the concurrent run.
 
 ```sh
 destination=$(mktemp -d artifacts/unified-lcl-step12f-XXXXXXXX)

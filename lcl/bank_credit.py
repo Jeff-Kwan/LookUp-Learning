@@ -1,24 +1,15 @@
-"""Prospective bank credit for terminal scores and residual votes."""
+"""Prospective bit updates and residual vote credit."""
 
 from dataclasses import dataclass
 
 import numpy as np
 
 from .adaptation import (
-    addressed_evidence, complement_moments, receiving_statistics, reduce_moments,
+    addressed_evidence, complement_moments, receiving_statistics,
     step_bit_readiness, unary_visits,
 )
-from .binary_vote import vote_proportion_credit
 from .constructive import CompiledBank
-from .count_loss import candidate_feature_gains, single_vote_gains
-from .count_quant import cq_directional
-
-
-def module_votes(bank, hidden, columns=slice(None)):
-    """Example × selected module × class contribution array."""
-    words = bank.head_matrix[:, columns].T
-    features = hidden[:, columns]
-    return ((words[None, :, :] >> features[:, :, None]) & 1).astype(np.int8)
+from .count_quant import ENTRIES, cq_directional
 
 
 def linear_module_credit(bank, features, utility):
@@ -38,36 +29,10 @@ def linear_reference_gains(utility, candidate_words, candidate_features, referen
     return np.take_along_axis(gains, addresses[..., None], axis=-1)[..., 0]
 
 
-def _head_moments(bank, trace, votes, plus, minus):
-    # Orient toward bit one before orienting toward a flip.
-    head = np.where(votes, -minus, plus).transpose(0, 2, 1).reshape(len(trace.inputs), -1)
-    addressed = np.tile(trace.outputs, (1, bank.classes))
-
-    def group(values, columns):
-        visits = addressed[:, columns, None] == np.arange(2)
-        q = values[:, :, 0]
-        return (np.einsum("bk,bka->ka", q, visits), np.einsum("bk,bka->ka", np.square(q), visits))
-
-    return reduce_moments(head[..., None], group)
-
-
-def terminal_development(bank, trace, active, labels, votes, reference_votes):
-    """Construct the receiver wish and output moments for an isolated candidate."""
-    scores = active[:, None, :] + votes - reference_votes
-    coefficients = bank.cq_output_change.T
-    wish = candidate_feature_gains(scores, trace.outputs, coefficients, labels)
-    # The moment reducer stores FP32 evidence. Round before broadcasting the class arrays.
-    plus, minus = single_vote_gains(scores, labels, dtype=np.float32)
-    return wish, _head_moments(bank, trace, votes, plus, minus)
-
-
 def develop_with_inertia(bank, trace, wish, head_moments, survivors, bit_readiness, *,
                          decay_factor, threshold, directional=False, smooth=False):
     """Develop prospective bits and return telemetry in mixer, receiver, head order."""
-    if bank.binary_vote:
-        utility = vote_proportion_credit(wish, bank.n_inputs)
-        mixing = complement_moments(trace.inputs, utility)
-    elif directional and not smooth:
+    if directional and not smooth:
         plus, minus = cq_directional(bank.receiving, trace.counts, bank.n_inputs, trace.outputs, wish)
         mixing = complement_moments(trace.inputs, plus, minus, bits=bank.mixer)
     else:
@@ -77,10 +42,8 @@ def develop_with_inertia(bank, trace, wish, head_moments, survivors, bit_readine
     edits = dict.fromkeys(("mixer", "receiving", "head"), 0)
     coverage = dict.fromkeys(edits, (0, 0)) if directional else {}
     bits = {}
-    if not bank.binary_vote:
-        entries = bank.receiving_entries
-        moments, visits = receiving_statistics(trace.addresses, wish, entries)
-        families.append(("receiving", bank.receiving, moments, visits, survivors))
+    moments, visits = receiving_statistics(trace.addresses, wish, ENTRIES)
+    families.append(("receiving", bank.receiving, moments, visits, survivors))
     head_visits = np.tile(unary_visits(trace.outputs), (bank.classes, 1))
     families.append(("head", bank.head, head_moments, head_visits, np.tile(survivors, bank.classes)))
 
@@ -123,8 +86,8 @@ class LocalVoteCredit:
     def development(self, trace, wish):
         return wish, complement_moments(trace.outputs, self.utility)
 
-    def retirement_gains(self, sample):
-        gains = -self.gains[:, sample]
+    def retirement_gains(self):
+        gains = -self.gains
         if self.mass_utility is not None:
             gains -= self.mass_utility[:, None]
         return gains

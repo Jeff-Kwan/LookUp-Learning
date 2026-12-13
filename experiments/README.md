@@ -5,7 +5,7 @@ read `data/mnist` by default and accept `--data-dir PATH`.
 
 | Tool | Function |
 | --- | --- |
-| [train_unified_lcl.py](train_unified_lcl.py) | Train UD-LCL, record per-epoch metrics and bank activity, and export packed executables |
+| [train_unified_lcl.py](train_unified_lcl.py) | Train UD-LCL with ZoomNorm before every stream reader and export metrics and packed executables |
 | [probe_unified_lcl.py](probe_unified_lcl.py) | Load a UD-LCL executable and measure residual votes and layer bypass effects |
 | [train_tape_lcl.py](train_tape_lcl.py) | Train DT-LCL, record directional evidence and bank activity, and export packed executables |
 | [profile_unified_lcl.py](profile_unified_lcl.py) | Time real MNIST training steps and identify hot functions in UD-LCL |
@@ -16,9 +16,22 @@ read `data/mnist` by default and accept `--data-dir PATH`.
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.train_unified_lcl \
-  --depth 4 --epochs 5 --destination artifacts/udlcl-example
+  --destination artifacts/udlcl-example
 ```
 
+The UD-LCL trainer defaults to depth 2 and five epochs. Use `--population`
+to set the prospective modules per bank (default 128).
+Use `--bit-decay-factor` to set the fraction of bit inertia retained per
+minibatch (default 0.99).
+Module readiness retention uses `--module-decay-factor`.
+Use `--bit-threshold` and `--module-threshold` to set the accumulator
+thresholds (defaults 0.5 and 1.0).
+Use `--restart` to set the random prospect restart probability per update
+(default 1e-3).
+Use `--module-penalty PRICE` to charge an equal count CE price per published
+module in every bank. The default price is 3e-5. UD-LCL metrics list ordinary count CE, bank widths, and lifecycle
+events alongside the separate `complexity_cost` and train/validation
+`regularized_objective` fields.
 UD-LCL runs sequentially by default. To use concurrent updates, add
 `--workers 2` and set `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1` before
 starting the process. Give each run enough CPU capacity for its update
@@ -30,8 +43,8 @@ lists local output filenames and their reports.
 For DT-LCL, use `--head-exports-only` at depth 2 or 4 to restrict the classifier
 to the bits appended by the intermediate blocks. Add `--seed-intermediate` to
 initialize each intermediate bank with one published module.
-Use `--binary-vote` for strict majority with voting-proportion credit or
-`--smooth-credit` for central-difference credit with CountQuant readers.
+Use `--smooth-credit` for central-difference credit with CountQuant readers.
+Use `--zoom-readers` to pre-normalize the embedding and export readers with ZoomNorm and use smooth credit.
 
 ## UD-LCL inference probe
 
@@ -63,8 +76,8 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.profile_unified_l
   --output artifacts/udlcl-step-profile.json
 ```
 
-The profiler uses the training runner's split, minibatch order, and default
-500,000-bit bank budget. Step wall times exclude dataset loading and minibatch
+The profiler uses the training runner's split, minibatch order, and
+structural options. Step wall times exclude dataset loading and minibatch
 selection. The forward and backward CPU phases cover the published model.
 The remaining phases cover embedding and reader updates, prospective
 development, and publication. With `--workers 2`, these updates overlap and

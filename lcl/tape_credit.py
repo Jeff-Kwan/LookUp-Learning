@@ -5,7 +5,6 @@ from dataclasses import dataclass
 import numpy as np
 
 from .adaptation import ScaledMoments, complement_moments, reduce_moments
-from .binary_vote import binary_vote, vote_proportion_credit
 from .constructive import CompiledBank, CQTrace
 from .count_quant import cq_directional, cq_values
 from .readers import ReaderTrace
@@ -57,13 +56,11 @@ class TapeVoteCredit:
 
     bank: CompiledBank
     features: np.ndarray
-    tables: np.ndarray | None
+    tables: np.ndarray
     exported: ReaderTrace
     wish: np.ndarray
 
     def _read(self, counts, mass):
-        if self.tables is None:
-            return binary_vote(counts, mass)
         return cq_values(self.tables, counts, mass)
 
     def proposals(self, prospective, trace, linked, reference_columns):
@@ -74,18 +71,13 @@ class TapeVoteCredit:
         if (~linked).any():
             base = self._read(u, w + 1).astype(np.int8)
             upper = self._read(u + 1, w + 1).astype(np.int8)
-            admission = (vote_proportion_credit(self.wish, w + 1) if self.tables is None
-                         else self.wish * (upper - base))
+            admission = self.wish * (upper - base)
             words = prospective.head_matrix[:, ~linked]
             votes = trace.outputs[:, ~linked]
             gains[:, ~linked] = _vote_gains(base, upper, a, self.wish, words, votes)
             feature_wish[:, ~linked] = admission @ prospective.cq_output_change[:, ~linked].astype(np.float32)
         if linked.any():
-            if self.tables is None:
-                plus = self.wish * (self._read(u + 1, w).astype(np.int8) - a)
-                minus = self.wish * (a.astype(np.int8) - self._read(u - 1, w))
-            else:
-                plus, minus = cq_directional(self.tables, u, w, a, self.wish)
+            plus, minus = cq_directional(self.tables, u, w, a, self.wish)
             words = self.bank.head_matrix[:, reference_columns]
             refs = self.features[:, reference_columns]
             candidate = prospective.head_matrix[:, linked]
@@ -101,12 +93,8 @@ class TapeVoteCredit:
                 gains_by_reference.append(np.where(active, at_one, at_zero))
                 wishes_by_reference.append(at_one - at_zero)
             gains[:, linked] = np.where(refs, gains_by_reference[1], gains_by_reference[0])
-            if self.tables is None:
-                refinement = vote_proportion_credit(self.wish, w)
-                feature_wish[:, linked] = refinement @ prospective.cq_output_change[:, linked].astype(np.float32)
-            else:
-                feature_wish[:, linked] = np.where(refs, wishes_by_reference[1], wishes_by_reference[0])
-                refinement = (refs, words, plus, minus)
+            feature_wish[:, linked] = np.where(refs, wishes_by_reference[1], wishes_by_reference[0])
+            refinement = (refs, words, plus, minus)
         return gains, (feature_wish, linked, admission, refinement)
 
     def development(self, trace: CQTrace, context):
@@ -119,20 +107,17 @@ class TapeVoteCredit:
             for part, values in zip(parts, (moments.signed, moments.squared, moments.exponent), strict=True):
                 part[:, ~linked] = values.reshape(exports, -1, 2)
         if refinement is not None:
-            if self.tables is None:
-                moments = complement_moments(trace.outputs[:, linked], refinement)
-            else:
-                moments = _reference_moments(trace.outputs[:, linked], *refinement)
+            moments = _reference_moments(trace.outputs[:, linked], *refinement)
             for part, values in zip(parts, (moments.signed, moments.squared, moments.exponent), strict=True):
                 part[:, linked] = values.reshape(exports, -1, 2)
         return feature_wish, ScaledMoments(*(part.reshape(-1, 2) for part in parts))
 
-    def retirement_gains(self, sample):
+    def retirement_gains(self):
         u, w = self.exported.counts, self.exported.mass
         base = self._read(u, w - 1)
         lower = self._read(u - 1, w - 1)
         return _vote_gains(base, lower, self.exported.outputs, self.wish,
-                           self.bank.head_matrix[:, sample], self.features[:, sample])
+                           self.bank.head_matrix, self.features)
 
     def joint_gain(self, delta, width_delta):
         after = self._read(self.exported.counts + delta, self.exported.mass + width_delta)

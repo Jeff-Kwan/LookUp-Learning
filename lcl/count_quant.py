@@ -10,17 +10,23 @@ ENTRIES = 16
 
 def cq_indices(counts, mass, entries):
     """Return the unclipped address, including the exact upper endpoint."""
-    if mass < 1 or entries < 1:
+    batched = isinstance(mass, np.ndarray)
+    if (np.any(mass < 1) if batched else mass < 1) or entries < 1:
         raise ValueError("CQLUT requires positive mass and resolution")
     limit = np.iinfo(np.int64).max
-    wide = counts.astype(np.int64 if mass * entries <= limit else object, copy=False)
+    largest = int(mass.max(initial=0)) if batched else mass
+    wide = counts.astype(np.int64 if largest * entries <= limit else object, copy=False)
+    if batched:
+        mass = mass[..., None].astype(wide.dtype, copy=False)
     return ((wide * entries) // mass).astype(np.intp, copy=False)
 
 
 def cq_read(tables, counts, mass):
     """Trace an attainable count, including the unclipped address for diagnostics."""
     entries = tables.shape[1]
-    if not mass:
+    if isinstance(mass, np.ndarray):
+        indices = cq_indices(counts, mass, entries)
+    elif not mass:
         indices = np.zeros(counts.shape, dtype=np.intp)
     elif _can_lookup(counts, mass):
         indices = _count_addresses(mass, entries)[0][counts]
@@ -55,10 +61,13 @@ def cq_directional(tables, counts, mass, outputs, wish):
 
 
 def _surrogate_addresses(counts, mass, entries):
-    denominator = 100 * mass
     limit = np.iinfo(np.int64).max
-    scaled = counts.astype(np.int64 if 101 * mass * entries <= limit else object,
+    largest = int(mass.max(initial=0)) if isinstance(mass, np.ndarray) else mass
+    scaled = counts.astype(np.int64 if 101 * largest * entries <= limit else object,
                            copy=False) * 100
+    if isinstance(mass, np.ndarray):
+        mass = mass[..., None].astype(scaled.dtype, copy=False)
+    denominator = 100 * mass
 
     def address(shifted):
         # Keep fractional counts through quantization, clipping to the endpoint bins.
@@ -88,11 +97,12 @@ def cq_surrogate(tables, counts, mass):
     """Central difference with radius 1% of the attainable count mass."""
     entries = tables.shape[1]
     rows = np.arange(tables.shape[0])
-    if 0 < entries <= ENTRIES and _can_lookup(counts, mass):
+    if not isinstance(mass, np.ndarray) and 0 < entries <= ENTRIES and _can_lookup(counts, mass):
         _, pairs = _count_addresses(mass, entries)
         differences = tables[:, :, None].astype(np.int8) - tables[:, None, :]
         difference = differences.reshape(len(tables), entries * entries)[rows, pairs[counts]]
     else:
         upper, lower = _surrogate_addresses(counts, mass, entries)
         difference = tables[rows, upper].astype(np.int8) - tables[rows, lower]
-    return difference * np.float32(50 / mass), difference
+    scale = (np.float32(50) / mass.astype(np.float32))[..., None] if isinstance(mass, np.ndarray) else np.float32(50 / mass)
+    return difference * scale, difference

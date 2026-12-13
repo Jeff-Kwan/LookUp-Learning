@@ -10,9 +10,10 @@ import numpy as np
 
 from lcl.adaptation import complement_moments, receiving_statistics
 from lcl.constructive import CompiledBank, initialize
-from lcl.count_loss import candidate_feature_gains, objective_gains, single_vote_gains
+from lcl.count_loss import objective_gains
 from lcl.bank_credit import LocalVoteCredit
-from lcl.plasticity import Plasticity, PlasticityConfig
+from lcl.terminal_credit import TerminalCredit, module_votes
+from lcl.plasticity import Established, Plasticity, PlasticityConfig
 from lcl.readers import Reader
 from lcl.unified import UnifiedPlasticity, UnifiedProgram
 
@@ -54,20 +55,68 @@ class UnifiedTests(unittest.TestCase):
             np.testing.assert_array_equal(snapshot.scores(x), exported.scores(x))
         self.assertEqual(published.program, replace(original, modules=(original.modules[2], incoming)))
 
-    def test_terminal_feature_gain_and_fp32_vote_gains_match_full_calculation(self):
+    def test_terminal_proposals_and_development_match_dense_interventions(self):
         rng = np.random.default_rng(68)
-        features = rng.integers(2, size=(17, 8), dtype=np.uint8)
-        coefficients = rng.integers(-1, 2, size=(8, 4), dtype=np.int8)
-        scores = rng.integers(1, 50, size=(17, 8, 4), dtype=np.int64)
-        labels = rng.integers(4, size=17)
-        off = scores - features[..., None] * coefficients
-        for targets in (labels, np.eye(4)[labels] * .8 + .05):
-            np.testing.assert_array_equal(candidate_feature_gains(scores, features, coefficients, targets),
-                                          objective_gains(off, off + coefficients, targets))
-            expected = single_vote_gains(scores, targets)
-            rounded = single_vote_gains(scores, targets, dtype=np.float32)
-            for actual, reference in zip(rounded, expected, strict=True):
-                np.testing.assert_array_equal(actual, reference.astype(np.float32))
+        inputs = rng.integers(2, size=(19, 5), dtype=np.uint8)
+        for classes in (3, 11, 33):
+            candidate_program = initialize(5, classes, 7, 6)
+            bank = CompiledBank(candidate_program)
+            trace = bank.cq_trace(inputs)
+            votes = module_votes(bank, trace.outputs)
+            for width in (0, 5):
+                published = CompiledBank(replace(candidate_program, modules=candidate_program.modules[:width]))
+                read = published.cq_trace(inputs)
+                scores = published.readout(read.outputs)
+                linked = np.zeros(bank.width, dtype=bool)
+                refs = np.array([0, 3]) if width else np.empty(0, dtype=int)
+                delta = votes.copy()
+                if width:
+                    linked[[0, 4]] = True
+                    delta[:, linked] -= module_votes(published, read.outputs, refs)
+                before = np.broadcast_to(scores[:, None, :], delta.shape)
+                revised = before + delta
+                shifts = bank.cq_output_change.T
+                off = revised - trace.outputs[..., None] * shifts
+                labels = rng.integers(classes, size=len(inputs))
+                for targets in (labels, rng.dirichlet(np.ones(classes), size=len(inputs))):
+                    with self.subTest(classes=classes, width=width, hard=targets.ndim == 1):
+                        credit = TerminalCredit(published, read.outputs, scores, targets)
+                        gains, state = credit.proposals(bank, trace, linked, refs)
+                        np.testing.assert_array_equal(gains, objective_gains(before, revised, targets))
+                        if width:
+                            np.testing.assert_array_equal(gains[:, 0], 0)
+                        wish, moments = credit.development(bank, trace, state)
+                        np.testing.assert_array_equal(wish, objective_gains(off, off + shifts, targets))
+                        raw = np.empty((len(inputs), classes, bank.width), dtype=np.float32)
+                        for c in range(classes):
+                            flipped = revised.copy()
+                            direction = 1 - 2 * votes[:, :, c]
+                            flipped[:, :, c] += direction
+                            raw[:, c] = direction * objective_gains(revised, flipped, targets)
+                        raw = raw.astype(np.float64)
+                        for exponent in range(2):
+                            groups = trace.outputs[:, None, :] == exponent
+                            expected = (raw * groups).sum(axis=0).ravel()
+                            square = (raw**2 * groups).sum(axis=0).ravel()
+                            units = moments.exponent[:, exponent]
+                            np.testing.assert_allclose(np.ldexp(moments.signed[:, exponent].astype(float), units),
+                                                       expected, rtol=1e-6, atol=2e-7)
+                            np.testing.assert_allclose(np.ldexp(moments.squared[:, exponent].astype(float), 2 * units),
+                                                       square, rtol=1e-6, atol=1e-10)
+
+    def test_bit_retention_decays_unvisited_entries(self):
+        learner = UnifiedPlasticity(2, 2, 1, width=2)
+        learner.embedding_readiness.fill(.25)
+        learner.reader_readiness[0].fill(.25)
+        inputs = np.array([[0, 1], [0, 1]], dtype=np.uint8)
+        wish = np.zeros((2, 2), dtype=np.float32)
+        self.assertEqual(learner._learn_embedding(inputs, wish), 0)
+        np.testing.assert_allclose(learner.embedding_readiness, .2475)
+
+        reader = learner.network.readers[0]
+        trace = reader.forward(np.array([[0, 1], [0, 1]]), 2)
+        self.assertEqual(learner._learn_reader(0, trace, wish), 0)
+        np.testing.assert_allclose(learner.reader_readiness[0], .2475)
 
     def test_zero_receiving_utility_preserves_visits(self):
         addresses = np.array([[0, 1], [0, 2], [2, 1]], dtype=np.intp)
@@ -77,8 +126,7 @@ class UnifiedTests(unittest.TestCase):
         np.testing.assert_array_equal(moments.squared, np.zeros((2, 3)))
 
     def test_parallel_updates_match_sequential_events_and_state(self):
-        config = PlasticityConfig(population=7, module_threshold=.45, retirement_budget_bits=3000,
-                                  budget_admission_offset=True)
+        config = PlasticityConfig(population=7, module_threshold=.45, module_penalty=.0001)
         reference = UnifiedPlasticity(17, 3, 4, width=11, config=config)
         rng = np.random.default_rng(17)
         batches = [rng.integers(2, size=(23, 17), dtype=np.uint8) for _ in range(20)]
@@ -151,7 +199,6 @@ class UnifiedTests(unittest.TestCase):
         rng = np.random.default_rng(27)
         x = rng.integers(2, size=(17, 10), dtype=np.uint8)
         self.assertEqual(learner.network.embedding.bits.shape, (8, 10, 2))
-        self.assertEqual(learner.network.masses, (10,))
         self.assertEqual(len(learner.layers), 1)
         self.assertEqual(learner.layers[0].program().n_inputs, 8)
         from lcl.plasticity import Established
@@ -162,6 +209,8 @@ class UnifiedTests(unittest.TestCase):
         bits[:] = 0
         bits[:, :6] = 1
         bits[:, 0, 1] = 0
+        bits[-2, 5] = 0
+        bits[-1, 6] = 1
         learner.network.refresh_embedding()
         module = initialize(8, 3, 1, 1).modules[0]
         module = replace(module, receiver=replace(module.receiver, mixer=2 | (3 << 2) | (3 << 4) | (3 << 6)),
@@ -195,18 +244,19 @@ class UnifiedTests(unittest.TestCase):
             if not width:
                 bank = replace(bank, modules=())
             network.banks[i] = CompiledBank(bank)
-        network.refresh_masses()
         x = rng.integers(2, size=(25, 19), dtype=np.uint8)
         trace = network.forward(x)
         np.testing.assert_array_equal(network.forward(x, packed=True).scores, trace.scores)
-        self.assertEqual(network.masses, (19, 22, 22, 27))
         for i, example in enumerate(x):
             stream = [sum(int(row[j, bit]) for j, bit in enumerate(example)) for row in network.embedding.bits]
             for l, reader in enumerate(trace.readers):
-                np.testing.assert_array_equal(reader.counts[i], stream)
+                counts = [value - min(stream) + 1 for value in stream]
+                mass = max(stream) - min(stream) + 2
+                np.testing.assert_array_equal(reader.counts[i], counts)
+                self.assertEqual(reader.mass[i], mass)
                 bank = network.banks[l]
-                read = [int(t[min(15, 16 * count // reader.mass)])
-                        for t, count in zip(network.readers[l].tables, stream, strict=True)]
+                read = [int(t[min(15, 16 * count // mass)])
+                        for t, count in zip(network.readers[l].tables, counts, strict=True)]
                 hidden = []
                 for mix, table in zip(bank.mixer, bank.receiving, strict=True):
                     count = sum(int(mix[j, bit]) for j, bit in enumerate(read))
@@ -225,7 +275,6 @@ class UnifiedTests(unittest.TestCase):
         network = learner.network
         for i in range(4):
             network.banks[i] = CompiledBank(initialize(9, 9 if i < 3 else 3, 5, i + 3))
-        network.refresh_masses()
         rng = np.random.default_rng(2)
         x = rng.integers(2, size=(18, 17), dtype=np.uint8)
         y = rng.integers(3, size=18)
@@ -254,22 +303,143 @@ class UnifiedTests(unittest.TestCase):
                 wishes.append(losses[0] - losses[1])
                 current[i] = trace.head_receiver.outputs[n, i]
             q = mixer(head, trace.head_receiver, wishes, n)
-            direct, mass_credit = np.zeros(9), 0.
+            direct = np.zeros(9)
             for i in reversed(range(len(network.banks))):
                 read = trace.readers[i]
-                branch = [scalar_cq(wish, int(u), table, read.mass) for wish, u, table in
-                          zip(q, read.counts[n], network.readers[i].tables, strict=True)]
-                direct += branch
-                mass_credit -= sum(g * int(c) for g, c in zip(branch, read.counts[n], strict=True)) / read.mass
+                mass = int(read.mass[n])
+                counts = read.counts[n]
+                branch = np.array([scalar_cq(wish, int(u), table, mass) for wish, u, table in
+                                   zip(q, counts, network.readers[i].tables, strict=True)])
+                mass_credit = -sum(branch * counts) / mass
+                minima, maxima = counts == 1, counts == mass - 1
+                lo_share = (sum(branch) + mass_credit) / sum(minima)
+                hi_share = mass_credit / sum(maxima)
+                direct += branch - lo_share * minima + hi_share * maxima
                 if not i:
                     np.testing.assert_allclose(embedding[n], direct, atol=1e-7)
                     break
                 np.testing.assert_allclose(local[i - 1].utility[n], direct, atol=1e-7)
-                np.testing.assert_allclose(local[i - 1].mass_utility[n], mass_credit, atol=1e-7)
+                self.assertIsNone(local[i - 1].mass_utility)
                 bank = network.banks[i - 1]
                 wishes = [sum(g * (int(w >> 1) - int(w & 1)) for g, w in zip(direct, words, strict=True))
                           for words in bank.head_matrix.T]
                 q = mixer(bank, trace.receivers[i - 1], wishes, n)
+
+    def test_structural_price_is_applied_before_rms(self):
+        gains = np.array([[.375, .375, .375], [-.125, -.125, -.125], [.125, .125, .125]],
+                         dtype=np.float32)
+        previous = np.array([.5, -.5, 0.], dtype=np.float32)
+        delta = np.array([1, 0, -1])
+        for price in (0., .125):
+            cfg = PlasticityConfig(module_penalty=price, module_decay_factor=.75)
+            adjusted = gains - price * delta.astype(np.float32)
+            expected = .75 * previous + adjusted.mean(axis=0) / np.sqrt(np.square(adjusted).mean(axis=0))
+            actual = cfg.observe_readiness(previous, gains, module_delta=delta)
+            np.testing.assert_array_equal(actual, expected)
+            self.assertEqual(actual.dtype, gains.dtype)
+
+        zeros = np.zeros_like(gains)
+        for price in (0., .125, 1e-200, 1e200):
+            cfg = PlasticityConfig(module_penalty=price)
+            actual = cfg.observe_readiness(np.zeros_like(previous), zeros, module_delta=delta)
+            np.testing.assert_array_equal(actual, [-1, 0, 1] if price else [0, 0, 0])
+
+    def test_module_price_gates_admission_retirement_and_refinement(self):
+        cfg = PlasticityConfig(population=2, module_penalty=.25, module_decay_factor=1.,
+                               module_threshold=1., restart=0, reflected_replacement=False)
+        layer = Plasticity(4, 3, cfg)
+        x = np.ones((4, 4), dtype=np.uint8)
+        utility = np.zeros((len(x), 3), dtype=np.float32)
+        # A constant task gain of .125 cannot justify adding a module costing .25.
+        def step():
+            bank = CompiledBank(layer.program())
+            features = bank.cq_trace(x).outputs
+            published_gains = np.zeros_like(features, dtype=np.float32)
+            local = LocalVoteCredit(bank, features, utility, published_gains,
+                                    np.full(len(x), .125, dtype=np.float32))
+            scores = bank.readout(features)
+            return layer.step(x, scores, local_credit=local)
+
+        event = step()
+        np.testing.assert_array_equal(event.on_signal, [-1., -1.])
+        self.assertFalse(event.added)
+
+        reference, = layer.prospective.export_modules([0])
+        layer.active.append(Established(reference, 0, 0., 0))
+        layer.references[0] = 0
+        layer.next_identity = 1
+        layer.readiness[0] = 1.
+        event = step()
+        self.assertEqual(len(event.refinements), 1)
+        self.assertFalse(event.removed)  # A refinement still protects its reference.
+        np.testing.assert_array_equal(event.off_signal, [1.])
+
+        event = step()
+        self.assertEqual(len(event.removed), 1)
+        self.assertEqual(event.recycled, 1)
+
+    def test_terminal_retirement_gains_match_explicit_vote_deltas(self):
+        rng = np.random.default_rng(31)
+        program = initialize(5, 7, 91, 17)
+        modules = tuple(replace(m, outputs=(0,) * 7 if i % 4 == 0 else (0, *m.outputs[1:]))
+                        for i, m in enumerate(program.modules))
+        bank = CompiledBank(program)
+        # Warm the cache before publication changes the output words and width.
+        bank.cq_vote_totals
+        for published in (bank, bank.republish(modules), bank.republish(())):
+            hidden = rng.integers(2, size=(17, published.width), dtype=np.uint8)
+            scores = published.readout(hidden)
+            delta = -module_votes(published, hidden)
+            before = np.broadcast_to(scores[:, None, :], delta.shape)
+            revised = before + delta
+            hard = rng.integers(7, size=len(hidden))
+            hard[0] = 0
+            soft = rng.dirichlet(np.ones(7), size=len(hidden))
+            np.testing.assert_array_equal(TerminalCredit(published, hidden, scores, hard).retirement_gains(),
+                                          objective_gains(before, revised, hard))
+            np.testing.assert_allclose(TerminalCredit(published, hidden, scores, soft).retirement_gains(),
+                                       objective_gains(before, revised, soft), atol=1e-15)
+
+    def test_exhaustive_readiness_and_recycling_above_old_sample_size(self):
+        cfg = PlasticityConfig(population=2, module_penalty=.25, module_decay_factor=.5,
+                               module_threshold=1.5, restart=0, reflected_replacement=False)
+        layer = Plasticity(4, 3, cfg)
+        modules = initialize(4, 3, 80, 29).modules
+        selected = (1, 75)
+        layer.active = [Established(m, 0, 1.25 if i in selected else .25, i)
+                        for i, m in enumerate(modules)]
+        layer.next_identity = len(modules)
+        x = np.ones((4, 4), dtype=np.uint8)
+
+        def step():
+            bank = CompiledBank(layer.program())
+            features = bank.cq_trace(x).outputs
+            scores = bank.readout(features)
+            credit = LocalVoteCredit(bank, features, np.zeros_like(scores, dtype=np.float32),
+                                     np.zeros_like(features, dtype=np.float32))
+            return layer.step(x, scores, local_credit=credit), bank, features
+
+        event, bank, features = step()
+        expected = np.full(80, 1.125)
+        expected[list(selected)] = 1.625
+        np.testing.assert_array_equal(event.off_signal, expected)
+        np.testing.assert_array_equal(np.flatnonzero(event.retired), selected)
+        np.testing.assert_array_equal(event.delta, -bank.readout(features, list(selected)))
+        self.assertEqual(event.removed, tuple(modules[i] for i in selected))
+        self.assertEqual(event.recycled, 2)
+        self.assertEqual(len(layer.active), 78)
+        np.testing.assert_array_equal([entry.readiness for entry in layer.active], np.full(78, 1.125))
+
+        event, bank, features = step()
+        np.testing.assert_array_equal(event.off_signal, np.full(78, 1.5625))
+        np.testing.assert_array_equal(event.delta, -bank.readout(features))
+        self.assertEqual(len(layer.active), 0)
+        self.assertEqual(layer.retirement_fates()["retired"], 80)
+
+    def test_module_price_rejects_invalid_values(self):
+        for price in (-.125, np.inf, np.nan):
+            with self.assertRaisesRegex(ValueError, "finite and nonnegative"):
+                PlasticityConfig(module_penalty=price)
 
     def test_mass_credit_commits_and_retires_without_count_credit(self):
         cfg = PlasticityConfig(population=1, restart=0, reflected_replacement=False,

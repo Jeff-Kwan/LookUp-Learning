@@ -6,7 +6,6 @@ import unittest
 import numpy as np
 
 from lcl.adaptation import complement_moments
-from lcl.binary_vote import binary_vote, vote_proportion_credit
 from lcl.constructive import CompiledBank, initialize
 from lcl.count_quant import cq_directional
 from lcl.plasticity import Established, Plasticity, PlasticityConfig
@@ -27,40 +26,26 @@ def scalar_votes(words, features):
 
 
 class TapeTests(unittest.TestCase):
-    def test_binary_vote_ties_empty_and_complementary_vote_credit(self):
-        for mass in range(9):
-            counts = np.arange(mass + 1)
-            wishes = np.linspace(-2, 3, len(counts), dtype=np.float32)
-            np.testing.assert_array_equal(binary_vote(counts, mass), counts > mass - counts)
-            expected = [(w * ((a + 1) / mass - a / mass) if mass else 0)
-                        for a, w in zip(counts, wishes, strict=True)]
-            np.testing.assert_allclose(vote_proportion_credit(wishes, mass), expected, atol=1e-7)
-
-    def test_binary_vote_tape_training_and_packed_round_trip(self):
-        config = PlasticityConfig(population=8, bit_threshold=.1, module_threshold=.15)
-        learner = TapePlasticity(17, 3, 2, width=12, growth=6, config=config, binary_vote=True)
-        baseline = TapePlasticity(17, 3, 2, width=12, growth=6, config=config)
+    def test_zoom_normalizes_tape_readers_and_round_trips(self):
+        learner = TapePlasticity(19, 3, 2, width=12, growth=6, zoom_readers=True,
+                                 config=PlasticityConfig(population=8))
         network = learner.network
-        self.assertEqual(network.readers, [])
-        for binary_layer, cq_layer in zip(learner.layers, baseline.layers, strict=True):
-            np.testing.assert_array_equal(binary_layer.prospective.mixer, cq_layer.prospective.mixer)
-            np.testing.assert_array_equal(binary_layer.prospective.head, cq_layer.prospective.head)
-        rng = np.random.default_rng(37)
-        x = rng.integers(2, size=(53, 17), dtype=np.uint8)
-        y = x[:, :2].sum(axis=1).astype(int)
-        initial = network.forward(x)
-        np.testing.assert_array_equal(initial.exports[0].outputs, 0)
-        for _ in range(8):
-            events, _, _, _ = learner.step(x, y)
-            self.assertTrue(all(event.changed_entries[1] == 0 for event in events))
-        self.assertGreater(network.banks[-1].program.width, 0)
-        self.assertTrue(all(m.receiver.activation is None for b in network.banks for m in b.program.modules))
-        packed = TapeProgram.from_payload(network.payload())
-        trace = network.forward(x)
-        np.testing.assert_array_equal(trace.embedding.outputs, trace.embedding.counts > x.shape[1] // 2)
-        np.testing.assert_array_equal(trace.head.outputs, trace.head.counts > trace.tape.shape[1] // 2)
-        np.testing.assert_array_equal(packed.forward(x, packed=True).tape, trace.tape)
-        np.testing.assert_array_equal(packed.forward(x, packed=True).scores, trace.scores)
+        inputs = np.random.default_rng(37).integers(2, size=(25, 19), dtype=np.uint8)
+        labels = np.arange(len(inputs)) % 3
+        trace = network.forward(inputs)
+        raw = network.embedding_projection(inputs)
+        np.testing.assert_array_equal(trace.embedding.counts, raw - raw.min(axis=1, keepdims=True) + 1)
+        np.testing.assert_array_equal(trace.embedding.mass, np.ptp(raw, axis=1) + 2)
+        np.testing.assert_array_equal(trace.exports[0].counts, np.ones_like(trace.exports[0].counts))
+        np.testing.assert_array_equal(trace.exports[0].mass, np.full(len(inputs), 2))
+        local, _, _ = learner.backward(trace, labels)
+        self.assertIsNone(local[0].mass_utility)
+        for _ in range(4):
+            learner.step(inputs, labels)
+        trace = network.forward(inputs)
+        packed = TapeProgram.from_payload(network.payload()).forward(inputs, packed=True)
+        np.testing.assert_array_equal(packed.tape, trace.tape)
+        np.testing.assert_array_equal(packed.scores, trace.scores)
 
     def test_directional_wishes_and_moments_against_all_local_bit_interventions(self):
         rng = np.random.default_rng(672)
@@ -151,11 +136,9 @@ class TapeTests(unittest.TestCase):
                 np.testing.assert_allclose(np.ldexp(moments.squared.astype(float), 2 * moments.exponent),
                                            expected_sq, atol=2e-6, rtol=2e-6)
                 if width:
-                    sample = np.arange(width)[::-1]
-                    gains = local.retirement_gains(sample)
+                    gains = local.retirement_gains()
                     for n, i in np.ndindex(len(x), width):
-                        slot = sample[i]
-                        votes = scalar_votes(bank.head_matrix[:, slot], [old[n, slot]] * 5)
+                        votes = scalar_votes(bank.head_matrix[:, i], [old[n, i]] * 5)
                         after = read(tables, u[n] - votes, width - 1)
                         self.assertAlmostEqual(gains[n, i], q[n] @ (after - trace.outputs[n]), delta=1e-6)
                 else:

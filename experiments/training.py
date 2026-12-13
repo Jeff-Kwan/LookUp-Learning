@@ -1,5 +1,6 @@
 """Shared command-line settings, evaluation, and telemetry for training runners."""
 
+from argparse import ArgumentTypeError
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
@@ -11,18 +12,29 @@ from lcl.count_loss import metrics
 from .epoch_data import BATCH, DEFAULT_DATA_DIR
 
 
-def add_training_arguments(parser, destination):
-    parser.add_argument("--depth", type=int, choices=(1, 2, 4), required=True)
+def _nonnegative_price(value):
+    price = float(value)
+    if not np.isfinite(price) or price < 0:
+        raise ArgumentTypeError("module penalty must be finite and nonnegative")
+    return price
+
+
+def add_module_penalty_argument(parser, *, default):
+    parser.add_argument("--module-penalty", type=_nonnegative_price, default=default,
+                        help="count CE price per published module (default: %(default)s)")
+
+
+def add_training_arguments(parser, destination, *, depth=None):
+    parser.add_argument("--depth", type=int, choices=(1, 2, 4), default=depth, required=depth is None)
     parser.add_argument("--epochs", type=int, default=5)
-    parser.add_argument("--budget", type=int, default=500_000, help="per-bank logical bits; 0 disables")
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--destination", type=Path, default=Path(destination))
 
 
 def parse_training_args(parser):
     args = parser.parse_args()
-    if args.epochs < 1 or args.budget < 0:
-        parser.error("epochs must be positive and budget nonnegative")
+    if args.epochs < 1:
+        parser.error("epochs must be positive")
     return args
 
 

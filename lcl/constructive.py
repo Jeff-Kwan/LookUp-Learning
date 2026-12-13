@@ -7,7 +7,6 @@ from random import Random
 
 import numpy as np
 
-from .binary_vote import binary_vote
 from .count_quant import ENTRIES, cq_read, cq_surrogate
 from .kernels import PackedUnaryCount, _bit_array, pack_words, unary_counts, unpack_words
 
@@ -15,7 +14,7 @@ from .kernels import PackedUnaryCount, _bit_array, pack_words, unary_counts, unp
 @dataclass(frozen=True)
 class Receiver:
     mixer: int
-    activation: int | None
+    activation: int
 
 
 @dataclass(frozen=True)
@@ -33,11 +32,6 @@ class BankProgram:
     n_inputs: int
     classes: int
     modules: tuple[Module, ...] = ()
-    binary_vote: bool = False
-
-    @property
-    def receiving_entries(self):
-        return 0 if self.binary_vote else ENTRIES
 
     def __post_init__(self):
         if (type(self.n_inputs) is not int or type(self.classes) is not int
@@ -46,9 +40,8 @@ class BankProgram:
         for module in self.modules:
             if (not isinstance(module, Module) or not isinstance(module.receiver, Receiver)
                     or not 0 <= module.receiver.mixer < (1 << (2 * self.n_inputs))
-                    or (module.receiver.activation is not None if self.binary_vote else
-                        not isinstance(module.receiver.activation, int)
-                        or not 0 <= module.receiver.activation < (1 << ENTRIES))
+                    or not isinstance(module.receiver.activation, int)
+                    or not 0 <= module.receiver.activation < (1 << ENTRIES)
                     or len(module.outputs) != self.classes
                     or any(type(word) is not int or not 0 <= word < 4 for word in module.outputs)):
                 raise ValueError("invalid constructive bank module")
@@ -62,17 +55,17 @@ class BankProgram:
         # Preserve the nested bank encoding of existing UD-LCL executables.
         return {"format": "lcl-shallow-v2", "n_inputs": self.n_inputs, "classes": self.classes,
                 "modules": [[m.receiver.mixer, m.receiver.activation, *m.outputs] for m in self.modules],
-                "trainable": [[True, not self.binary_vote] for m in self.modules],
-                "receiving_entries": self.receiving_entries}
+                "trainable": [[True, True] for _ in self.modules],
+                "receiving_entries": ENTRIES}
 
     @classmethod
     def from_payload(cls, data):
         entries = data.get("receiving_entries")
-        if data["format"] != "lcl-shallow-v2" or entries not in (0, ENTRIES):
+        if data["format"] != "lcl-shallow-v2" or entries != ENTRIES:
             raise ValueError("unknown constructive bank encoding")
         modules = tuple(Module(Receiver(mixer, table), tuple(outputs))
                         for mixer, table, *outputs in data["modules"])
-        return cls(data["n_inputs"], data["classes"], modules, binary_vote=entries == 0)
+        return cls(data["n_inputs"], data["classes"], modules)
 
 
 def _check_intervention_width(classes, width):
@@ -80,25 +73,25 @@ def _check_intervention_width(classes, width):
         raise OverflowError("class-score intervention products must fit int64")
 
 
-def initialize(n_inputs, classes, width, seed, *, binary_vote=False):
+def initialize(n_inputs, classes, width, seed):
     """Draw the ordinary random unary mixers and midpoint receivers."""
     if type(width) is not int or width < 1:
         raise ValueError("prospective width must be positive")
     mixer_rng = Random(f"dense mixer {seed}")
     output_rng = Random(f"dense unary head {seed}")
-    midpoint = None if binary_vote else (1 << ENTRIES) - (1 << (ENTRIES // 2))
+    midpoint = (1 << ENTRIES) - (1 << (ENTRIES // 2))
     outputs = [tuple(output_rng.getrandbits(2) for _ in range(width)) for _ in range(classes)]
     modules = tuple(Module(Receiver(mixer_rng.getrandbits(2 * n_inputs), midpoint), words)
                     for words in zip(*outputs, strict=True))
-    return BankProgram(n_inputs, classes, modules, binary_vote=binary_vote)
+    return BankProgram(n_inputs, classes, modules)
 
 
 @dataclass(frozen=True)
 class CQTrace:
     inputs: np.ndarray
     counts: np.ndarray
-    indices: np.ndarray | None
-    addresses: np.ndarray | None
+    indices: np.ndarray
+    addresses: np.ndarray
     outputs: np.ndarray
 
 
@@ -107,15 +100,13 @@ class CompiledBank:
 
     _DERIVED = {
         "mixer": ("cq_weights", "cq_abs_weights", "cq_packed_mixer"),
-        "head": ("head_matrix", "cq_output_change", "cq_readout_affine", "cq_packed_readout"),
+        "head": ("head_matrix", "cq_output_change", "cq_vote_totals", "cq_readout_affine", "cq_packed_readout"),
         "receiving": (),
     }
 
     def __init__(self, program):
         self.n_inputs = program.n_inputs
         self.classes = program.classes
-        self.binary_vote = program.binary_vote
-        self.receiving_entries = program.receiving_entries
         self._published_modules = program.modules
         self.program = program
         self._set_parameters(self._decode(program.modules))
@@ -128,8 +119,7 @@ class CompiledBank:
         """Decode only the modules entering this array snapshot."""
         width = len(modules)
         mixer = unpack_words([m.receiver.mixer for m in modules], 2 * self.n_inputs)
-        receiving = (np.empty((width, 0), dtype=np.uint8) if self.binary_vote else
-                     unpack_words([m.receiver.activation for m in modules], self.receiving_entries))
+        receiving = unpack_words([m.receiver.activation for m in modules], ENTRIES)
         words = np.array([m.outputs for m in modules], dtype=np.uint8).reshape(width, self.classes).T
         head = np.stack((words & 1, words >> 1), axis=-1).reshape(-1, 2)
         return dict(mixer=mixer.reshape(width, self.n_inputs, 2), receiving=receiving, head=head)
@@ -146,14 +136,14 @@ class CompiledBank:
         modules = self._published_modules
         if modules is None:
             modules = self.export_modules(np.arange(self.width))
-        return BankProgram(self.n_inputs, self.classes, modules, self.binary_vote)
+        return BankProgram(self.n_inputs, self.classes, modules)
 
     def export_modules(self, slots):
         """Snapshot selected prospects for publication, refinement, or export."""
         if not len(slots):
             return ()
         mixers = pack_words(self.mixer[slots].reshape(len(slots), 2 * self.n_inputs))
-        tables = (None,) * len(slots) if self.binary_vote else pack_words(self.receiving[slots])
+        tables = pack_words(self.receiving[slots])
         outputs = self.head_matrix[:, slots].T.tolist()
         return tuple(Module(Receiver(mixer, table), tuple(words))
                      for mixer, table, words in zip(mixers, tables, outputs, strict=True))
@@ -169,8 +159,6 @@ class CompiledBank:
             slots = list(replacements)
             incoming = self._decode(tuple(replacements.values()))
             for name, bits in incoming.items():
-                if name == "receiving" and self.binary_vote:
-                    continue
                 if name not in arrays:
                     arrays[name] = getattr(self, name).copy()
                 if name == "head":
@@ -194,7 +182,7 @@ class CompiledBank:
             head = np.take(self.head.reshape(self.classes, self.width, 2), indices, axis=1)
         else:
             mixer = np.empty((len(modules), self.n_inputs, 2), dtype=np.uint8)
-            receiving = np.empty((len(modules), self.receiving_entries), dtype=np.uint8)
+            receiving = np.empty((len(modules), ENTRIES), dtype=np.uint8)
             head = np.empty((self.classes, len(modules), 2), dtype=np.uint8)
         if len(new):
             incoming = self._decode(tuple(modules[i] for i in new))
@@ -227,6 +215,12 @@ class CompiledBank:
         return (self.head_matrix >> 1).astype(np.int8) - (self.head_matrix & 1).astype(np.int8)
 
     @cached_property
+    def cq_vote_totals(self):
+        """Total output votes at receiver state zero and their change at state one."""
+        zero, one = self.head.reshape(self.classes, self.width, 2).sum(axis=0, dtype=np.int64).T
+        return zero, one - zero
+
+    @cached_property
     def cq_readout_affine(self):
         weights = self.cq_output_change.astype(np.float32)
         return weights, np.abs(weights), (self.head_matrix & 1).sum(axis=1, dtype=np.int64)
@@ -247,8 +241,6 @@ class CompiledBank:
         else:
             weights, bias = self.cq_weights
             counts = (inputs.astype(np.float32, copy=False) @ weights.T).astype(np.int32) + bias
-        if self.binary_vote:
-            return CQTrace(inputs, counts, None, None, binary_vote(counts, self.n_inputs))
         indices, addresses, outputs = cq_read(self.receiving, counts, self.n_inputs)
         return CQTrace(inputs, counts, indices, addresses, outputs)
 

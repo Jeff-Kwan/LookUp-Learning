@@ -2,6 +2,7 @@
 
 import argparse
 from copy import deepcopy
+from dataclasses import replace
 import cProfile
 from functools import partial
 from itertools import count, islice
@@ -13,12 +14,11 @@ from time import perf_counter, process_time
 
 import numpy as np
 
-from lcl.plasticity import PlasticityConfig
-from lcl.unified import UnifiedPlasticity
+from lcl.unified import DEFAULT_UD_LCL_CONFIG, DEFAULT_UD_LCL_DEPTH, UnifiedPlasticity
 
 from .epoch_data import BATCH, DEFAULT_DATA_DIR, Data
 from .io import write_report
-from .training import update_workers
+from .training import add_module_penalty_argument, update_workers
 
 
 def training_batches(data):
@@ -85,8 +85,9 @@ def profile_calls(learner, batches):
 
 def print_report(report):
     config = report["config"]
+    structure = f"module penalty {config['module_penalty']}"
     print(f"UD-LCL depth {report['depth']} | {report['warmup_steps']} warmup steps | "
-          f"{len(report['steps'])} timed steps | {report['workers']} update workers | budget {config['retirement_budget_bits']} bits per bank")
+          f"{len(report['steps'])} timed steps | {report['workers']} update workers | {structure}")
     print(f"Bank widths (head last) {report['steps'][0]['widths_before']} → {report['steps'][-1]['widths_after']}")
     summary = report["summary"]
     wall = summary["wall_ms"]
@@ -110,8 +111,8 @@ def print_report(report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--depth", type=int, choices=(1, 2, 4), default=4)
-    parser.add_argument("--budget", type=int, default=500_000, help="logical bits per bank; 0 disables")
+    parser.add_argument("--depth", type=int, choices=(1, 2, 4), default=DEFAULT_UD_LCL_DEPTH)
+    add_module_penalty_argument(parser, default=DEFAULT_UD_LCL_CONFIG.module_penalty)
     parser.add_argument("--warmup-steps", type=int, default=120, help="training updates before timing")
     parser.add_argument("--steps", type=int, default=12, help="number of unprofiled timing samples")
     parser.add_argument("--profile-steps", type=int, default=4, help="timed steps to replay with cProfile; 0 disables")
@@ -119,15 +120,15 @@ def main():
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--output", type=Path, help="optional JSON report path")
     args = parser.parse_args()
-    if args.steps < 1 or min(args.warmup_steps, args.budget, args.profile_steps) < 0:
-        parser.error("--steps must be positive and warmup, budget, and profile steps must be nonnegative")
+    if args.steps < 1 or min(args.warmup_steps, args.profile_steps) < 0:
+        parser.error("--steps must be positive and warmup and profile steps must be nonnegative")
     if args.workers < 1:
         parser.error("--workers must be positive")
     if args.profile_steps > args.steps:
         parser.error("--profile-steps cannot exceed --steps")
 
     data = Data(args.data_dir)
-    config = PlasticityConfig(retirement_budget_bits=args.budget or None, budget_admission_offset=bool(args.budget))
+    config = replace(DEFAULT_UD_LCL_CONFIG, module_penalty=args.module_penalty)
     learner = UnifiedPlasticity(data.train.shape[1], 10, args.depth, config=config)
     batches = training_batches(data)
     with update_workers(args.workers) as executor:

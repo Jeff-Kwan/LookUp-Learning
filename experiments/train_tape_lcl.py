@@ -56,18 +56,17 @@ def _fit_epoch(learner, data, train, epoch):
     return lifecycle, timing, embedding_flips, counts
 
 
-def run(data, depth, epochs, path, config, *, head_reads_embedding=True, seed_intermediate=False,
-        binary_vote=False, smooth=False):
+def run(data, depth, epochs, path, config, *, head_reads_embedding=True, seed_intermediate=False, smooth=False, zoom_readers=False):
     learner = TapePlasticity(data.train.shape[1], 10, depth, config=config,
                              head_reads_embedding=head_reads_embedding, seed_intermediate=seed_intermediate,
-                             binary_vote=binary_vote, smooth=smooth)
+                             smooth=smooth, zoom_readers=zoom_readers)
     train = data.train.astype(np.uint8, copy=False)
     validation = data.validation.astype(np.uint8, copy=False)
     path = run_directory(path)
     network = learner.network
     history = []
     report = dict(depth=depth, tape_prefixes=network.prefixes, head_reads_embedding=head_reads_embedding,
-                  activation="binary_vote" if binary_vote else "cqlut", smooth_credit=smooth,
+                  activation="cqlut", zoom_readers=zoom_readers, smooth_credit=learner.smooth,
                   initial_intermediate_width=int(seed_intermediate), config=config.settings(),
                   dataset=data.metadata, history=history)
     for epoch in range(1, epochs + 1):
@@ -108,16 +107,15 @@ def main():
     add_training_arguments(parser, "artifacts/dense-tape-lcl")
     parser.add_argument("--head-exports-only", action="store_true", help="give the classifier only appended tape bits")
     parser.add_argument("--seed-intermediate", action="store_true", help="publish one random module per intermediate bank initially")
-    credit = parser.add_mutually_exclusive_group()
-    credit.add_argument("--binary-vote", action="store_true", help="use strict majority with voting-proportion credit")
-    credit.add_argument("--smooth-credit", action="store_true", help="use UD-LCL central-difference credit with CQLUTs")
+    parser.add_argument("--smooth-credit", action="store_true", help="use UD-LCL central-difference credit with CQLUTs")
+    parser.add_argument("--zoom-readers", action="store_true", help="pre-normalize tape readers and use smooth credit")
     args = parse_training_args(parser)
     if args.head_exports_only and args.depth == 1:
         parser.error("--head-exports-only requires depth 2 or 4")
-    config = PlasticityConfig(retirement_budget_bits=args.budget or None, budget_admission_offset=bool(args.budget))
+    config = PlasticityConfig()
     run(Data(args.data_dir), args.depth, args.epochs, args.destination / f"depth-{args.depth}", config,
         head_reads_embedding=not args.head_exports_only, seed_intermediate=args.seed_intermediate,
-        binary_vote=args.binary_vote, smooth=args.smooth_credit)
+        smooth=args.smooth_credit, zoom_readers=args.zoom_readers)
 
 
 if __name__ == "__main__":

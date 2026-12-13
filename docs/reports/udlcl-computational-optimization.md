@@ -193,7 +193,7 @@ function profile. Use `--warmup-steps 120` for the early window.
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
   taskset -c 0,1 python -m experiments.profile_unified_lcl \
-  --depth 4 --warmup-steps 1100 --steps 24 --profile-steps 0
+  --depth 4 --budget 500000 --warmup-steps 1100 --steps 24 --profile-steps 0
 ```
 
 The local `artifacts/udlcl-computational-benchmarks.json` file holds the

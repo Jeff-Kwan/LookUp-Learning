@@ -12,9 +12,9 @@ from .kernels import pack_words, unpack_words
 @dataclass(frozen=True)
 class ReaderTrace:
     counts: np.ndarray
-    mass: int
-    indices: np.ndarray | None
-    addresses: np.ndarray | None
+    mass: int | np.ndarray
+    indices: np.ndarray
+    addresses: np.ndarray
     outputs: np.ndarray
 
 

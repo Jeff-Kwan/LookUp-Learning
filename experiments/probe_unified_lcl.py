@@ -46,11 +46,10 @@ class _BankMeasurements:
     signed_change: np.ndarray | int = 0
     absolute_change: float = 0.
 
-    def observe(self, trace, bypassed, index, width):
-        reader = trace.readers[index]
+    def observe(self, trace, bypassed, index, width, counts, mass):
         votes = trace.votes[index]
-        after = reader.counts + votes
-        displacement = after / (reader.mass + width) - reader.counts / reader.mass
+        after = counts + votes
+        displacement = after / (mass + width) - counts / mass
         self.signed_change += displacement.sum(axis=0)
         self.absolute_change += float(np.abs(displacement).sum())
 
@@ -64,24 +63,25 @@ class _BankMeasurements:
                       for full, dropped in zip(full_readers, bypass_readers, strict=True)]
         self.changed_bits.append(np.stack(downstream, axis=1))
         self.bypass_scores.append(bypassed.scores)
+        return after
 
 
 def probe(network, inputs, labels, *, batch_size=BATCH, packed=False):
     """Compare intact predictions with one mass-aware bypass per residual bank."""
-    if network.embedding is None:
-        raise ValueError("the probe requires an embedded Unified Deep LCL model")
     if not len(inputs) or len(inputs) != len(labels) or batch_size < 1:
         raise ValueError("provide aligned nonempty data and a positive batch size")
     bank_widths = [bank.program.width for bank in network.banks]
     bypasses = [ablate_bank(network, i) for i in range(len(bank_widths) - 1)]
     measurements = [_BankMeasurements() for _ in bypasses]
+    masses = network.embedding.bits.shape[1] + np.cumsum([0, *bank_widths[:-1]])
     score_batches = []
     for start in range(0, len(inputs), batch_size):
         batch = inputs[start:start + batch_size]
         trace = network.forward(batch, packed=packed)
         score_batches.append(trace.scores)
+        stream = network.embedding_projection(batch, packed=packed)
         for i, (bypass, bank) in enumerate(zip(bypasses, measurements, strict=True)):
-            bank.observe(trace, bypass.forward(batch, packed=packed), i, bank_widths[i])
+            stream = bank.observe(trace, bypass.forward(batch, packed=packed), i, bank_widths[i], stream, masses[i])
     scores = np.concatenate(score_batches)
     predictions = scores.argmax(axis=1)
     full_metrics = metrics(scores, labels)
@@ -96,7 +96,7 @@ def probe(network, inputs, labels, *, batch_size=BATCH, packed=False):
         predicted = bypassed.argmax(axis=1)
         delta = bypassed - scores
         width = bank_widths[i]
-        mass = network.masses[i]
+        mass = int(masses[i])
         bypass_metrics = metrics(bypassed, labels)
         names = [f"residual_{j + 1}_reader" for j in range(i + 1, len(bypasses))]
         names += ["classifier_reader", "classifier_hidden"]
@@ -135,7 +135,7 @@ def main():
     parser.add_argument("--packed", action="store_true", help="use packed integer execution")
     args = parser.parse_args()
     network = UnifiedProgram.from_payload(read_report(args.model))
-    if network.embedding is None or network.embedding.bits.shape[1] != IMAGE_WIDTH:
+    if network.embedding.bits.shape[1] != IMAGE_WIDTH:
         parser.error("MNIST inference requires a model with a 784-bit embedding input")
     inputs, labels, indices = load_probe_split(args.data_dir, args.split)
     report, arrays = probe(network, inputs, labels, packed=args.packed)
