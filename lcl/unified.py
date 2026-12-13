@@ -89,7 +89,8 @@ class UnifiedProgram:
 
 
 class UnifiedPlasticity:
-    def __init__(self, inputs, classes, depth=DEFAULT_UD_LCL_DEPTH, *, width=256, config=DEFAULT_UD_LCL_CONFIG):
+    def __init__(self, inputs, classes, depth=DEFAULT_UD_LCL_DEPTH, *, width=256,
+                 config=DEFAULT_UD_LCL_CONFIG, ordinary_embedding=False):
         if min(inputs, classes, depth, width) < 1:
             raise ValueError("input, classes, depth and width must be positive")
         self.config = config
@@ -98,7 +99,9 @@ class UnifiedPlasticity:
         interfaces = [(width, width)] * (depth - 1) + [(width, classes)]
         self.layers = [Plasticity(n, m, replace(self.config, seed=int(seed.generate_state(1)[0])))
                        for (n, m), seed in zip(interfaces, [*seeds[2:], seeds[1]], strict=True)]
-        embedding = UnaryCount.sparse(np.random.default_rng(seeds[0]), (width, inputs))
+        rng = np.random.default_rng(seeds[0])
+        embedding = (UnaryCount(rng.integers(2, size=(width, inputs, 2), dtype=np.uint8)) if ordinary_embedding
+                     else UnaryCount.sparse(rng, (width, inputs)))
         self.embedding_readiness = np.zeros(embedding.bits.shape, dtype=np.float32)
         readers = [Reader.midpoint(width) for _ in range(depth)]
         self.reader_readiness = [np.zeros(reader.tables.shape, dtype=np.float32) for reader in readers]

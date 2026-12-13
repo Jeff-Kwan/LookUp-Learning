@@ -10,6 +10,7 @@ from .adaptation import (
 )
 from .constructive import CompiledBank
 from .count_quant import DEFAULT_SURROGATE_RADIUS, ENTRIES, cq_directional
+from .kernels import linear_reference_gains
 
 
 def linear_module_credit(bank, features, utility):
@@ -17,16 +18,6 @@ def linear_module_credit(bank, features, utility):
     zero = (bank.head_matrix & 1).astype(np.float32)
     wish = np.asarray(utility, dtype=np.float32) @ bank.cq_readout_affine[0]
     return utility @ zero + features * wish, wish
-
-
-def linear_reference_gains(utility, candidate_words, candidate_features, reference_words, reference_features):
-    """Project the actual vote differences so unchanged votes give exactly zero gain."""
-    differences = [((candidate_words >> candidate) & 1).astype(np.float32) - ((reference_words >> reference) & 1)
-                   for reference in (0, 1) for candidate in (0, 1)]
-    coefficients = np.stack(differences, axis=-1).reshape(utility.shape[1], -1)
-    gains = (utility @ coefficients).reshape(*candidate_features.shape, 4)
-    addresses = candidate_features + 2 * reference_features
-    return np.take_along_axis(gains, addresses[..., None], axis=-1)[..., 0]
 
 
 def develop_with_inertia(bank, trace, wish, head_moments, survivors, bit_readiness, *,

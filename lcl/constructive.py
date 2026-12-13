@@ -9,6 +9,7 @@ import numpy as np
 
 from .count_quant import DEFAULT_SURROGATE_RADIUS, ENTRIES, cq_read, cq_surrogate
 from .kernels import PackedUnaryCount, _bit_array, pack_words, unary_counts, unpack_words
+from .terminal_credit import check_intervention_width
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,7 @@ class BankProgram:
                     or len(module.outputs) != self.classes
                     or any(type(word) is not int or not 0 <= word < 4 for word in module.outputs)):
                 raise ValueError("invalid constructive bank module")
-        _check_intervention_width(self.classes, self.width)
+        check_intervention_width(self.classes, self.width)
 
     @property
     def width(self):
@@ -66,11 +67,6 @@ class BankProgram:
         modules = tuple(Module(Receiver(mixer, table), tuple(outputs))
                         for mixer, table, *outputs in data["modules"])
         return cls(data["n_inputs"], data["classes"], modules)
-
-
-def _check_intervention_width(classes, width):
-    if 2 * classes * (width + 2) ** 2 > np.iinfo(np.int64).max:
-        raise OverflowError("class-score intervention products must fit int64")
 
 
 def initialize(n_inputs, classes, width, seed):
@@ -170,7 +166,7 @@ class CompiledBank:
 
     def republish(self, modules):
         """Carry over existing module rows and decode only new or refined modules."""
-        _check_intervention_width(self.classes, len(modules))
+        check_intervention_width(self.classes, len(modules))
         positions = {id(module): i for i, module in enumerate(self._published_modules)}
         source = np.fromiter((positions.get(id(module), -1) for module in modules),
                              dtype=np.intp, count=len(modules))

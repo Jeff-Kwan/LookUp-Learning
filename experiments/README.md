@@ -6,6 +6,7 @@ read `data/mnist` by default and accept `--data-dir PATH`.
 | Tool | Function |
 | --- | --- |
 | [train_unified_lcl.py](train_unified_lcl.py) | Train UD-LCL with ZoomNorm before every stream reader and export metrics and packed executables |
+| [train_icl.py](train_icl.py) | Train ICL with fixed-slot refinement and export packed executables and projection telemetry |
 | [probe_unified_lcl.py](probe_unified_lcl.py) | Load a UD-LCL executable and measure residual votes and layer bypass effects |
 | [train_tape_lcl.py](train_tape_lcl.py) | Train DT-LCL, record directional evidence and bank activity, and export packed executables |
 | [profile_unified_lcl.py](profile_unified_lcl.py) | Time real MNIST training steps and identify hot functions in UD-LCL |
@@ -18,6 +19,8 @@ read `data/mnist` by default and accept `--data-dir PATH`.
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.train_unified_lcl \
   --destination artifacts/udlcl-example
 ```
+
+Use `--embedding-initialization ordinary` to draw UD-LCL embedding bits independently.
 
 The UD-LCL trainer supports depths 1, 2, 4, and 8 and defaults to depth 2
 and five epochs. Use `--population`
@@ -48,6 +51,33 @@ to the bits appended by the intermediate blocks. Add `--seed-intermediate` to
 initialize each intermediate bank with one published module.
 Use `--smooth-credit` for central-difference credit with CountQuant readers.
 Use `--zoom-readers` to pre-normalize the embedding and export readers with ZoomNorm and use smooth credit.
+
+## ICL training
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.train_icl \
+  --blocks 1 --stream-width 256 --hidden-width 128 --epochs 5 \
+  --destination artifacts/icl-example
+```
+
+`--blocks` counts residual blocks and defaults to zero for shallow ICL. Each
+block contains two projections. Use `--bit-threshold` to set the additive bit
+inertia threshold (default 1.0) and `--module-threshold` for publication
+and retirement readiness (default 1.0). Fixed-slot retirement is enabled by default. Use
+`--no-functional-retirement` to disable it. Use `--initialization inactive` for constant published
+non-embedding projections with independently initialized candidates.
+Use `--initialization sparse` to extend the embedding's sparse unary
+initializer to every projection.
+Use `--inplace-receivers` to train published CQLUTs directly and refine only unary columns.
+The sparse embedding learns in place by default. Use
+`--no-inplace-embedding` to refine it. CQLUTs are paired with their unary columns by default.
+With `--inplace-embedding`, set `--embedding-initialization ordinary` for dense random unary LUTs.
+Use `--row-refinement` with both in-place options to refine and retire incoming unary rows.
+`--direct-control` runs the shallow experimental
+bit-update control. The runner saves `model.json.gz` and `metrics.json`
+under `blocks-N/` or `direct-control/`. Load the executable with
+`ICLProgram.from_payload` and use `forward(inputs, packed=True).scores` for
+packed inference.
 
 ## UD-LCL inference probe
 

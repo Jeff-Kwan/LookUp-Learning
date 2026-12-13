@@ -5,7 +5,7 @@ from math import sqrt
 
 import numpy as np
 
-from .adaptation import accumulate_evidence
+from .adaptation import observe_module_readiness, reflected_probability
 from .bank_credit import develop_with_inertia
 from .constructive import BankProgram, CompiledBank, Module, initialize
 from .count_quant import DEFAULT_SURROGATE_RADIUS, ENTRIES
@@ -66,15 +66,7 @@ class PlasticityConfig:
                 gains = (gains / units - (price / units) * delta).astype(gains.dtype)
             else:
                 gains = gains - price * delta
-        rms = np.sqrt(np.square(gains).mean(axis=0))
-        evidence = np.divide(gains.mean(axis=0), rms, out=np.zeros_like(rms), where=rms > 0)
-        return accumulate_evidence(previous, evidence, self.module_decay_factor)
-
-
-def reflected_probability(readiness):
-    """Probability of renewing a prospect with sustained negative readiness."""
-    start, full = .5, 10.
-    return np.clip((-readiness - start) / (full - start), 0., 1.)
+        return observe_module_readiness(previous, gains, self.module_decay_factor)
 
 
 @dataclass

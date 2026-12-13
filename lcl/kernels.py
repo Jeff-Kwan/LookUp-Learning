@@ -143,3 +143,15 @@ def unary_address_reduce(inputs, cases):
     visitation = np.concatenate((np.float32(1) - features, features), axis=1)
     values = np.concatenate(cases, axis=1).T @ visitation
     return values.reshape(len(cases), cases[0].shape[1], 2, features.shape[1]).transpose(0, 1, 3, 2)
+
+
+def linear_reference_gains(utility, candidate_words, candidate_features, reference_words, reference_features):
+    """Project actual vote differences at the observed receiver state pair."""
+    shared_features = candidate_features is reference_features
+    states = ((0, 0), (1, 1)) if shared_features else ((0, 0), (0, 1), (1, 0), (1, 1))
+    differences = [((candidate_words >> candidate) & 1).astype(np.float32) - ((reference_words >> reference) & 1)
+                   for reference, candidate in states]
+    coefficients = np.stack(differences, axis=-1).reshape(utility.shape[1], -1)
+    gains = (utility @ coefficients).reshape(*candidate_features.shape, len(states))
+    addresses = candidate_features if shared_features else candidate_features + 2 * reference_features
+    return np.take_along_axis(gains, addresses[..., None], axis=-1)[..., 0]

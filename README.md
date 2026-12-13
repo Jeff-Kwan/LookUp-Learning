@@ -6,10 +6,12 @@ Constructive banks read the stream through 16-entry LUTs and learn through
 additive bit inertia and reference–candidate readiness.
 Dense Tape LCL (DT-LCL) uses the same constructive banks to append Boolean
 features to a tape shared by later stages and the classifier.
+Integer Count LookUp (ICL) composes fixed-width count projections and
+trains each published slot through a paired refinement candidate.
 
 | Path | Contents |
 | --- | --- |
-| [lcl](lcl/README.md) | UD-LCL and DT-LCL execution and training primitives |
+| [lcl](lcl/README.md) | UD-LCL, DT-LCL, and ICL execution and learning |
 | [experiments](experiments/README.md) | Training runners, inference probes, profiling, and archived outputs |
 | [data](data/README.md) | Local dataset cache |
 | [artifacts](artifacts/README.md) | Local output directories and file formats |

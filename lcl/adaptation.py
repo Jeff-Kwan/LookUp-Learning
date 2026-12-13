@@ -181,6 +181,19 @@ def accumulate_evidence(readiness, evidence, decay_factor):
     return decay_factor * readiness + evidence
 
 
+def observe_module_readiness(previous, gains, decay_factor):
+    """Accumulate the ratio of the batch mean gain to its RMS."""
+    rms = np.sqrt(np.square(gains).mean(axis=0))
+    evidence = np.divide(gains.mean(axis=0), rms, out=np.zeros_like(rms), where=rms > 0)
+    return accumulate_evidence(previous, evidence, decay_factor)
+
+
+def reflected_probability(readiness):
+    """Probability of renewing a prospect with sustained negative readiness."""
+    start, full = .5, 10.
+    return np.clip((-readiness - start) / (full - start), 0., 1.)
+
+
 def unary_visits(features):
     ones = np.count_nonzero(features, axis=0)
     return np.stack((len(features) - ones, ones), axis=-1)

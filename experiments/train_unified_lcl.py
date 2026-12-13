@@ -46,17 +46,19 @@ def _fit_epoch(learner, data, train, epoch, executor):
 def run(data, depth, epochs, path, *, population=DEFAULT_UD_LCL_CONFIG.population, bit_threshold=None, module_threshold=None,
         bit_decay_factor=DEFAULT_UD_LCL_CONFIG.bit_decay_factor, module_decay_factor=None,
         module_penalty=DEFAULT_UD_LCL_CONFIG.module_penalty, restart=DEFAULT_UD_LCL_CONFIG.restart,
-        surrogate_radius=DEFAULT_UD_LCL_CONFIG.surrogate_radius, executor=None):
+        surrogate_radius=DEFAULT_UD_LCL_CONFIG.surrogate_radius, executor=None,
+        ordinary_embedding=False):
     config = PlasticityConfig(population=population, bit_decay_factor=bit_decay_factor, bit_threshold=bit_threshold,
                               restart=restart,
                               module_threshold=module_threshold, module_decay_factor=module_decay_factor,
                               module_penalty=module_penalty, surrogate_radius=surrogate_radius)
-    learner = UnifiedPlasticity(data.train.shape[1], 10, depth, config=config)
+    learner = UnifiedPlasticity(data.train.shape[1], 10, depth, config=config, ordinary_embedding=ordinary_embedding)
     train = data.train.astype(np.uint8, copy=False)
     validation = data.validation.astype(np.uint8, copy=False)
     path = run_directory(path)
     history = []
-    report = dict(depth=depth, config=config.settings(), dataset=data.metadata, history=history)
+    report = dict(depth=depth, config=config.settings(), dataset=data.metadata, history=history,
+                  embedding_initialization="ordinary" if ordinary_embedding else "sparse")
     for epoch in range(1, epochs + 1):
         wall_start, cpu_start = perf_counter(), process_time()
         lifecycle, timing, updates, readers, histograms = _fit_epoch(learner, data, train, epoch, executor)
@@ -109,6 +111,7 @@ def main():
     parser.add_argument("--module-decay-factor", type=float, help="fraction of module readiness retained per update")
     parser.add_argument("--population", type=int, default=DEFAULT_UD_LCL_CONFIG.population,
                         help="prospective modules per bank (default: %(default)s)")
+    parser.add_argument("--embedding-initialization", choices=("sparse", "ordinary"), default="sparse")
     parser.add_argument("--workers", type=int, default=1, help="concurrent update workers (use one BLAS thread)")
     args = parse_training_args(parser)
     if min(args.workers, args.population) < 1:
@@ -125,7 +128,8 @@ def main():
             population=args.population, bit_threshold=args.bit_threshold, module_threshold=args.module_threshold,
             bit_decay_factor=args.bit_decay_factor,
             module_decay_factor=args.module_decay_factor, module_penalty=args.module_penalty,
-            restart=args.restart, surrogate_radius=args.surrogate_radius, executor=executor)
+            restart=args.restart, surrogate_radius=args.surrogate_radius, executor=executor,
+            ordinary_embedding=args.embedding_initialization == "ordinary")
 
 
 if __name__ == "__main__":

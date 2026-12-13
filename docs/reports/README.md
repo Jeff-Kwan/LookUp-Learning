@@ -55,6 +55,10 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 12.g Dense Tape LCL](step12-g-dense-tape-lcl.md)
 - [Step 13.1 Unified LCL depth on MNIST](step13-1-unified-lcl-depth.md)
 
+## Integer Count LookUp
+
+- [Step 14 Refinement Learning of Integer Count LookUp Networks](step14-integer-count-lookup.md)
+
 The [figure index](figures/README.md) links to the plots used in the reports.
 
 ## Historical checkout

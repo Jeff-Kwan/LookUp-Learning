@@ -8,6 +8,20 @@ from .adaptation import addressed_evidence, linear_output_moments, step_bit_read
 from .kernels import PackedUnaryCount, _bit_array, pack_words, unary_counts, unpack_words
 
 
+def unary_weights(bits):
+    return bits[..., 1].astype(np.int8) - bits[..., 0].astype(np.int8)
+
+
+def affine_counts(inputs, bits, weights, bias):
+    """Use cached FP32 coefficients where all partial sums are exact."""
+    width = bits.shape[1]
+    if inputs.shape[1] != width:
+        raise ValueError("input width differs from the projection")
+    if width <= 2**24:
+        return (inputs.astype(np.float32, copy=False) @ weights.T).astype(np.int64) + bias
+    return unary_counts(inputs, bits[..., 0], bits[..., 1])
+
+
 def directional_input_wish(inputs, weights, abs_weights, plus, minus):
     """Sum the exact local 0-to-1 interventions without an edge tensor."""
     half = np.float32(.5)
@@ -40,7 +54,7 @@ class UnaryCount:
 
     @property
     def weights(self):
-        return self.bits[..., 1].astype(np.int8) - self.bits[..., 0].astype(np.int8)
+        return unary_weights(self.bits)
 
     @property
     def bias(self):
@@ -121,14 +135,10 @@ class CompiledUnaryCount:
         return PackedUnaryCount(self.bits[..., 0], self.bits[..., 1])
 
     def __call__(self, inputs, *, packed=False):
-        width = self.bits.shape[1]
-        if inputs.shape[1] != width:
-            raise ValueError("input width differs from the embedding")
         if packed:
+            if inputs.shape[1] != self.bits.shape[1]:
+                raise ValueError("input width differs from the embedding")
             counts = self.packed(inputs)
-        elif width <= 2**24:
-            # Every partial sum of unit weights is exact within binary32's integer range.
-            return (inputs.astype(np.float32) @ self.weights.T).astype(np.int64) + self.bias
         else:
-            counts = unary_counts(inputs, self.bits[..., 0], self.bits[..., 1])
+            counts = affine_counts(inputs, self.bits, self.weights, self.bias)
         return counts.astype(np.int64, copy=False)

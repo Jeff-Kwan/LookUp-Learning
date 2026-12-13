@@ -1,13 +1,17 @@
 # LCL library
 
-Use `UnifiedProgram` or `TapeProgram` to load and execute a saved model.
-`UnifiedPlasticity` and `TapePlasticity` coordinate training on their respective traces.
+Use `UnifiedProgram`, `TapeProgram`, or `ICLProgram` to load and execute a saved model.
+`UnifiedPlasticity`, `TapePlasticity`, and `ICLLearner` coordinate training on their respective traces.
 The [experiment inventory](../experiments/README.md) lists the command-line entry points.
 
 | Module | Responsibility |
 | --- | --- |
 | [unified.py](unified.py) | UD-LCL execution and learning with pre-norm ZoomNorm on the residual count stream |
 | [tape.py](tape.py) | DT-LCL execution and learning over appended Boolean features |
+| [icl.py](icl.py) | ICL residual composition, frozen training passes, and executable encoding |
+| [projection.py](projection.py) | Array-native CountQuant–UnaryCount projections with affine and packed execution |
+| [projection_credit.py](projection_credit.py) | ICL projection replacement, receiver, and bit evidence |
+| [refinement.py](refinement.py) | Fixed-slot learning, publication, retirement, and candidate renewal |
 | [constructive.py](constructive.py) | Bank encoding, array snapshots, initialization, and packed or affine execution |
 | [plasticity.py](plasticity.py) | Bank readiness, publication, retirement, recycling, and renewal |
 | [bank_credit.py](bank_credit.py) | Residual vote credit and prospective bit updates |
@@ -16,7 +20,7 @@ The [experiment inventory](../experiments/README.md) lists the command-line entr
 | [count_loss.py](count_loss.py) | Count cross-entropy, terminal vote and feature gains, and evaluation metrics |
 | [adaptation.py](adaptation.py) | Evidence moments, visit-normalized RMS, and additive flip thresholds |
 | [scheduling.py](scheduling.py) | Run independent frozen-trace updates on a caller-owned worker pool |
-| [readers.py](readers.py) | Trainable CountQuant LUT readers shared by both architectures |
+| [readers.py](readers.py) | Trainable CountQuant LUT readers shared across architectures |
 | [count_quant.py](count_quant.py) | Count addressing and LUT activation sensitivities |
 | [zoom_norm.py](zoom_norm.py) | Standalone integer vote normalization and tied-extrema utility propagation |
 | [unary_count.py](unary_count.py) | Trainable unary projections and cached embedding execution |
