@@ -53,6 +53,7 @@ reproduction commands, observations, and limitations in the step report.
 - [UD-LCL runtime optimization](udlcl-runtime-optimization.md)
 - [UD-LCL computational optimization](udlcl-computational-optimization.md)
 - [Step 12.g Dense Tape LCL](step12-g-dense-tape-lcl.md)
+- [Step 13.1 Unified LCL depth on MNIST](step13-1-unified-lcl-depth.md)
 
 The [figure index](figures/README.md) links to the plots used in the reports.
 

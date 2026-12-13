@@ -96,7 +96,7 @@ def run(data, depth, epochs, path, *, population=DEFAULT_UD_LCL_CONFIG.populatio
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    add_training_arguments(parser, "artifacts/unified-lcl", depth=DEFAULT_UD_LCL_DEPTH)
+    add_training_arguments(parser, "artifacts/unified-lcl", depth=DEFAULT_UD_LCL_DEPTH, depths=(1, 2, 4, 8))
     add_module_penalty_argument(parser, default=DEFAULT_UD_LCL_CONFIG.module_penalty)
     parser.add_argument("--bit-threshold", type=float, help="additive bit inertia threshold")
     parser.add_argument("--module-threshold", type=float, help="additive module readiness threshold")

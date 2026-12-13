@@ -19,7 +19,8 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.train_unified_lcl
   --destination artifacts/udlcl-example
 ```
 
-The UD-LCL trainer defaults to depth 2 and five epochs. Use `--population`
+The UD-LCL trainer supports depths 1, 2, 4, and 8 and defaults to depth 2
+and five epochs. Use `--population`
 to set the prospective modules per bank (default 128).
 Use `--bit-decay-factor` to set the fraction of bit inertia retained per
 minibatch (default 0.99).

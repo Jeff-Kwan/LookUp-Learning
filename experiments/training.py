@@ -24,8 +24,8 @@ def add_module_penalty_argument(parser, *, default):
                         help="count CE price per published module (default: %(default)s)")
 
 
-def add_training_arguments(parser, destination, *, depth=None):
-    parser.add_argument("--depth", type=int, choices=(1, 2, 4), default=depth, required=depth is None)
+def add_training_arguments(parser, destination, *, depth=None, depths=(1, 2, 4)):
+    parser.add_argument("--depth", type=int, choices=depths, default=depth, required=depth is None)
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--destination", type=Path, default=Path(destination))
