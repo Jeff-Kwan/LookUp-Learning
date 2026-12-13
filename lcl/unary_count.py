@@ -1,8 +1,19 @@
 """Trainable unary LUT sums with batched affine execution and moment credit."""
 
+from functools import cached_property
+
 import numpy as np
 
-from .kernels import _bit_array, unary_counts
+from .adaptation import addressed_evidence, linear_output_moments, step_bit_readiness, unary_visits
+from .kernels import PackedUnaryCount, _bit_array, pack_words, unary_counts, unpack_words
+
+
+def directional_input_wish(inputs, weights, abs_weights, plus, minus):
+    """Sum the exact local 0-to-1 interventions without an edge tensor."""
+    half = np.float32(.5)
+    oriented = np.float32(1) - np.float32(2) * inputs
+    return ((half * (plus + minus)) @ weights
+            + oriented * ((half * (plus - minus)) @ abs_weights))
 
 
 class UnaryCount:
@@ -18,6 +29,14 @@ class UnaryCount:
         self.bits = _bit_array(bits, ndim=3)
         if self.bits.shape[-1] != 2 or not all(self.bits.shape[:2]):
             raise ValueError("UnaryCount requires nonempty two-entry unary LUTs")
+
+    @classmethod
+    def sparse(cls, rng, shape):
+        """Initialize ten percent of connections to input-dependent LUTs."""
+        draw = rng.integers(20, size=shape, dtype=np.uint8)
+        zero = (draw < 9) | (draw == 18)
+        one = (draw < 9) | (draw == 19)
+        return cls(np.stack((zero, one), axis=-1))
 
     @property
     def weights(self):
@@ -50,8 +69,6 @@ class UnaryCount:
 
     def moments(self, inputs, utility):
         """Return complete addressed first/second moments via matrix reductions."""
-        from .adaptation import linear_output_moments
-
         inputs, utility = self._inputs(inputs), self._utility(utility)
         if len(inputs) != len(utility):
             raise ValueError("UnaryCount inputs and utilities must share a batch")
@@ -62,11 +79,7 @@ class UnaryCount:
     def normalized_evidence(self, inputs, moments):
         """Apply flip signs and visit-normalized RMS, without batch edge tensors."""
         inputs = self._inputs(inputs)
-        ones = inputs.sum(axis=0)
-        visits = np.stack((len(inputs) - ones, ones), axis=-1).astype(np.float32)
-        signed = (1 - 2 * self.bits.astype(np.int8)) * moments.signed.reshape(self.bits.shape)
-        scale = np.sqrt(moments.squared.reshape(self.bits.shape) * visits)
-        return np.divide(signed, scale, out=np.zeros_like(signed), where=scale > 0)
+        return addressed_evidence(self.bits, moments, unary_visits(inputs))
 
     def apply_evidence(self, readiness, evidence, *, threshold, decay_factor=1.):
         """Apply the existing accumulator, deterministic flips, and reset policy.
@@ -74,11 +87,48 @@ class UnaryCount:
         All flips use the same frozen parameter state. Return new readiness and
         the flip mask; the LUT bits are updated in this projection.
         """
-        from .constructive_scale import accumulate_evidence
-
         if np.shape(readiness) != self.bits.shape or np.shape(evidence) != self.bits.shape:
             raise ValueError("UnaryCount readiness and evidence must match its LUTs")
-        updated = accumulate_evidence(readiness, evidence, decay_factor)
-        flips = updated >= threshold
+        updated, flips = step_bit_readiness(
+            readiness, evidence, threshold=threshold, decay_factor=decay_factor)
         self.bits = self.bits ^ flips
-        return np.where(flips, np.float32(0), updated), flips
+        return updated, flips
+
+    def to_payload(self):
+        inputs = self.bits.shape[1]
+        return dict(inputs=inputs, words=pack_words(self.bits.reshape(-1, 2 * inputs)))
+
+    @classmethod
+    def from_payload(cls, payload):
+        inputs = payload["inputs"]
+        return cls(unpack_words(payload["words"], 2 * inputs).reshape(-1, inputs, 2))
+
+
+class CompiledUnaryCount:
+    """Cached affine and packed execution of an embedding between updates."""
+
+    def __init__(self, projection):
+        self.bits = projection.bits
+        self.weights = projection.weights.astype(np.float32)
+        self.bias = projection.bias
+
+    @cached_property
+    def abs_weights(self):
+        return np.abs(self.weights)
+
+    @cached_property
+    def packed(self):
+        return PackedUnaryCount(self.bits[..., 0], self.bits[..., 1])
+
+    def __call__(self, inputs, *, packed=False):
+        width = self.bits.shape[1]
+        if inputs.shape[1] != width:
+            raise ValueError("input width differs from the embedding")
+        if packed:
+            counts = self.packed(inputs)
+        elif width <= 2**24:
+            # Every partial sum of unit weights is exact within binary32's integer range.
+            return (inputs.astype(np.float32) @ self.weights.T).astype(np.int64) + self.bias
+        else:
+            counts = unary_counts(inputs, self.bits[..., 0], self.bits[..., 1])
+        return counts.astype(np.int64, copy=False)

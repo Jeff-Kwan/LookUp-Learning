@@ -114,6 +114,4 @@ Depth 4 finished 3.80 percentage points above depth 2, while depth 2 finished wi
 
 All 225 repository tests passed. Scalar checks covered affine and packed outputs, grouped RMS statistics, CQLUT endpoints and derivatives, mass and count backpropagation, and lifecycle transitions driven by mass credit. Saved programs gave identical packed and affine logits on every validation example at all three depths.
 
-- Depth 1: [metrics](../../experiments/results/step12f/initial-depth-1-metrics.json) and [executable](../../experiments/results/step12f/initial-depth-1-model.json.gz).
-- Depth 2: [metrics](../../experiments/results/step12f/initial-depth-2-metrics.json) and [executable](../../experiments/results/step12f/initial-depth-2-model.json.gz).
-- Depth 4: [metrics](../../experiments/results/step12f/initial-depth-4-metrics.json) and [executable](../../experiments/results/step12f/initial-depth-4-model.json.gz).
+The [output inventory](../../experiments/results/step12f/README.md) lists the initial run's local metrics and checkpoints.

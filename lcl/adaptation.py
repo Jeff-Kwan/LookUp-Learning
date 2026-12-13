@@ -1,4 +1,4 @@
-"""Scaled evidence reductions for UD-LCL."""
+"""Addressed evidence, scaled moment reductions, and additive bit updates."""
 
 from dataclasses import dataclass
 
@@ -61,7 +61,7 @@ def _in_units(first, second, exponent, broad_groups=0):
     return ScaledMoments(first, second, powers, broad_groups)
 
 
-def _reduce_moments(values, group):
+def reduce_moments(values, group):
     """Fast row scales, with address-specific power-of-two bands in broad rows."""
     values = np.asarray(values, dtype=np.float32)
     if not np.isfinite(values).all():
@@ -94,24 +94,25 @@ def _reduce_moments(values, group):
     return moments
 
 
-def receiving_moments(trace, fitting, naddresses):
+def receiving_moments(addresses, fitting, naddresses):
     """Group example moments at each receiver's frozen LUT address."""
     weights = np.asarray(fitting, dtype=np.float32)
-    if weights.shape != trace.addresses.shape:
+    if weights.shape != addresses.shape:
         raise ValueError("Receiving wishes must match the frozen receiver trace.")
 
     def group(values, receivers):
-        return activation_moments(trace.addresses[:, receivers], values[:, :, 0], naddresses)
+        return activation_moments(addresses[:, receivers], values[:, :, 0], naddresses)
 
-    return _reduce_moments(weights[..., None], group)
+    return reduce_moments(weights[..., None], group)
 
 
-def complement_moments(features, utility):
+def complement_moments(features, utility, minus=None, *, bits=None):
     """Visited moments using two contractions and row-total complements."""
     x = features.astype(np.float32, copy=False)
 
-    def group(values, _columns):
-        g = values[:, :, 0]
+    def group(values, columns):
+        batch, outputs, directions = values.shape
+        g = values.reshape(batch, -1)
         g2 = np.square(g)
         reduced = np.concatenate((g, g2), axis=1).T @ x
         p1, q1 = np.split(reduced, 2, axis=0)
@@ -125,9 +126,15 @@ def complement_moments(features, utility):
             inverse = 1 - x
             p0[cols] = g[:, cols].T @ inverse
             q0[cols] = g2[:, cols].T @ inverse
-        return np.stack((p0, p1), axis=-1), np.stack((q0, q1), axis=-1)
+        first, second = (np.stack((a, b), axis=-1).reshape(outputs, directions, *x.shape[1:], 2)
+                         for a, b in ((p0, p1), (q0, q1)))
+        if directions == 1:
+            return first[:, 0], second[:, 0]
+        addresses = bits[columns, None, :, :]
+        return tuple(np.take_along_axis(a, addresses, axis=1)[:, 0] for a in (first, second))
 
-    result = _reduce_moments(utility[..., None], group)
+    gains = utility[..., None] if minus is None else np.stack((utility, minus), axis=-1)
+    result = reduce_moments(gains, group)
     return ScaledMoments(*(part.reshape(-1, 2) for part in (result.signed, result.squared, result.exponent)),
                          result.broad_groups)
 
@@ -138,6 +145,40 @@ def linear_output_moments(features, utility):
         q = values[:, :, 0]
         return unary_address_reduce(features, (q, np.square(q)))
 
-    batch = _reduce_moments(utility[..., None], group)
+    batch = reduce_moments(utility[..., None], group)
     parts = (batch.signed, batch.squared, batch.exponent)
     return ScaledMoments(*(part.reshape(-1, 2) for part in parts), batch.broad_groups)
+
+
+def addressed_evidence(bits, moments, visits):
+    first = moments.signed.reshape(bits.shape)
+    second = moments.squared.reshape(bits.shape)
+    signed = (1 - 2 * bits.astype(np.int8)) * first
+    scale = np.sqrt(np.multiply(second, visits, dtype=second.dtype))
+    return np.divide(signed, scale, out=np.zeros_like(signed), where=scale > 0)
+
+
+def accumulate_evidence(readiness, evidence, decay_factor):
+    """Retain a fraction of the previous readiness and add new evidence."""
+    return decay_factor * readiness + evidence
+
+
+def unary_visits(features):
+    ones = np.count_nonzero(features, axis=0)
+    return np.stack((len(features) - ones, ones), axis=-1)
+
+
+def address_visits(addresses, entries):
+    width = addresses.shape[1]
+    offsets = addresses + entries * np.arange(width)
+    return np.bincount(offsets.ravel(), minlength=width * entries).reshape(width, entries)
+
+
+def step_bit_readiness(readiness, evidence, *, threshold, decay_factor, eligible=None):
+    """Advance eligible accumulators and reset those that trigger a flip."""
+    updated = accumulate_evidence(readiness, evidence, decay_factor)
+    flips = updated >= threshold
+    if eligible is not None:
+        flips &= eligible
+        updated = np.where(eligible, updated, readiness)
+    return np.where(flips, np.float32(0), updated), flips

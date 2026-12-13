@@ -1,6 +1,6 @@
 # Quest 3 — Exploring Lookup–Count–Lookup
 
-Quest 3 starts at Step 12.2 with Lookup–Count–Lookup (LCL) as the established architecture. It follows the investigations into LCL's learning rules, programmable representations, scaling, and composition. [Quest 2 traces the discovery and consolidation of LCL](QUEST2.md).
+Quest 3 starts at Step 12.2 with Lookup–Count–Lookup (LCL) as the established architecture. It follows the investigations into LCL's learning rules, programmable representations, scaling, and composition through the first Unified Deep LCL proposal. [Quest 2 traces the discovery and consolidation of LCL](QUEST2.md).
 
 ## Step 12.2 — Let statistical support govern executable edits
 
@@ -197,7 +197,7 @@ Conditional receiver and outgoing fitting improved an intermediate program over 
 
 Step 12.c developed corrections and assessed selected snapshots. Step 12.d moved those decisions into each update. Early stochastic acquisition stalled even when a prospective snapshot would have improved full-training loss. That gap motivated a separate readiness history for admission, retirement, and bit edits, and the subsequent deterministic tests showed that the cold start could learn without a separate publication window.
 
-The maintained learner uses a shared additive or bounded tanh accumulator. It develops a prospective pool against frozen committed scores, recycles retired modules, and can use an antisymmetric budget offset to discourage admission and encourage retirement as the executable grows. A very tight retirement-only budget produced frequent re-admission of retired modules. The antisymmetric rule reduced that cycling. The receiver comparison also became task-specific. Fixed receivers fit MNIST well at batch size 512, while programmable receivers solved interval and nonmonotonic count on the synthetic domains.
+At this stage, the learner supported a shared additive or bounded tanh accumulator. It develops a prospective pool against frozen committed scores, recycles retired modules, and can use an antisymmetric budget offset to discourage admission and encourage retirement as the executable grows. A very tight retirement-only budget produced frequent re-admission of retired modules. The antisymmetric rule reduced that cycling. The receiver comparison also became task-specific. Fixed receivers fit MNIST well at batch size 512, while programmable receivers solved interval and nonmonotonic count on the synthetic domains.
 
 With fixed receivers and a 1M-bit budget, the matched 100-epoch MNIST cold starts finished at 86.22% validation accuracy for additive and 86.52% for tanh, both under budget on the measured seed.
 
@@ -211,10 +211,34 @@ All residual blocks acquired computation from empty. In the five-epoch MNIST com
 
 [Step 12.e report](../reports/step12-e-residual-lcl.md)
 
-## Step 12.f — Unify the integer residual stream
+## Closing proposal — Unified Deep LCL
 
-The vote-pair architecture showed that residual branches could acquire useful computation. The trainable embedding was essential to the stronger follow-ups. Unified Deep LCL kept that embedding and the constructive classifier and replaced the vote pair with one count per coordinate and a shared mass. The same Unary–Count projections and trainable 16-entry readers now span the network. Backward credit uses a local surrogate scaled to the count mass and accounts for the mass change when a residual module enters or leaves the program.
+Quest 3 established a way to grow Boolean programs from empty. The learner
+developed prospective modules separately, compared each candidate with its
+reference, and used accumulated evidence to admit, refine, or retire modules.
+CountQuant made receiving LUT resolution independent of fan-in, and local
+surrogates offered a shared signal for credit through the mixers. The residual
+experiments showed that branches could grow and influence the classifier.
+They also exposed a gap between acquiring branch behavior and improving the
+fit of a deeper network.
 
-In the corrected five-epoch MNIST runs, depth 1 reached 90.78% validation accuracy and depth 4 reached 91.62%. Depth 2 reached 89.58%. The deepest model had the lowest train and validation loss, while the shallowest trained in 41% of its wall time on this seed.
+The vote-pair design gave the next architecture concrete pieces to reuse.
+The trainable embedding and constructive classifier could stay, and the
+[Unary–Count projection](../reports/unary-count-projection.md) supplied a shared
+affine implementation for unary LUT sums. The [TIRN comparison](../reports/tirn-mnist.md)
+also separated a question about the learning rule from a question about
+representation. Deterministic additive updates could train another integer
+architecture, leaving the design of the LCL forward and credit paths open.
 
-[Step 12.f report](../reports/step12-f-unified-deep-lcl.md)
+The first **Unified Deep LCL** proposal represented the residual stream with
+one integer count per coordinate and a shared mass. Each branch would read the
+stream through programmable CountQuant LUTs, add its unary output votes, and
+increase the mass by its published width. This made the attainable count
+range available at every reader without a separate vote pair, Binary Vote
+stage, or rescaling step. It also made mass part of structural credit. An
+admission or retirement could change both a coordinate's count and the
+denominator used to address its LUT.
+
+That proposal closes Quest 3. [Quest 4](QUEST4.md) begins with its implementation
+and the experiments that tested whether the simpler stream could learn useful
+depth.

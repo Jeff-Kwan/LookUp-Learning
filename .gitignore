@@ -4,5 +4,15 @@ __pycache__/
 build/
 dist/
 .venv/
-/data/
-/artifacts/
+/data/*
+!/data/README.md
+!/data/mnist/
+/data/mnist/*
+!/data/mnist/README.md
+/artifacts/*
+!/artifacts/README.md
+
+# Keep run manifests in Git and leave the output files local.
+/experiments/results/**/*
+!/experiments/results/**/
+!/experiments/results/**/*.md

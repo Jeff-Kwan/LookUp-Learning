@@ -5,63 +5,23 @@ from time import process_time
 
 import numpy as np
 
-from .adaptation import complement_moments, receiving_moments
-from .constructive import ENTRIES, BankProgram, CompiledBank, _pack
-from .constructive_scale import accumulate_evidence, linear_module_credit
-from .count_quant import cq_indices, cq_sparse_bits, cq_surrogate
-from .kernels import PackedUnaryCount, _bit_array, unpack_words
-from .plasticity import LocalVoteCredit, Plasticity, PlasticityConfig
-from .unary_count import UnaryCount
-from .unary_head import count_feature_wish
-
-
-@dataclass(frozen=True)
-class ReaderTrace:
-    counts: np.ndarray
-    mass: int
-    indices: np.ndarray
-    addresses: np.ndarray
-    outputs: np.ndarray
-
-
-class Reader:
-    def __init__(self, tables):
-        self.tables = tables
-
-    def forward(self, counts, mass):
-        indices = cq_indices(counts, mass, ENTRIES)
-        addresses = np.minimum(indices, ENTRIES - 1)
-        outputs = self.tables[np.arange(self.tables.shape[0]), addresses]
-        return ReaderTrace(counts, mass, indices, addresses, outputs)
-
-    def backward(self, trace, wish):
-        slopes, differences = cq_surrogate(self.tables, trace.counts, trace.mass)
-        utility = wish * slopes
-        mass_utility = -np.einsum("bi,bi->b", utility, trace.counts, dtype=np.float32, casting="unsafe") / np.float32(trace.mass)
-        return utility, mass_utility, differences
-
-    def learn(self, trace, wish, readiness, config):
-        moments = receiving_moments(trace, wish, ENTRIES)
-        width = self.tables.shape[0]
-        offsets = trace.addresses + ENTRIES * np.arange(width)
-        visits = np.bincount(offsets.ravel(), minlength=width * ENTRIES).reshape(self.tables.shape)
-        scale = np.sqrt(moments.squared * visits.astype(np.float32))
-        signed = (1 - 2 * self.tables.astype(np.int8)) * moments.signed
-        evidence = np.divide(signed, scale, out=np.zeros_like(signed), where=scale > 0)
-        updated = accumulate_evidence(readiness, evidence, config.bit_decay_factor)
-        flips = updated >= config.bit_threshold
-        if flips.any():
-            self.tables ^= flips
-        return np.where(flips, 0, updated), int(np.count_nonzero(flips))
+from .adaptation import complement_moments
+from .bank_credit import LocalVoteCredit, linear_module_credit
+from .constructive import BankProgram, CompiledBank, CQTrace
+from .count_loss import count_feature_wish
+from .kernels import _bit_array
+from .plasticity import Plasticity, PlasticityConfig
+from .readers import Reader, ReaderTrace
+from .unary_count import CompiledUnaryCount, UnaryCount
 
 
 @dataclass(frozen=True)
 class NetworkTrace:
-    readers: tuple
-    receivers: tuple
-    votes: tuple
+    readers: tuple[ReaderTrace, ...]
+    receivers: tuple[CQTrace, ...]
+    votes: tuple[np.ndarray, ...]
     head_inputs: np.ndarray
-    head_receiver: object
+    head_receiver: CQTrace
     scores: np.ndarray
 
 
@@ -72,16 +32,14 @@ class UnifiedProgram:
         self.banks = [CompiledBank(bank) for bank in banks]
         self.readers = list(readers)
         self.embedding = embedding
-        self.embedding_weights = self.embedding_bias = None
+        self.embedding_projection = None
         self.masses = ()
         if embedding is not None:
             self.refresh_embedding()
             self.refresh_masses()
 
     def refresh_embedding(self):
-        self.embedding_weights = self.embedding.weights.astype(np.float32)
-        self.embedding_bias = self.embedding.bias
-        self.packed_embedding = None
+        self.embedding_projection = CompiledUnaryCount(self.embedding)
 
     def refresh_masses(self):
         if self.embedding is not None:
@@ -93,21 +51,11 @@ class UnifiedProgram:
         x = _bit_array(inputs, ndim=2)
         readers, receivers, votes = [], [], []
         if self.embedding is not None:
-            if x.shape[1] != self.embedding.bits.shape[1]:
-                raise ValueError("input width differs from the embedding")
-            if packed:
-                if self.packed_embedding is None:
-                    bits = self.embedding.bits
-                    self.packed_embedding = PackedUnaryCount(bits[..., 0], bits[..., 1])
-                stream = self.packed_embedding(x).astype(np.int64)
-            elif x.shape[1] > 2**24:
-                stream = self.embedding.forward(x)
-            else:
-                stream = (x.astype(np.float32) @ self.embedding_weights.T).astype(np.int64) + self.embedding_bias
+            stream = self.embedding_projection(x, packed=packed)
             for bank, reader, mass in zip(self.banks[:-1], self.readers[:-1], self.masses[:-1], strict=True):
                 read = reader.forward(stream, mass)
                 received = bank.cq_trace(read.outputs, integer_only=packed)
-                out = bank.cq_packed_readout(received.outputs) if packed else bank.readout(received.outputs)
+                out = bank.readout(received.outputs, integer_only=packed)
                 readers.append(read)
                 receivers.append(received)
                 votes.append(out)
@@ -119,27 +67,22 @@ class UnifiedProgram:
         if x.shape[1] != head.program.n_inputs:
             raise ValueError("input width differs from the classifier")
         received = head.cq_trace(x, integer_only=packed)
-        scores = head.cq_packed_readout(received.outputs) if packed else head.readout(received.outputs)
+        scores = head.readout(received.outputs, integer_only=packed)
         return NetworkTrace(tuple(readers), tuple(receivers), tuple(votes), x, received, scores)
 
     def payload(self):
         return dict(format="unified-lcl-v1", banks=[bank.program.to_payload() for bank in self.banks],
-                    readers=[_pack(reader.tables) for reader in self.readers],
-                    embedding=None if self.embedding is None else
-                    dict(inputs=self.embedding.bits.shape[1],
-                         words=_pack(self.embedding.bits.reshape(len(self.embedding.bits), -1))))
+                    readers=[reader.to_payload() for reader in self.readers],
+                    embedding=None if self.embedding is None else self.embedding.to_payload())
 
     @classmethod
     def from_payload(cls, payload):
         if payload["format"] != "unified-lcl-v1":
             raise ValueError("unknown unified LCL format")
         banks = [BankProgram.from_payload(bank) for bank in payload["banks"]]
-        readers = [Reader(unpack_words(words, ENTRIES)) for words in payload["readers"]]
+        readers = [Reader.from_payload(words) for words in payload["readers"]]
         record = payload["embedding"]
-        embedding = None
-        if record is not None:
-            n = record["inputs"]
-            embedding = UnaryCount(unpack_words(record["words"], 2 * n).reshape(-1, n, 2))
+        embedding = None if record is None else UnaryCount.from_payload(record)
         return cls(banks, readers, embedding)
 
 
@@ -153,14 +96,10 @@ class UnifiedPlasticity:
         interfaces = [(width, width)] * (depth - 1) + [(width, classes)]
         self.layers = [Plasticity(n, m, replace(self.config, seed=int(seed.generate_state(1)[0])))
                        for (n, m), seed in zip(interfaces, [*seeds[2:], seeds[1]], strict=True)]
-        embedding = UnaryCount(cq_sparse_bits(np.random.default_rng(seeds[0]), (width, inputs)))
+        embedding = UnaryCount.sparse(np.random.default_rng(seeds[0]), (width, inputs))
         self.embedding_readiness = np.zeros(embedding.bits.shape, dtype=np.float32)
-        readers = []
-        self.reader_readiness = []
-        for _ in range(depth):
-            tables = np.tile(np.arange(ENTRIES) >= ENTRIES // 2, (width, 1)).astype(np.uint8)
-            readers.append(Reader(tables))
-            self.reader_readiness.append(np.zeros(tables.shape, dtype=np.float32))
+        readers = [Reader.midpoint(width) for _ in range(depth)]
+        self.reader_readiness = [np.zeros(reader.tables.shape, dtype=np.float32) for reader in readers]
         self.network = UnifiedProgram([layer.program() for layer in self.layers], readers, embedding)
 
     def backward(self, trace, labels):

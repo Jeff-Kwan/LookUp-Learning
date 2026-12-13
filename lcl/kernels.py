@@ -1,8 +1,13 @@
 """Integer affine, packed counting, and grouped evidence kernels."""
 
-
 from collections.abc import Sequence
+
 import numpy as np
+
+
+def pack_words(bits):
+    """Pack rows into little-endian Python bit words."""
+    return tuple(int.from_bytes(row, "little") for row in np.packbits(bits, axis=1, bitorder="little"))
 
 
 def unpack_words(words: Sequence[int], width: int) -> np.ndarray:
@@ -71,7 +76,7 @@ def _checked_counts(counts, addresses: int) -> np.ndarray:
 def unary_counts(examples, zero, one, *, integer_only=False):
     """Count unary LUT contributions without materializing example-by-entry votes."""
     if integer_only:
-        return _packed_unary_counts(examples, zero, one)
+        return PackedUnaryCount(zero, one)(examples)
     coefficients = one.astype(np.int8) - zero.astype(np.int8)
     counts = exact_matmul(examples, coefficients.T)
     return counts + zero.sum(axis=1, dtype=counts.dtype)
@@ -113,10 +118,6 @@ class PackedUnaryCount:
             selected &= self.activity[None, columns, :]
             result[:, columns] = count_bits(selected).sum(axis=-1, dtype=dtype) + self.constant[columns]
         return result
-
-
-def _packed_unary_counts(examples, zero, one):
-    return PackedUnaryCount(zero, one)(examples)
 
 
 def _fitting_weights(weights, shape: tuple[int, int]) -> np.ndarray:

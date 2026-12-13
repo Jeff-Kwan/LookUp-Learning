@@ -1,0 +1,47 @@
+"""Shared command-line settings, evaluation, and telemetry for training runners."""
+
+from pathlib import Path
+
+import numpy as np
+
+from lcl.count_loss import metrics
+
+from .epoch_data import BATCH, DEFAULT_DATA_DIR
+
+
+def add_training_arguments(parser, destination):
+    parser.add_argument("--depth", type=int, choices=(1, 2, 4), required=True)
+    parser.add_argument("--epochs", type=int, default=5)
+    parser.add_argument("--budget", type=int, default=500_000, help="per-bank logical bits; 0 disables")
+    parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    parser.add_argument("--destination", type=Path, default=Path(destination))
+
+
+def parse_training_args(parser):
+    args = parser.parse_args()
+    if args.epochs < 1 or args.budget < 0:
+        parser.error("epochs must be positive and budget nonnegative")
+    return args
+
+
+def evaluate(network, inputs, targets):
+    scores = np.concatenate([network.forward(inputs[start:start + BATCH]).scores
+                             for start in range(0, len(inputs), BATCH)])
+    return metrics(scores, targets)
+
+
+def lifecycle_counts(event):
+    return dict(commit=len(event.added), retire=len(event.removed), refine=len(event.refinements),
+                recycle=event.recycled, restart=len(event.restarted_ages),
+                reflected=event.reflected_replacements)
+
+
+def model_sizes(learner):
+    network = learner.network
+    widths = [bank.program.width for bank in network.banks]
+    bank_bits = [layer.committed_lut_bits for layer in learner.layers]
+    embedding = network.embedding
+    fixed_bits = 0 if embedding is None else embedding.bits.size
+    fixed_bits += sum(reader.tables.size for reader in network.readers)
+    return dict(widths=widths, bank_bits=bank_bits, fixed_bits=fixed_bits,
+                total_bits=sum(bank_bits) + fixed_bits)

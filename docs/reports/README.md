@@ -3,10 +3,6 @@
 Keep a separate report for each major investigation step. Include its methods,
 reproduction commands, observations, and limitations in the step report.
 
-## Active investigation
-
-- [Step 12.f Unified Deep LCL](step12-f-unified-deep-lcl.md)
-
 ## Quest 1
 
 - [Step 1 Lookup, Routing, and Popcount](step01-lookup-routing-popcount.md)
@@ -24,8 +20,8 @@ reproduction commands, observations, and limitations in the step report.
 - [Step 9 Coherent Programmable Learning](step09-coherent-programmable-learning.md)
 - [Step 10 Dense Programmable Transformations](step10-dense-programmable-transformations.md)
 - [Step 10.5 Graded Supervision and Coherent Dense Adaptation](step10-5-dense-graded-adaptation.md)
-- [Step 10.6 — Computational consolidation and evidence reconciliation](step10-6-computational-consolidation.md) documents the array learner, numerical and optimizer comparisons, and reproduction commands.
-- [Step 10.7 — Methodological consolidation, parallel optimization, and deep credit](step10-7-methodological-consolidation.md) documents the numerical, allocation, depth, and initialization comparisons and the selected learner.
+- [Step 10.6 — Computational consolidation and evidence reconciliation](step10-6-computational-consolidation.md)
+- [Step 10.7 — Methodological consolidation, parallel optimization, and deep credit](step10-7-methodological-consolidation.md)
 - [Step 11 Computational Rewrite Synthesis and Functional Optimization Geometry](step11-computational-rewrite-synthesis.md)
 - [Step 12 Programmable LUT Layers and Statistical Learning Evidence](step12-programmable-lut-learning.md)
 - [Step 12.1 LCL Architectural Consolidation and Numerical Cleanup](step12-1-lcl-consolidation.md)
@@ -47,9 +43,14 @@ reproduction commands, observations, and limitations in the step report.
 - [Adaptive Surrogate Mixer Credit](adaptive-surrogate-mixer-credit.md)
 - [Step 12.e Compositional LCL with Integer Residual Votes](step12-e-residual-lcl.md)
 - [Unary–Count Projection Implementation](unary-count-projection.md)
-- [Unified Deep LCL initial benchmark archive](unified-deep-lcl.md)
 - [TIRN implementation and first MNIST comparison](tirn-mnist.md)
 - [Shallow Additive LCL with Softmax and Count Cross-Entropy](shallow-additive-objectives.md)
+
+## Quest 4
+
+- [Unified Deep LCL initial benchmark archive](unified-deep-lcl.md)
+- [Step 12.f Unified Deep LCL](step12-f-unified-deep-lcl.md)
+- [Step 12.g Dense Tape LCL](step12-g-dense-tape-lcl.md)
 
 The [figure index](figures/README.md) links to the plots used in the reports.
 

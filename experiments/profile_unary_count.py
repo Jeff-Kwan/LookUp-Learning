@@ -27,8 +27,11 @@ def main():
     moments = layer.moments(x, g)
     evidence = layer.normalized_evidence(x, moments)
     readiness = np.zeros(bits.shape, dtype=np.float32)
-    packed = lambda: unary_counts(x, bits[..., 0], bits[..., 1], integer_only=True)
-    np.testing.assert_array_equal(layer.forward(x), packed())
+
+    def packed_forward():
+        return unary_counts(x, bits[..., 0], bits[..., 1], integer_only=True)
+
+    np.testing.assert_array_equal(layer.forward(x), packed_forward())
 
     def time_ms(function):
         function()
@@ -39,7 +42,7 @@ def main():
 
     stages = {
         'affine_forward': lambda: layer.forward(x),
-        'packed_forward_reference': packed,
+        'packed_forward_reference': packed_forward,
         'input_wishes': lambda: layer.backward(g),
         'evidence_moments': lambda: layer.moments(x, g),
         'rms_normalization': lambda: layer.normalized_evidence(x, moments),

@@ -150,6 +150,27 @@ Depths 1 and 2 gained 0.04 and 0.06 percentage points of validation accuracy at 
 
 Total size changed by less than 0.5% at each depth. At depth 4, removing decay reduced the head by 5,480 bits and increased the combined residual banks by 6,240 bits. On this seed, removing readiness decay offered no consistent advantage across depths.
 
+## Residual bank inference probe
+
+The [inference probe](../../experiments/README.md#ud-lcl-inference-probe) evaluated
+the saved depth-4, 100k-bit-per-bank model with 0.99 readiness retention at epoch
+100. It used all 5,000 validation images. Each bypass removed one residual
+bank's votes and count mass, then reran the downstream readers and classifier.
+The intact model reached 96.06% validation accuracy and 0.55633 count CE.
+
+| Bypassed residual bank | Mean share of post-bank one-votes | Predictions changed | Bypass accuracy | Bypass count CE |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.65% | 2.82% | 95.76% | 0.56444 |
+| 2 | 1.67% | 4.16% | 93.90% | 0.61748 |
+| 3 | 3.74% | 8.06% | 90.24% | 0.77997 |
+
+The third bank had the largest effect on this checkpoint. Bypassing it changed
+an average of 25.04 classifier reader bits per example. Its bypass produced
+the largest net losses of correct predictions for digits 7 (85), 4 (51),
+and 5 (49). These single-bank interventions can affect the same example and
+share downstream pathways, so their effects cannot be added as independent
+contributions.
+
 ## Reproduction and artifacts
 
 From the repository root, choose a fresh output directory. The command below runs the three depths sequentially, so wall times can differ from the concurrent run.
@@ -164,12 +185,9 @@ done
 
 The corrected implementation passed 227 repository tests before the rerun. The trainer also compared packed and affine inference logits on 64 validation examples at every saved epoch.
 
-- [Depth 1 metrics](../../experiments/results/step12f/corrected-depth-1-metrics.json) and [executable](../../experiments/results/step12f/corrected-depth-1-model.json.gz)
-- [Depth 2 metrics](../../experiments/results/step12f/corrected-depth-2-metrics.json) and [executable](../../experiments/results/step12f/corrected-depth-2-model.json.gz)
-- [Depth 4 metrics](../../experiments/results/step12f/corrected-depth-4-metrics.json) and [executable](../../experiments/results/step12f/corrected-depth-4-model.json.gz)
+The [output inventory](../../experiments/results/step12f/README.md) lists the local metrics and checkpoints by configuration.
 
 For the sequential long runs, use a fresh destination and change the flags to
-`--epochs 100 --budget 1000000`. The [run archive](../../experiments/results/step12f/README.md#100-epoch-runs)
-contains the per-epoch telemetry and final executables. For the 100k comparison,
+`--epochs 100 --budget 1000000`. For the 100k comparison,
 use a separate fresh destination and pass `--epochs 100 --budget 100000 --module-threshold 0.5`.
 For the no-decay follow-up, add `--module-decay-factor 1.0` to the 100k command.

@@ -171,7 +171,7 @@ The principal conclusion is about learning dynamics. The successful count-window
 
 ## F. Reproduction and verification
 
-The MNIST runner (historical path `experiments/step12b_learning.py`) defines all named conditions and exact seed, cap, split, and publication settings. The [array evidence](../../lcl/constructive_scale.py) and incremental consolidation (historical path `lcl/semantic_consolidation.py`) keep ordinary LCL inference. The analysis driver (historical path `experiments/step12b_analysis.py`) packs accepted and rejected candidate records, checks saved executable scores via independent packed execution and complete population metrics, and regenerates the figures and frozen assays. Machine-readable archive (historical path `experiments/results/step12b/README.md`)
+The MNIST runner (historical path `experiments/step12b_learning.py`) defines all named conditions and exact seed, cap, split, and publication settings. The array evidence (historical path `lcl/constructive_scale.py`) and incremental consolidation (historical path `lcl/semantic_consolidation.py`) keep ordinary LCL inference. The analysis driver (historical path `experiments/step12b_analysis.py`) packs accepted and rejected candidate records, checks saved executable scores via independent packed execution and complete population metrics, and regenerates the figures and frozen assays. Machine-readable archive (historical path `experiments/results/step12b/README.md`)
 
 ```sh
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1

@@ -7,8 +7,10 @@ import numpy as np
 
 from lcl.adaptation import complement_moments
 from lcl.constructive import CompiledBank, initialize
-from lcl.plasticity import LocalVoteCredit, Plasticity, PlasticityConfig
-from lcl.unified import Reader, UnifiedPlasticity, UnifiedProgram
+from lcl.bank_credit import LocalVoteCredit
+from lcl.plasticity import Plasticity, PlasticityConfig
+from lcl.readers import Reader
+from lcl.unified import UnifiedPlasticity, UnifiedProgram
 
 
 def scalar_cq_difference(count, table, mass):

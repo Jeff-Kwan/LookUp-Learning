@@ -1,13 +1,17 @@
-# Unified Deep LCL experiments
+# LCL experiments
 
-Run commands from the repository root with NumPy installed. The MNIST runner
-reads `data/mnist` by default and accepts `--data-dir PATH`.
+Run commands from the repository root with NumPy installed. The MNIST runners
+read `data/mnist` by default and accept `--data-dir PATH`.
 
 | Tool | Function |
 | --- | --- |
 | [train_unified_lcl.py](train_unified_lcl.py) | Train UD-LCL, record per-epoch metrics and bank activity, and export packed executables |
+| [probe_unified_lcl.py](probe_unified_lcl.py) | Load a UD-LCL executable and measure residual votes and layer bypass effects |
+| [train_tape_lcl.py](train_tape_lcl.py) | Train DT-LCL, record directional evidence and bank activity, and export packed executables |
 | [profile_unary_count.py](profile_unary_count.py) | Profile the unary affine projection and its evidence reductions |
-| [epoch_data.py](epoch_data.py), [io.py](io.py) | Supply the deterministic MNIST split and order and write result files |
+| [epoch_data.py](epoch_data.py) | Load and binarize MNIST splits and determine minibatch order |
+| [training.py](training.py) | Share runner options, evaluation, and telemetry fields |
+| [io.py](io.py) | Read reports and save checkpoints and metrics |
 
 ```sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.train_unified_lcl \
@@ -15,4 +19,32 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.train_unified_lcl
 ```
 
 Use a fresh destination for each configuration. The [output inventory](results/README.md)
-links to saved runs.
+lists local output filenames and their reports.
+
+For DT-LCL, use `--head-exports-only` at depth 2 or 4 to restrict the classifier
+to the bits appended by the intermediate blocks. Add `--seed-intermediate` to
+initialize each intermediate bank with one published module.
+Use `--binary-vote` for strict majority with voting-proportion credit or
+`--smooth-credit` for central-difference credit with CountQuant readers.
+
+## UD-LCL inference probe
+
+Pass the path to an existing local checkpoint.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m experiments.probe_unified_lcl \
+  experiments/results/step12f/100ep-100k-depth-4-model.json.gz \
+  --destination artifacts/udlcl-residual-probe
+```
+
+The probe uses the baseline validation split by default. It also accepts
+`--split train`, `--split test`, and `--packed`. `summary.json` records direct
+votes by coordinate, changes to downstream reader and classifier activations,
+and changes to accuracy, CE, and predicted digits after each bank bypass.
+A bypass removes the bank's votes and count mass and reruns downstream
+computation. See the [residual-bank analysis](../docs/reports/step12-f-unified-deep-lcl.md#residual-bank-inference-probe).
+
+`examples.npz` holds image indices in the source MNIST archive, labels,
+intact and bypassed score vectors, votes, and counts of changed bits at each
+downstream stage. Each `block_N_changed_bit_stages` array names the columns
+of its corresponding `block_N_changed_bits` array.

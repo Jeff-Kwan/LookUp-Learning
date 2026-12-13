@@ -1,14 +1,13 @@
-"""Reference–candidate learning for Unified Deep LCL banks."""
+"""Reference–candidate readiness, publication, retirement, and recycling."""
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 
 import numpy as np
 
-from .constructive import ENTRIES, BankProgram, CompiledBank, Module, initialize, log_count_ratios
-from .constructive_scale import (
-    accumulate_evidence, develop_with_inertia, linear_module_credit, linear_reference_gains,
-    objective_gains, module_votes,
-)
+from .adaptation import accumulate_evidence
+from .bank_credit import develop_with_inertia, module_votes, terminal_development
+from .constructive import BankProgram, CompiledBank, Module, initialize
+from .count_loss import objective_gains, transition_gains
 
 
 @dataclass(frozen=True)
@@ -25,6 +24,7 @@ class PlasticityConfig:
     retirement_budget_bits: int | None = None
     budget_admission_offset: bool = False
     reflected_replacement: bool = True
+
     def __post_init__(self):
         if self.module_decay_factor is None:
             object.__setattr__(self, "module_decay_factor", .99)
@@ -42,6 +42,7 @@ class PlasticityConfig:
             raise ValueError("retirement budget must be a positive integer number of LUT bits")
         if self.budget_admission_offset and (not self.retire or budget is None):
             raise ValueError("the admission offset requires retirement and a retirement budget")
+
     def settings(self):
         settings = asdict(self)
         settings["reference_candidates"] = True
@@ -61,19 +62,6 @@ def reflected_probability(readiness):
     return np.clip((-readiness - start) / (full - start), 0., 1.)
 
 
-def transition_gains(scores, vote_delta, labels):
-    """Per-example loss gain of independently replacing each reference."""
-    if np.ndim(labels) == 2:
-        before = np.broadcast_to(scores[:, None, :], vote_delta.shape)
-        return objective_gains(before, before + vote_delta, labels)
-    labels = np.asarray(labels, dtype=np.intp)
-    a = scores[np.arange(len(scores)), labels].astype(np.int64)[:, None] + 1
-    total = scores.sum(axis=1, dtype=np.int64)[:, None] + scores.shape[1]
-    new_total = total + vote_delta.sum(axis=2)
-    new_true = a + vote_delta[np.arange(len(scores)), :, labels]
-    return log_count_ratios(total * new_true, new_total * a)
-
-
 @dataclass
 class Established:
     module: Module
@@ -83,20 +71,9 @@ class Established:
 
 
 @dataclass(frozen=True)
-class LocalVoteCredit:
-    """Frozen output sensitivities and published module gains for one residual block."""
-
-    bank: CompiledBank
-    features: np.ndarray
-    utility: np.ndarray
-    gains: np.ndarray
-    mass_utility: np.ndarray | None = None
-
-
-@dataclass(frozen=True)
 class PresenceStep:
-    added: tuple
-    removed: tuple
+    added: tuple[Module, ...]
+    removed: tuple[Module, ...]
     delta: np.ndarray
     on_signal: np.ndarray
     off_signal: np.ndarray
@@ -107,32 +84,48 @@ class PresenceStep:
     retired_ages: np.ndarray
     isolated_gain: float
     joint_gain: float
-    changed_entries: tuple
+    changed_entries: tuple[int, int, int]
     on_mean_abs_gain: float
     off_mean_abs_gain: float | None
     recycled: int
     post_action: str | None
     reflected_replacements: int = 0
     refinements: tuple[tuple[Module, Module], ...] = ()
+    evidence_counts: tuple[tuple[int, int], ...] = ()
+
+
+@dataclass(frozen=True)
+class _Retirements:
+    signal: np.ndarray = field(default_factory=lambda: np.empty(0))
+    selected: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=bool))
+    positions: tuple[int, ...] = ()
+    modules: tuple[Module, ...] = ()
+    ages: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=np.int64))
+    detached: np.ndarray | bool = False
+    withdrawn_votes: np.ndarray | int = 0
+    isolated_gain: float = 0.
+    mean_abs_gain: float | None = None
 
 
 class Plasticity:
-    """One shared active score snapshot and a vectorized independent candidate bank."""
+    """Develop one prospective pool against its frozen published bank."""
 
-    def __init__(self, inputs, classes, config):
-        self.interface = BankProgram(inputs, classes)
+    def __init__(self, inputs, classes, config, *, directional=False, binary_vote=False, smooth=False):
+        self.interface = BankProgram(inputs, classes, binary_vote=binary_vote)
         self.config = config
-        # Retain the renewal, retirement and replacement streams from the identity run.
+        self.directional = directional
+        self.smooth = smooth
+        # These stream indices are part of the seeded initialization.
         seeds = np.random.SeedSequence(config.seed).spawn(5)
         self.renewal = np.random.default_rng(seeds[0])
         self.retirement = np.random.default_rng(seeds[2])
-        self.post_rng = np.random.default_rng(seeds[4])
+        self.replacement_rng = np.random.default_rng(seeds[4])
         self.fork_rng = np.random.default_rng(seeds[3])
         self.references = np.full(config.population, -1, dtype=np.int64)
         self.next_identity = 0
         self.active = []
         self.updates = 0
-        self.readiness = np.zeros(config.population)
+        self.readiness = np.zeros(config.population, dtype=np.float32 if directional else np.float64)
         self.ages = np.zeros(config.population, dtype=np.int64)
         self.recycled_slots = np.zeros(config.population, dtype=bool)
         self.retirement_tracking_start = 0
@@ -144,9 +137,10 @@ class Plasticity:
     def _draw(self, count, rng=None):
         # The ordinary random mixer and head use the existing midpoint threshold.
         seed = int((self.renewal if rng is None else rng).integers(2**63))
-        return CompiledBank(initialize(self.interface.n_inputs, self.interface.classes, count, seed))
+        return CompiledBank(initialize(self.interface.n_inputs, self.interface.classes, count, seed,
+                                       binary_vote=self.interface.binary_vote))
 
-    def _initialize(self, slots, modules, rng=None):
+    def _renew_slots(self, slots, modules, rng=None):
         self.references[slots] = -1
         linked = set(self.references)
         eligible = [entry for entry in self.active if entry.identity not in linked]
@@ -168,7 +162,7 @@ class Plasticity:
     @property
     def committed_lut_bits(self):
         """Logical LUT bits in the committed program's current encoding."""
-        return len(self.active) * (2 * self.interface.n_inputs + ENTRIES
+        return len(self.active) * (2 * self.interface.n_inputs + self.interface.receiving_entries
                                    + 2 * self.interface.classes)
 
     def retirement_fates(self):
@@ -179,6 +173,107 @@ class Plasticity:
                 "readmitted": self.retirees_readmitted, "discarded": self.retirees_discarded,
                 "pending": pending}
 
+    def _sample_retirements(self, inputs, scores, labels, local_credit, refinements, occupancy, packed):
+        cfg = self.config
+        if not (cfg.retire and cfg.retirement_sample and self.active):
+            return _Retirements()
+
+        sample = self.retirement.choice(len(self.active), min(cfg.retirement_sample, len(self.active)),
+                                        replace=False, shuffle=False)
+        sampled = [self.active[i] for i in sample]
+        if local_credit is None:
+            bank = CompiledBank(replace(self.interface, modules=tuple(entry.module for entry in sampled)))
+            votes = module_votes(bank, bank.cq_trace(inputs, integer_only=packed).outputs)
+            gains = transition_gains(scores, -votes, labels)
+        else:
+            gains = local_credit.retirement_gains(sample)
+
+        previous = [entry.readiness for entry in sampled]
+        if self.directional:
+            signal = cfg.observe_readiness(np.asarray(previous, dtype=np.float32), gains.astype(np.float32, copy=False))
+        else:
+            signal = cfg.observe_readiness(np.asarray(previous), gains)
+        if cfg.retirement_budget_bits is None:
+            selected = signal >= cfg.module_threshold
+        else:
+            selected = signal + occupancy > cfg.module_threshold
+        if refinements:
+            # A selected refinement already withdraws its reference's votes.
+            selected &= [entry.identity not in refinements for entry in sampled]
+
+        removed = []
+        for entry, readiness, retire in zip(sampled, signal, selected, strict=True):
+            if retire:
+                removed.append(entry)
+            else:
+                entry.readiness = readiness
+        positions = sample[selected]
+        if local_credit is None:
+            withdrawn = votes[:, selected].sum(axis=1, dtype=np.int32)
+        else:
+            withdrawn = local_credit.bank.readout(local_credit.features, positions, integer_only=packed)
+        return _Retirements(
+            signal=signal,
+            selected=selected,
+            positions=tuple(positions),
+            modules=tuple(entry.module for entry in removed),
+            ages=np.asarray([self.updates - entry.birth for entry in removed], dtype=np.int64),
+            detached=np.isin(self.references, [entry.identity for entry in removed]) if removed else False,
+            withdrawn_votes=withdrawn,
+            isolated_gain=float(gains[:, selected].sum(axis=1).mean()),
+            mean_abs_gain=float(np.abs(gains).mean()),
+        )
+
+    def _publish(self, retired_positions, refinements, active_by_id, detached, recycled, acquired_slots, additions):
+        # Swap-tail deletion keeps surviving identities and histories intact.
+        for i in sorted(retired_positions, reverse=True):
+            last = self.active.pop()
+            if i < len(self.active):
+                self.active[i] = last
+        replaced = []
+        for identity, module in refinements.items():
+            entry = active_by_id[identity]
+            replaced.append((entry.module, module))
+            entry.module = module
+            entry.readiness = 0.
+        self.references[detached | recycled] = -1
+        for slot, module in zip(acquired_slots, additions, strict=True):
+            self.references[slot] = self.next_identity
+            self.active.append(Established(module, self.updates, 0., self.next_identity))
+            self.next_identity += 1
+        return tuple(replaced)
+
+    def _finish_prospects(self, modules, readiness, activate, acquisition, protected, survivor, recycled, retired_count):
+        cfg = self.config
+        restart = survivor & (self.renewal.random(len(survivor)) < cfg.restart)
+        renew = restart | recycled
+        activated_ages, restarted_ages = self.ages[activate].copy(), self.ages[restart].copy()
+        self._renew_slots(np.flatnonzero(restart), modules)
+        post_action = None
+        reflected_replacements = 0
+        if cfg.reflected_replacement:
+            slot_readiness = np.where(renew | protected, 0., readiness)
+            probability = reflected_probability(slot_readiness)
+            slots = np.flatnonzero(self.replacement_rng.random(len(readiness)) < probability)
+            reflected_replacements = len(slots)
+            post_action = "random" if reflected_replacements else "nothing"
+            if reflected_replacements:
+                self._renew_slots(slots, modules, self.replacement_rng)
+                renew[slots] = True
+
+        self.retirees_readmitted += int(np.count_nonzero(self.recycled_slots & acquisition))
+        self.retirees_discarded += (retired_count - int(recycled.sum())
+                                    + int(np.count_nonzero(self.recycled_slots & renew & ~activate)))
+        replaced_slots = renew | activate
+        self.recycled_slots[replaced_slots] = recycled[replaced_slots]
+        self.readiness = np.where(renew | protected, 0., readiness)
+        if renew.any():
+            self.ages[renew] = 0
+            for name, values in self.bit_readiness.items():
+                slots = np.tile(renew, self.interface.classes) if name == "head" else renew
+                values[slots] = 0
+        return activated_ages, restarted_ages, post_action, reflected_replacements
+
     def step(self, x, scores, labels=None, *, local_credit=None, integer_only=False):
         cfg = self.config
         self.updates += 1
@@ -186,11 +281,10 @@ class Plasticity:
         current = self.prospective.program
         active_by_id = {entry.identity: entry for entry in self.active}
         linked = self.references >= 0
-        reference_votes = linear_credit = prepared = None
+        reference_votes = on_votes = local_context = None
+        trace = self.prospective.cq_trace(x, integer_only=integer_only)
         if local_credit is None:
-            trace = self.prospective.cq_trace(x, integer_only=integer_only)
             on_votes = module_votes(self.prospective, trace.outputs)
-            prepared = trace, on_votes
             reference_votes = np.zeros_like(on_votes)
             if linked.any():
                 modules = tuple(active_by_id[identity].module for identity in self.references[linked])
@@ -198,76 +292,31 @@ class Plasticity:
                 reference_votes[:, linked] = module_votes(bank, bank.cq_trace(x, integer_only=integer_only).outputs)
             on_delta = on_votes - reference_votes
             on_gains = transition_gains(scores, on_delta, labels)
+            if self.directional:
+                on_gains = on_gains.astype(np.float32)
         else:
             positions = {entry.identity: i for i, entry in enumerate(self.active)}
             reference_columns = np.array([positions[identity] for identity in self.references[linked]], dtype=np.intp)
-            trace = self.prospective.cq_trace(x, integer_only=integer_only)
-            on_gains, wish = linear_module_credit(self.prospective, trace.outputs, local_credit.utility)
-            if linked.any():
-                on_gains[:, linked] = linear_reference_gains(
-                    local_credit.utility, self.prospective.head_matrix[:, linked], trace.outputs[:, linked],
-                    local_credit.bank.head_matrix[:, reference_columns], local_credit.features[:, reference_columns],
-                )
-            if local_credit.mass_utility is not None:
-                on_gains[:, ~linked] += local_credit.mass_utility[:, None]
-            linear_credit = trace, wish, local_credit.utility
+            on_gains, local_context = local_credit.proposals(self.prospective, trace, linked, reference_columns)
         on = cfg.observe_readiness(self.readiness, on_gains)
         occupancy = (self.committed_lut_bits / cfg.retirement_budget_bits
                      if cfg.retirement_budget_bits is not None else 0.)
         admission_score = on - occupancy * ~linked if cfg.budget_admission_offset else on
         activate = admission_score >= cfg.module_threshold
-        sample = np.empty(0, dtype=np.intp)
-        off = np.empty(0)
-        retire = np.empty(0, dtype=bool)
-        retired_ages = np.empty(0, dtype=np.int64)
-        off_abs = None
         acquisition = activate & ~linked
-        addition = tuple(current.modules[i] for i in np.flatnonzero(acquisition))
+        acquired_slots = np.flatnonzero(acquisition)
+        additions = tuple(current.modules[i] for i in acquired_slots)
         replacements = {self.references[i]: current.modules[i] for i in np.flatnonzero(activate & linked)}
-        removal = ()
-        detached = np.zeros_like(activate)
         if local_credit is None:
             delta = on_delta[:, activate].sum(axis=1, dtype=np.int32)
         else:
             delta = self.prospective.readout(trace.outputs, activate, integer_only=integer_only)
             delta -= local_credit.bank.readout(local_credit.features, reference_columns[activate[linked]],
                                                integer_only=integer_only)
-        isolated = float(on_gains[:, activate].sum(axis=1).mean())
-        if cfg.retire and cfg.retirement_sample and self.active:
-            sample = self.retirement.choice(len(self.active), min(cfg.retirement_sample, len(self.active)),
-                                            replace=False, shuffle=False)
-            sampled = [self.active[i] for i in sample]
-            if local_credit is None:
-                bank = CompiledBank(replace(self.interface, modules=tuple(e.module for e in sampled)))
-                off_votes = module_votes(bank, bank.cq_trace(x, integer_only=integer_only).outputs)
-                off_gains = transition_gains(scores, -off_votes, labels)
-            else:
-                off_gains = -local_credit.gains[:, sample]
-                if local_credit.mass_utility is not None:
-                    off_gains -= local_credit.mass_utility[:, None]
-            off = cfg.observe_readiness(np.asarray([entry.readiness for entry in sampled]), off_gains)
-            if cfg.retirement_budget_bits is None:
-                retire = off >= cfg.module_threshold
-            else:
-                retire = off + occupancy > cfg.module_threshold
-            if replacements:
-                # A selected refinement already withdraws its reference's votes.
-                retire &= [entry.identity not in replacements for entry in sampled]
-            removal = tuple(entry.module for entry, yes in zip(sampled, retire, strict=True) if yes)
-            if removal:
-                retired_ids = [entry.identity for entry, yes in zip(sampled, retire, strict=True) if yes]
-                detached = np.isin(self.references, retired_ids)
-            retired_ages = np.asarray([self.updates - entry.birth
-                                       for entry, yes in zip(sampled, retire, strict=True) if yes], dtype=np.int64)
-            off_abs = float(np.abs(off_gains).mean())
-            if local_credit is None:
-                delta -= off_votes[:, retire].sum(axis=1, dtype=np.int32)
-            else:
-                delta -= local_credit.bank.readout(local_credit.features, sample[retire], integer_only=integer_only)
-            isolated += float(off_gains[:, retire].sum(axis=1).mean())
-            for entry, readiness, removed in zip(sampled, off, retire, strict=True):
-                if not removed:
-                    entry.readiness = readiness
+        retirements = self._sample_retirements(x, scores, labels, local_credit, replacements, occupancy, integer_only)
+        delta -= retirements.withdrawn_votes
+        isolated = float(on_gains[:, activate].sum(axis=1).mean()) + retirements.isolated_gain
+        removal = retirements.modules
 
         joint = 0.
         if activate.any() or removal:
@@ -276,11 +325,9 @@ class Plasticity:
             if local_credit is None:
                 joint = float(objective_gains(scores, scores + delta, labels).mean())
             else:
-                joint = float((local_credit.utility * delta).sum(axis=1).mean())
-                if local_credit.mass_utility is not None:
-                    joint += float(local_credit.mass_utility.mean()) * (len(addition) - len(removal))
+                joint = local_credit.joint_gain(delta, len(additions) - len(removal))
 
-        protected = activate | detached
+        protected = activate | retirements.detached
         survivor = ~protected
         new_modules = list(current.modules)
         recycled = np.zeros(len(on), dtype=bool)
@@ -293,60 +340,46 @@ class Plasticity:
                 new_modules[i] = module
         survivor &= ~recycled
         changed = (0, 0, 0)
+        coverage = ((0, 0),) * 3 if self.directional else ()
         if survivor.any():
-            developed, changed = develop_with_inertia(
-                self.prospective, scores, labels, survivor, self.bit_readiness,
-                decay_factor=cfg.bit_decay_factor, threshold=cfg.bit_threshold, reference_votes=reference_votes,
-                linear_credit=linear_credit, prepared=prepared)
+            if local_credit is None:
+                wish, moments = terminal_development(self.prospective, trace, scores, labels, on_votes, reference_votes)
+            else:
+                wish, moments = local_credit.development(trace, local_context)
+            developed, changed, coverage = develop_with_inertia(
+                self.prospective, trace, wish, moments, survivor, self.bit_readiness,
+                decay_factor=cfg.bit_decay_factor, threshold=cfg.bit_threshold,
+                directional=self.directional, smooth=self.smooth)
             for i in np.flatnonzero(survivor):
-                new_modules[i] = developed.program.modules[i]
+                new_modules[i] = developed.modules[i]
 
-        # Retire old positions before additions. Swap-tail deletes without scanning
-        # the established population or changing the identity of surviving histories.
-        for i in sorted(sample[retire], reverse=True):
-            last = self.active.pop()
-            if i < len(self.active):
-                self.active[i] = last
-        refinements = tuple((active_by_id[identity].module, module) for identity, module in replacements.items())
-        for identity, module in replacements.items():
-            entry = active_by_id[identity]
-            entry.module = module
-            entry.readiness = 0.
-        self.references[detached | recycled] = -1
-        for slot, module in zip(np.flatnonzero(acquisition), addition, strict=True):
-            self.references[slot] = self.next_identity
-            self.active.append(Established(module, self.updates, 0., self.next_identity))
-            self.next_identity += 1
+        refinements = self._publish(
+            retirements.positions, replacements, active_by_id, retirements.detached, recycled, acquired_slots, additions)
+        activated_ages, restarted_ages, post_action, reflected_replacements = self._finish_prospects(
+            new_modules, on, activate, acquisition, protected, survivor, recycled, len(removal))
+        revised = tuple(new_modules)
+        if revised != current.modules:
+            self.prospective = CompiledBank(replace(current, modules=revised))
 
-        restart = survivor & (self.renewal.random(len(survivor)) < cfg.restart)
-        renew = restart | recycled
-        activated_ages, restarted_ages = self.ages[activate].copy(), self.ages[restart].copy()
-        self._initialize(np.flatnonzero(restart), new_modules)
-        post_action = None
-        reflected_replacements = 0
-        if cfg.reflected_replacement:
-            slot_readiness = np.where(renew | protected, 0., on)
-            probability = reflected_probability(slot_readiness)
-            slots = np.flatnonzero(self.post_rng.random(len(on)) < probability)
-            reflected_replacements = len(slots)
-            post_action = "random" if reflected_replacements else "nothing"
-            if reflected_replacements:
-                self._initialize(slots, new_modules, self.post_rng)
-                renew[slots] = True
-        self.retirees_readmitted += int(np.count_nonzero(self.recycled_slots & acquisition))
-        self.retirees_discarded += (len(removal) - int(recycled.sum())
-                                    + int(np.count_nonzero(self.recycled_slots & renew & ~activate)))
-        replaced_slots = renew | activate
-        self.recycled_slots[replaced_slots] = recycled[replaced_slots]
-
-        self.readiness = np.where(renew | protected, 0., on)
-        if renew.any():
-            self.ages[renew] = 0
-            for name, values in self.bit_readiness.items():
-                slots = np.tile(renew, self.interface.classes) if name == "head" else renew
-                values[slots] = 0
-        self.prospective = CompiledBank(replace(current, modules=tuple(new_modules)))
-        return PresenceStep(addition, removal, delta, on, off, activate, retire,
-                            activated_ages, restarted_ages, retired_ages, isolated, joint, changed,
-                            float(np.abs(on_gains).mean()), off_abs, int(recycled.sum()), post_action,
-                            reflected_replacements, refinements)
+        return PresenceStep(
+            added=additions,
+            removed=removal,
+            delta=delta,
+            on_signal=on,
+            off_signal=retirements.signal,
+            activated=activate,
+            retired=retirements.selected,
+            activated_ages=activated_ages,
+            restarted_ages=restarted_ages,
+            retired_ages=retirements.ages,
+            isolated_gain=isolated,
+            joint_gain=joint,
+            changed_entries=changed,
+            on_mean_abs_gain=float(np.abs(on_gains).mean()),
+            off_mean_abs_gain=retirements.mean_abs_gain,
+            recycled=int(recycled.sum()),
+            post_action=post_action,
+            reflected_replacements=reflected_replacements,
+            refinements=refinements,
+            evidence_counts=coverage,
+        )
