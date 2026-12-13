@@ -19,3 +19,15 @@ the earlier configuration.
 - Depth 1 [metrics](100ep-depth-1-metrics.json) and [final executable](100ep-depth-1-model.json.gz)
 - Depth 2 [metrics](100ep-depth-2-metrics.json) and [final executable](100ep-depth-2-model.json.gz)
 - Depth 4 [metrics](100ep-depth-4-metrics.json) and [final executable](100ep-depth-4-model.json.gz)
+
+### 100k-bit additive runs
+
+- Depth 1 [metrics](100ep-100k-depth-1-metrics.json) and [final executable](100ep-100k-depth-1-model.json.gz)
+- Depth 2 [metrics](100ep-100k-depth-2-metrics.json) and [final executable](100ep-100k-depth-2-model.json.gz)
+- Depth 4 [metrics](100ep-100k-depth-4-metrics.json) and [final executable](100ep-100k-depth-4-model.json.gz)
+
+## 100k-bit additive runs with no readiness decay
+
+- Depth 1 [metrics](100ep-100k-no-decay-depth-1-metrics.json) and [final executable](100ep-100k-no-decay-depth-1-model.json.gz)
+- Depth 2 [metrics](100ep-100k-no-decay-depth-2-metrics.json) and [final executable](100ep-100k-no-decay-depth-2-model.json.gz)
+- Depth 4 [metrics](100ep-100k-no-decay-depth-4-metrics.json) and [final executable](100ep-100k-no-decay-depth-4-model.json.gz)

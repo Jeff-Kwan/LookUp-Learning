@@ -103,6 +103,53 @@ The output head is last in every list. Commit and retirement counts cover all 10
 
 Late growth was concentrated in the output head. The deeper residual banks continued to change prospective parameters rapidly even as their published widths leveled off or shrank. That distinction matters for interpreting the telemetry. A flat published width can coexist with sustained search in the pool. These are single-seed trajectories, and the saved telemetry gives action counts rather than distributions of raw inertia or readiness.
 
+## 100-epoch additive comparison at 100k bits per bank
+
+The 100k runs kept additive inertia and readiness, the seed-42 data order, and the same architectures and 100-epoch schedule. They lowered the module readiness threshold from **1.0 to 0.5** alongside the budget change. The comparison therefore measures the two settings together.
+
+### Accuracy and loss
+
+| Depth | Budget per bank | Train accuracy | Validation accuracy | Train CE | Validation CE | Peak validation accuracy (epoch) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 100k | 95.91% | 94.10% | 0.59091 | 0.62583 | 94.72% (89) |
+| 1 | 1M | 97.14% | 94.68% | 0.30892 | 0.36758 | 95.20% (97) |
+| 2 | 100k | 97.90% | 95.68% | 0.51024 | 0.55844 | 95.90% (93) |
+| 2 | 1M | 97.85% | 95.56% | 0.25088 | 0.31426 | 95.96% (98) |
+| 4 | 100k | 98.02% | 96.06% | 0.50998 | 0.55633 | 96.06% (100) |
+| 4 | 1M | 97.88% | 95.84% | 0.23738 | 0.29788 | 96.28% (48) |
+
+At epoch 100, the 100k setting changed validation accuracy by **−0.58, +0.12, and +0.22 percentage points** at depths 1, 2, and 4 respectively. The 1M runs reached higher peak validation accuracy at all three depths. The 100k runs also finished with higher count CE on both splits at every depth. For example, depth 4 classified slightly more validation examples correctly at epoch 100, but its validation CE rose from 0.29788 to 0.55633. Accuracy tracks which class wins. Count CE also reflects the probability assigned to the correct class.
+
+### Published size by bank
+
+| Depth | Budget per bank | Final bank widths, head last | Residual bank bits, in order | Head bits | Embedding and reader bits | Total logical bits |
+| ---: | ---: | :--- | :--- | ---: | ---: | ---: |
+| 1 | 100k | [171] | — | 93,708 | 405,504 | 499,212 |
+| 1 | 1M | [390] | — | 213,720 | 405,504 | 619,224 |
+| 2 | 100k | [40, 177] | 41,600 | 96,996 | 409,600 | 548,196 |
+| 2 | 1M | [61, 437] | 63,440 | 239,476 | 409,600 | 712,516 |
+| 4 | 100k | [5, 13, 30, 185] | 5,200 · 13,520 · 31,200 | 101,380 | 417,792 | 569,092 |
+| 4 | 1M | [11, 21, 54, 468] | 11,440 · 21,840 · 56,160 | 256,464 | 417,792 | 763,696 |
+
+The 100k setting reduced total model size by **19.4%, 23.1%, and 25.5%** at depths 1, 2, and 4. Most of the savings came from the output head, which shrank by 56.2–60.5%. Every residual bank also ended smaller. The embedding and readers used the same number of bits within each depth. The budget controls readiness pressure, so the depth-4 head could finish at 101,380 bits with a 100,000-bit budget.
+
+### Readiness decay at 100k bits per bank
+
+This follow-up retained the 100k budget, additive accumulators, readiness threshold of 0.5, and seed-42 batch order. It changed only the module readiness retention factor from 0.99 to 1.0. Bit inertia already used a factor of 1.0.
+
+| Depth | Readiness factor | Final train accuracy | Final validation accuracy | Final train CE | Final validation CE | Peak validation accuracy (epoch) | Bank bits, head last | Total logical bits |
+| ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- | ---: |
+| 1 | 0.99 | 95.91% | 94.10% | 0.59091 | 0.62583 | 94.72% (89) | 93,708 | 499,212 |
+| 1 | 1.00 | 96.13% | 94.14% | 0.57613 | 0.61920 | 94.74% (82) | 91,516 | 497,020 |
+| 2 | 0.99 | 97.90% | 95.68% | 0.51024 | 0.55844 | 95.90% (93) | 41,600 · 96,996 | 548,196 |
+| 2 | 1.00 | 97.49% | 95.74% | 0.53813 | 0.57949 | 95.86% (99) | 39,520 · 97,544 | 546,664 |
+| 4 | 0.99 | 98.02% | 96.06% | 0.50998 | 0.55633 | 96.06% (100) | 5,200 · 13,520 · 31,200 · 101,380 | 569,092 |
+| 4 | 1.00 | 97.62% | 95.48% | 0.52394 | 0.57013 | 95.88% (70) | 10,400 · 10,400 · 35,360 · 95,900 | 569,852 |
+
+Depths 1 and 2 gained 0.04 and 0.06 percentage points of validation accuracy at epoch 100. Validation CE improved by 0.00663 at depth 1 and worsened by 0.02105 at depth 2. Depth 4 was 0.94 points ahead of its baseline at epoch 68, but finished 0.58 points behind with higher train and validation CE. Its no-decay peak was 95.88% at epoch 70, while the baseline reached 96.06% at epoch 100.
+
+Total size changed by less than 0.5% at each depth. At depth 4, removing decay reduced the head by 5,480 bits and increased the combined residual banks by 6,240 bits. On this seed, removing readiness decay offered no consistent advantage across depths.
+
 ## Reproduction and artifacts
 
 From the repository root, choose a fresh output directory. The command below runs the three depths sequentially, so wall times can differ from the concurrent run.
@@ -123,4 +170,6 @@ The corrected implementation passed 227 repository tests before the rerun. The t
 
 For the sequential long runs, use a fresh destination and change the flags to
 `--epochs 100 --budget 1000000`. The [run archive](../../experiments/results/step12f/README.md#100-epoch-runs)
-contains the per-epoch telemetry and final executables.
+contains the per-epoch telemetry and final executables. For the 100k comparison,
+use a separate fresh destination and pass `--epochs 100 --budget 100000 --module-threshold 0.5`.
+For the no-decay follow-up, add `--module-decay-factor 1.0` to the 100k command.

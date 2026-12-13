@@ -22,9 +22,9 @@ def evaluate(network, x, y):
     return metrics(scores, y)
 
 
-def run(data, depth, epochs, path, budget, *, module_threshold=None):
+def run(data, depth, epochs, path, budget, *, module_threshold=None, module_decay_factor=None):
     config = PlasticityConfig(retirement_budget_bits=budget, budget_admission_offset=budget is not None,
-                              module_threshold=module_threshold)
+                              module_threshold=module_threshold, module_decay_factor=module_decay_factor)
     learner = UnifiedPlasticity(data.train.shape[1], 10, depth, config=config)
     train, validation = data.train.astype(np.uint8), data.validation.astype(np.uint8)
     path.mkdir(parents=True, exist_ok=True)
@@ -98,13 +98,14 @@ def main():
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--budget", type=int, default=500_000, help="per-bank logical bits; 0 disables")
     parser.add_argument("--module-threshold", type=float, help="additive module readiness threshold")
+    parser.add_argument("--module-decay-factor", type=float, help="fraction of module readiness retained per update")
     parser.add_argument("--data-dir", type=Path, default=Path("data/mnist"))
     parser.add_argument("--destination", type=Path, default=Path("artifacts/unified-lcl"))
     args = parser.parse_args()
     if args.epochs < 1 or args.budget < 0:
         parser.error("epochs must be positive and budget nonnegative")
     run(Data(args.data_dir), args.depth, args.epochs, args.destination / f"depth-{args.depth}", args.budget or None,
-        module_threshold=args.module_threshold)
+        module_threshold=args.module_threshold, module_decay_factor=args.module_decay_factor)
 
 
 if __name__ == "__main__":
