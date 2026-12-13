@@ -171,6 +171,30 @@ and 5 (49). These single-bank interventions can affect the same example and
 share downstream pathways, so their effects cannot be added as independent
 contributions.
 
+## MNIST training-step runtime profile
+
+This baseline profile preceded the [array-backed runtime optimization](udlcl-runtime-optimization.md).
+
+The [training-step profiler](../../experiments/README.md#ud-lcl-training-step-profile)
+timed 12 full 512-example minibatches after 120 normal training steps.
+This run used depth 4, the default 500,000-bit bank budget, and one BLAS
+thread. Published widths grew from [12, 5, 12, 59] to [12, 7, 15, 60], with
+the head last. Mean wall time was 142.87 ms per step, with a median of
+144.64 ms and a 95th percentile of 175.81 ms.
+
+| Phase | Mean CPU time per step | Share of step CPU time |
+| --- | ---: | ---: |
+| Published forward pass | 8.92 ms | 6.3% |
+| Published backward pass | 12.02 ms | 8.4% |
+| Embedding and reader updates | 19.78 ms | 13.9% |
+| Constructive bank updates | 101.90 ms | 71.4% |
+
+A separate instrumented replay of four steps attributed much of the
+constructive cost to rebuilding banks after prospective LUT changes.
+Packing and unpacking bit words and validating module records ranked high,
+alongside reducing evidence moments. The function profile ranks hot paths.
+The phase table uses timings collected without the call profiler.
+
 ## Reproduction and artifacts
 
 From the repository root, choose a fresh output directory. The command below runs the three depths sequentially, so wall times can differ from the concurrent run.

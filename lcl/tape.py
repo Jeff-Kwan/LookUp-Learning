@@ -69,7 +69,7 @@ class TapeProgram:
             n, next_n = self.prefixes[i:i + 2]
             received = bank.cq_trace(tape[:, :n], integer_only=packed)
             votes = bank.readout(received.outputs, integer_only=packed)
-            exported = self._read(i + 1, votes, bank.program.width)
+            exported = self._read(i + 1, votes, bank.width)
             tape[:, n:next_n] = exported.outputs
             receivers.append(received)
             exports.append(exported)
@@ -112,13 +112,13 @@ def _coverage(*arrays):
 
 
 def _bank_wish(bank, received, wish, *, smooth=False):
-    if bank.program.binary_vote:
-        utility = vote_proportion_credit(wish, bank.program.n_inputs)
+    if bank.binary_vote:
+        utility = vote_proportion_credit(wish, bank.n_inputs)
         return utility @ bank.cq_weights[0], _coverage(utility)
     if smooth:
         utility = wish * bank.cq_slopes(received)
         return utility @ bank.cq_weights[0], _coverage(utility)
-    gains = cq_directional(bank.receiving, received.counts, bank.program.n_inputs, received.outputs, wish)
+    gains = cq_directional(bank.receiving, received.counts, bank.n_inputs, received.outputs, wish)
     upstream = directional_input_wish(received.inputs, bank.cq_weights[0], bank.cq_abs_weights, *gains)
     return upstream, _coverage(*gains)
 
@@ -215,7 +215,7 @@ class TapePlasticity:
         events.append(self.layers[-1].step(trace.head.inputs, trace.scores, labels))
         for i, event in enumerate(events):
             if event.added or event.removed or event.refinements:
-                network.banks[i] = CompiledBank(self.layers[i].program())
+                network.banks[i] = self.layers[i].published_bank(network.banks[i])
         constructed = process_time()
 
         embedding = network.embedding

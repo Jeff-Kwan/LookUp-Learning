@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .kernels import activation_moments, unary_address_reduce
+from .kernels import address_indices, group_addresses, unary_address_reduce
 
 
 _ZERO = -512
@@ -51,7 +51,8 @@ def _shared_scale(values):
     exponent = np.frexp(peaks)[1].astype(np.int16)
     with np.errstate(under="ignore"):
         normalized = np.ldexp(values, -exponent[None, :, None])
-    broad = np.any((values != 0) & (np.abs(normalized) < _MAX_BANK_SPREAD), axis=(0, 2))
+    np.abs(normalized, out=magnitude)
+    broad = np.any((values != 0) & (magnitude < _MAX_BANK_SPREAD), axis=(0, 2))
     return normalized, exponent, broad
 
 
@@ -94,20 +95,36 @@ def reduce_moments(values, group):
     return moments
 
 
-def receiving_moments(addresses, fitting, naddresses):
-    """Group example moments at each receiver's frozen LUT address."""
+def _zero_moments(shape):
+    return ScaledMoments(np.zeros(shape, dtype=np.float32), np.zeros(shape, dtype=np.float32),
+                         np.full(shape, _ZERO, dtype=np.int16))
+
+
+def receiving_statistics(addresses, fitting, entries):
+    """Group frozen LUT evidence and visits using the same flat address indices."""
     weights = np.asarray(fitting, dtype=np.float32)
     if weights.shape != addresses.shape:
         raise ValueError("Receiving wishes must match the frozen receiver trace.")
+    indices = address_indices(addresses, entries)
 
     def group(values, receivers):
-        return activation_moments(addresses[:, receivers], values[:, :, 0], naddresses)
+        # Wide-range rows are reduced separately in a compact address space.
+        selected = indices if isinstance(receivers, slice) else address_indices(addresses[:, receivers], entries)
+        values = values[:, :, 0]
+        return (group_addresses(selected, values, entries),
+                group_addresses(selected, np.square(values), entries))
 
-    return reduce_moments(weights[..., None], group)
+    width = addresses.shape[1]
+    moments = (reduce_moments(weights[..., None], group) if weights.any() else
+               _zero_moments((width, entries)))
+    visits = np.bincount(indices.ravel(), minlength=width * entries).reshape(width, entries)
+    return moments, visits
 
 
 def complement_moments(features, utility, minus=None, *, bits=None):
     """Visited moments using two contractions and row-total complements."""
+    if minus is None and not utility.any():
+        return _zero_moments((utility.shape[1] * features.shape[1], 2))
     x = features.astype(np.float32, copy=False)
 
     def group(values, columns):
@@ -154,7 +171,8 @@ def addressed_evidence(bits, moments, visits):
     first = moments.signed.reshape(bits.shape)
     second = moments.squared.reshape(bits.shape)
     signed = (1 - 2 * bits.astype(np.int8)) * first
-    scale = np.sqrt(np.multiply(second, visits, dtype=second.dtype))
+    scale = np.multiply(second, visits, dtype=second.dtype)
+    np.sqrt(scale, out=scale)
     return np.divide(signed, scale, out=np.zeros_like(signed), where=scale > 0)
 
 
@@ -168,12 +186,6 @@ def unary_visits(features):
     return np.stack((len(features) - ones, ones), axis=-1)
 
 
-def address_visits(addresses, entries):
-    width = addresses.shape[1]
-    offsets = addresses + entries * np.arange(width)
-    return np.bincount(offsets.ravel(), minlength=width * entries).reshape(width, entries)
-
-
 def step_bit_readiness(readiness, evidence, *, threshold, decay_factor, eligible=None):
     """Advance eligible accumulators and reset those that trigger a flip."""
     updated = accumulate_evidence(readiness, evidence, decay_factor)
@@ -181,4 +193,5 @@ def step_bit_readiness(readiness, evidence, *, threshold, decay_factor, eligible
     if eligible is not None:
         flips &= eligible
         updated = np.where(eligible, updated, readiness)
-    return np.where(flips, np.float32(0), updated), flips
+    np.copyto(updated, 0., where=flips)
+    return updated, flips

@@ -1,5 +1,7 @@
 """Fixed-resolution LUT addressing, directional credit, and surrogate credit."""
 
+from functools import lru_cache
+
 import numpy as np
 
 
@@ -18,7 +20,12 @@ def cq_indices(counts, mass, entries):
 def cq_read(tables, counts, mass):
     """Trace an attainable count, including the unclipped address for diagnostics."""
     entries = tables.shape[1]
-    indices = cq_indices(counts, mass, entries) if mass else np.zeros(counts.shape, dtype=np.intp)
+    if not mass:
+        indices = np.zeros(counts.shape, dtype=np.intp)
+    elif _can_lookup(counts, mass):
+        indices = _count_addresses(mass, entries)[0][counts]
+    else:
+        indices = cq_indices(counts, mass, entries)
     addresses = np.minimum(indices, entries - 1)
     return indices, addresses, tables[np.arange(len(tables)), addresses]
 
@@ -47,9 +54,7 @@ def cq_directional(tables, counts, mass, outputs, wish):
     return np.asarray(wish, dtype=np.float32) * plus, np.asarray(wish, dtype=np.float32) * minus
 
 
-def cq_surrogate(tables, counts, mass):
-    """Central difference with radius 1% of the attainable count mass."""
-    entries = tables.shape[1]
+def _surrogate_addresses(counts, mass, entries):
     denominator = 100 * mass
     limit = np.iinfo(np.int64).max
     scaled = counts.astype(np.int64 if 101 * mass * entries <= limit else object,
@@ -59,7 +64,35 @@ def cq_surrogate(tables, counts, mass):
         # Keep fractional counts through quantization, clipping to the endpoint bins.
         return np.clip(shifted * entries // denominator, 0, entries - 1).astype(np.intp, copy=False)
 
+    return address(scaled + mass), address(scaled - mass)
+
+
+def _can_lookup(counts, mass):
+    return (0 < mass <= 8192 and counts.dtype.kind in "iu"
+            and (not counts.size or (counts.min() >= 0 and counts.max() <= mass)))
+
+
+@lru_cache(maxsize=32)
+def _count_addresses(mass, entries):
+    # Addresses depend on mass and resolution. Trainable table bits stay live.
+    counts = np.arange(mass + 1, dtype=np.int64)
+    # One flat index identifies the pair of probe addresses.
+    positive, negative = _surrogate_addresses(counts, mass, entries)
+    result = cq_indices(counts, mass, entries), positive * entries + negative
+    for addresses in result:
+        addresses.setflags(write=False)
+    return result
+
+
+def cq_surrogate(tables, counts, mass):
+    """Central difference with radius 1% of the attainable count mass."""
+    entries = tables.shape[1]
     rows = np.arange(tables.shape[0])
-    difference = (tables[rows, address(scaled + mass)].astype(np.int8)
-                  - tables[rows, address(scaled - mass)])
+    if 0 < entries <= ENTRIES and _can_lookup(counts, mass):
+        _, pairs = _count_addresses(mass, entries)
+        differences = tables[:, :, None].astype(np.int8) - tables[:, None, :]
+        difference = differences.reshape(len(tables), entries * entries)[rows, pairs[counts]]
+    else:
+        upper, lower = _surrogate_addresses(counts, mass, entries)
+        difference = tables[rows, upper].astype(np.int8) - tables[rows, lower]
     return difference * np.float32(50 / mass), difference

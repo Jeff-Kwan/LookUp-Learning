@@ -120,33 +120,17 @@ class PackedUnaryCount:
         return result
 
 
-def _fitting_weights(weights, shape: tuple[int, int]) -> np.ndarray:
-    array = np.asarray(weights, dtype=np.float32)
-    if array.shape != shape or not np.isfinite(array).all():
-        raise ValueError("fitting weights must be finite and aligned with the trace")
-    return array
+def address_indices(counts, entries):
+    """Map receiver addresses into the flat grouped accumulator."""
+    addresses = _checked_counts(counts, entries)
+    return addresses.astype(np.intp, copy=False) + entries * np.arange(addresses.shape[1], dtype=np.intp)
 
 
-def _address_indices(counts, weights, naddresses):
-    addresses = _checked_counts(counts, naddresses)
-    fitting = _fitting_weights(weights, addresses.shape)
-    row_offsets = np.arange(addresses.shape[1], dtype=np.intp) * naddresses
-    return addresses.astype(np.intp, copy=False) + row_offsets, fitting
-
-
-def _group_addresses(indices, evidence, naddresses):
-    result = np.zeros((indices.shape[1], naddresses), dtype=np.float32)
+def group_addresses(indices, evidence, entries):
+    """Accumulate in example order with the original FP32 rounding."""
+    result = np.zeros((indices.shape[1], entries), dtype=np.float32)
     np.add.at(result.ravel(), indices.ravel(), evidence.ravel())
     return result
-
-
-def activation_moments(counts, weights, naddresses: int) -> tuple[np.ndarray, np.ndarray]:
-    """Group the sum of wishes and the sum of example-wise squared wishes."""
-    with np.errstate(over="raise", invalid="raise", under="ignore"):
-        indices, fitting = _address_indices(counts, weights, naddresses)
-        first = _group_addresses(indices, fitting, naddresses)
-        second = _group_addresses(indices, np.square(fitting), naddresses)
-    return first, second
 
 
 def unary_address_reduce(inputs, cases):

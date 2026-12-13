@@ -132,13 +132,13 @@ class Plasticity:
         self.retirees_readmitted = 0
         self.retirees_discarded = 0
         self.bit_readiness = {}
-        self.prospective = self._draw(config.population)
+        self.prospective = CompiledBank(self._draw(config.population))
 
     def _draw(self, count, rng=None):
         # The ordinary random mixer and head use the existing midpoint threshold.
         seed = int((self.renewal if rng is None else rng).integers(2**63))
-        return CompiledBank(initialize(self.interface.n_inputs, self.interface.classes, count, seed,
-                                       binary_vote=self.interface.binary_vote))
+        return initialize(self.interface.n_inputs, self.interface.classes, count, seed,
+                          binary_vote=self.interface.binary_vote)
 
     def _renew_slots(self, slots, modules, rng=None):
         self.references[slots] = -1
@@ -153,11 +153,14 @@ class Plasticity:
             else:
                 fresh.append(slot)
         if fresh:
-            for slot, module in zip(fresh, self._draw(len(fresh), rng).program.modules, strict=True):
+            for slot, module in zip(fresh, self._draw(len(fresh), rng).modules, strict=True):
                 modules[slot] = module
 
     def program(self):
         return replace(self.interface, modules=tuple(entry.module for entry in self.active))
+
+    def published_bank(self, previous):
+        return previous.republish(tuple(entry.module for entry in self.active))
 
     @property
     def committed_lut_bits(self):
@@ -173,7 +176,7 @@ class Plasticity:
                 "readmitted": self.retirees_readmitted, "discarded": self.retirees_discarded,
                 "pending": pending}
 
-    def _sample_retirements(self, inputs, scores, labels, local_credit, refinements, occupancy, packed):
+    def _sample_retirements(self, inputs, scores, labels, local_credit, published, refinements, occupancy, packed):
         cfg = self.config
         if not (cfg.retire and cfg.retirement_sample and self.active):
             return _Retirements()
@@ -182,8 +185,12 @@ class Plasticity:
                                         replace=False, shuffle=False)
         sampled = [self.active[i] for i in sample]
         if local_credit is None:
-            bank = CompiledBank(replace(self.interface, modules=tuple(entry.module for entry in sampled)))
-            votes = module_votes(bank, bank.cq_trace(inputs, integer_only=packed).outputs)
+            if published is not None:
+                bank, received = published
+                votes = module_votes(bank, received.outputs, sample)
+            else:
+                bank = CompiledBank(replace(self.interface, modules=tuple(entry.module for entry in sampled)))
+                votes = module_votes(bank, bank.cq_trace(inputs, integer_only=packed).outputs)
             gains = transition_gains(scores, -votes, labels)
         else:
             gains = local_credit.retirement_gains(sample)
@@ -211,7 +218,8 @@ class Plasticity:
         if local_credit is None:
             withdrawn = votes[:, selected].sum(axis=1, dtype=np.int32)
         else:
-            withdrawn = local_credit.bank.readout(local_credit.features, positions, integer_only=packed)
+            withdrawn = (local_credit.bank.readout(local_credit.features, positions, integer_only=packed)
+                         if len(positions) else 0)
         return _Retirements(
             signal=signal,
             selected=selected,
@@ -274,29 +282,35 @@ class Plasticity:
                 values[slots] = 0
         return activated_ages, restarted_ages, post_action, reflected_replacements
 
-    def step(self, x, scores, labels=None, *, local_credit=None, integer_only=False):
+    def step(self, x, scores, labels=None, *, local_credit=None, published=None, integer_only=False):
         cfg = self.config
         self.updates += 1
         self.ages += 1
-        current = self.prospective.program
+        current = self.prospective
         active_by_id = {entry.identity: entry for entry in self.active}
         linked = self.references >= 0
         reference_votes = on_votes = local_context = None
         trace = self.prospective.cq_trace(x, integer_only=integer_only)
+        if local_credit is not None or published is not None:
+            positions = {entry.identity: i for i, entry in enumerate(self.active)}
+            reference_columns = np.array([positions[identity] for identity in self.references[linked]], dtype=np.intp)
         if local_credit is None:
             on_votes = module_votes(self.prospective, trace.outputs)
             reference_votes = np.zeros_like(on_votes)
             if linked.any():
-                modules = tuple(active_by_id[identity].module for identity in self.references[linked])
-                bank = CompiledBank(replace(self.interface, modules=modules))
-                reference_votes[:, linked] = module_votes(bank, bank.cq_trace(x, integer_only=integer_only).outputs)
+                if published is not None:
+                    bank, received = published
+                    reference_votes[:, linked] = module_votes(bank, received.outputs, reference_columns)
+                else:
+                    modules = tuple(active_by_id[identity].module for identity in self.references[linked])
+                    bank = CompiledBank(replace(self.interface, modules=modules))
+                    reference_votes[:, linked] = module_votes(
+                        bank, bank.cq_trace(x, integer_only=integer_only).outputs)
             on_delta = on_votes - reference_votes
             on_gains = transition_gains(scores, on_delta, labels)
             if self.directional:
                 on_gains = on_gains.astype(np.float32)
         else:
-            positions = {entry.identity: i for i, entry in enumerate(self.active)}
-            reference_columns = np.array([positions[identity] for identity in self.references[linked]], dtype=np.intp)
             on_gains, local_context = local_credit.proposals(self.prospective, trace, linked, reference_columns)
         on = cfg.observe_readiness(self.readiness, on_gains)
         occupancy = (self.committed_lut_bits / cfg.retirement_budget_bits
@@ -305,15 +319,20 @@ class Plasticity:
         activate = admission_score >= cfg.module_threshold
         acquisition = activate & ~linked
         acquired_slots = np.flatnonzero(acquisition)
-        additions = tuple(current.modules[i] for i in acquired_slots)
-        replacements = {self.references[i]: current.modules[i] for i in np.flatnonzero(activate & linked)}
+        additions = current.export_modules(acquired_slots)
+        refinement_slots = np.flatnonzero(activate & linked)
+        replacements = dict(zip(self.references[refinement_slots], current.export_modules(refinement_slots), strict=True))
         if local_credit is None:
             delta = on_delta[:, activate].sum(axis=1, dtype=np.int32)
+        elif activate.any():
+            delta = current.readout(trace.outputs, activate, integer_only=integer_only)
+            replaced_columns = reference_columns[activate[linked]]
+            if len(replaced_columns):
+                delta -= local_credit.bank.readout(local_credit.features, replaced_columns, integer_only=integer_only)
         else:
-            delta = self.prospective.readout(trace.outputs, activate, integer_only=integer_only)
-            delta -= local_credit.bank.readout(local_credit.features, reference_columns[activate[linked]],
-                                               integer_only=integer_only)
-        retirements = self._sample_retirements(x, scores, labels, local_credit, replacements, occupancy, integer_only)
+            delta = np.zeros_like(scores, dtype=np.int64)
+        retirements = self._sample_retirements(
+            x, scores, labels, local_credit, published, replacements, occupancy, integer_only)
         delta -= retirements.withdrawn_votes
         isolated = float(on_gains[:, activate].sum(axis=1).mean()) + retirements.isolated_gain
         removal = retirements.modules
@@ -329,7 +348,7 @@ class Plasticity:
 
         protected = activate | retirements.detached
         survivor = ~protected
-        new_modules = list(current.modules)
+        new_modules = {}
         recycled = np.zeros(len(on), dtype=bool)
         if removal:
             eligible = np.flatnonzero(survivor)
@@ -341,6 +360,7 @@ class Plasticity:
         survivor &= ~recycled
         changed = (0, 0, 0)
         coverage = ((0, 0),) * 3 if self.directional else ()
+        developed = {}
         if survivor.any():
             if local_credit is None:
                 wish, moments = terminal_development(self.prospective, trace, scores, labels, on_votes, reference_votes)
@@ -350,16 +370,12 @@ class Plasticity:
                 self.prospective, trace, wish, moments, survivor, self.bit_readiness,
                 decay_factor=cfg.bit_decay_factor, threshold=cfg.bit_threshold,
                 directional=self.directional, smooth=self.smooth)
-            for i in np.flatnonzero(survivor):
-                new_modules[i] = developed.modules[i]
 
         refinements = self._publish(
             retirements.positions, replacements, active_by_id, retirements.detached, recycled, acquired_slots, additions)
         activated_ages, restarted_ages, post_action, reflected_replacements = self._finish_prospects(
             new_modules, on, activate, acquisition, protected, survivor, recycled, len(removal))
-        revised = tuple(new_modules)
-        if revised != current.modules:
-            self.prospective = CompiledBank(replace(current, modules=revised))
+        self.prospective = current.with_updates(developed, new_modules)
 
         return PresenceStep(
             added=additions,

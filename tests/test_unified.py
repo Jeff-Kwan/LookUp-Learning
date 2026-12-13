@@ -1,12 +1,16 @@
 """Scalar and architectural checks for single-count deep LCL."""
 
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from dataclasses import asdict, replace
 from fractions import Fraction
 import unittest
 
 import numpy as np
 
-from lcl.adaptation import complement_moments
+from lcl.adaptation import complement_moments, receiving_statistics
 from lcl.constructive import CompiledBank, initialize
+from lcl.count_loss import candidate_feature_gains, objective_gains, single_vote_gains
 from lcl.bank_credit import LocalVoteCredit
 from lcl.plasticity import Plasticity, PlasticityConfig
 from lcl.readers import Reader
@@ -21,6 +25,84 @@ def scalar_cq_difference(count, table, mass):
 
 
 class UnifiedTests(unittest.TestCase):
+    def test_array_bank_edits_preserve_snapshots_and_refresh_caches(self):
+        original = initialize(13, 3, 3, 11)
+        bank = CompiledBank(original)
+        rng = np.random.default_rng(34)
+        x = rng.integers(2, size=(29, 13), dtype=np.uint8)
+        before = bank.scores(x)
+        expected_packed = bank.cq_trace(x, integer_only=True)
+        np.testing.assert_array_equal(bank.readout(expected_packed.outputs, integer_only=True), before)
+
+        # A receiver-only update can reuse the other parameter arrays and caches.
+        revised = bank.with_updates({"receiving": bank.receiving ^ 1}, {})
+        self.assertIs(revised.cq_weights, bank.cq_weights)
+        self.assertIs(revised.cq_packed_readout, bank.cq_packed_readout)
+        np.testing.assert_array_equal(revised.cq_trace(x).outputs, bank.cq_trace(x).outputs ^ 1)
+        np.testing.assert_array_equal(bank.scores(x), before)
+        self.assertEqual(bank.program, original)
+
+        incoming = initialize(13, 3, 1, 39).modules[0]
+        expected_modules = (revised.program.modules[0], incoming, revised.program.modules[2])
+        replaced = revised.with_updates({}, {1: incoming})
+        self.assertEqual(replaced.program.modules, expected_modules)
+        published = bank.republish((original.modules[2], incoming))
+        for snapshot in (replaced, published, published.republish(())):
+            exported = CompiledBank(snapshot.program)
+            packed = snapshot.cq_trace(x, integer_only=True)
+            np.testing.assert_array_equal(snapshot.readout(packed.outputs, integer_only=True), exported.scores(x))
+            np.testing.assert_array_equal(snapshot.scores(x), exported.scores(x))
+        self.assertEqual(published.program, replace(original, modules=(original.modules[2], incoming)))
+
+    def test_terminal_feature_gain_and_fp32_vote_gains_match_full_calculation(self):
+        rng = np.random.default_rng(68)
+        features = rng.integers(2, size=(17, 8), dtype=np.uint8)
+        coefficients = rng.integers(-1, 2, size=(8, 4), dtype=np.int8)
+        scores = rng.integers(1, 50, size=(17, 8, 4), dtype=np.int64)
+        labels = rng.integers(4, size=17)
+        off = scores - features[..., None] * coefficients
+        for targets in (labels, np.eye(4)[labels] * .8 + .05):
+            np.testing.assert_array_equal(candidate_feature_gains(scores, features, coefficients, targets),
+                                          objective_gains(off, off + coefficients, targets))
+            expected = single_vote_gains(scores, targets)
+            rounded = single_vote_gains(scores, targets, dtype=np.float32)
+            for actual, reference in zip(rounded, expected, strict=True):
+                np.testing.assert_array_equal(actual, reference.astype(np.float32))
+
+    def test_zero_receiving_utility_preserves_visits(self):
+        addresses = np.array([[0, 1], [0, 2], [2, 1]], dtype=np.intp)
+        moments, visits = receiving_statistics(addresses, np.zeros(addresses.shape), 3)
+        np.testing.assert_array_equal(visits, [[2, 0, 1], [0, 2, 1]])
+        np.testing.assert_array_equal(moments.signed, np.zeros((2, 3)))
+        np.testing.assert_array_equal(moments.squared, np.zeros((2, 3)))
+
+    def test_parallel_updates_match_sequential_events_and_state(self):
+        config = PlasticityConfig(population=7, module_threshold=.45, retirement_budget_bits=3000,
+                                  budget_admission_offset=True)
+        reference = UnifiedPlasticity(17, 3, 4, width=11, config=config)
+        rng = np.random.default_rng(17)
+        batches = [rng.integers(2, size=(23, 17), dtype=np.uint8) for _ in range(20)]
+        for x in batches[:8]:
+            reference.step(x, x[:, 0].astype(int) + x[:, 1])
+        parallel = deepcopy(reference)
+        with ThreadPoolExecutor(2) as executor:
+            for x in batches[8:]:
+                labels = x[:, 0].astype(int) + x[:, 1]
+                sequential_result = reference.step(x, labels)
+                parallel_result = parallel.step(x, labels, executor=executor)
+                self.assertIn("parallel_updates", parallel_result[2])
+                np.testing.assert_equal([asdict(event) for event in parallel_result[0]],
+                                        [asdict(event) for event in sequential_result[0]])
+                self.assertEqual(parallel_result[1], sequential_result[1])
+                self.assertEqual(parallel.network.payload(), reference.network.payload())
+                np.testing.assert_array_equal(parallel.embedding_readiness, reference.embedding_readiness)
+                np.testing.assert_equal(parallel.reader_readiness, reference.reader_readiness)
+        self.assertGreater(reference.network.banks[-1].width, 0)
+        for parallel_bank, sequential_bank in zip(parallel.layers, reference.layers, strict=True):
+            self.assertEqual(parallel_bank.prospective.program, sequential_bank.prospective.program)
+            np.testing.assert_equal(parallel_bank.bit_readiness, sequential_bank.bit_readiness)
+            np.testing.assert_array_equal(parallel_bank.references, sequential_bank.references)
+
     def test_readers_and_endpoint_derivative(self):
         rng = np.random.default_rng(31)
         tables = rng.integers(2, size=(4, 16), dtype=np.uint8)
@@ -72,7 +154,6 @@ class UnifiedTests(unittest.TestCase):
         self.assertEqual(learner.network.masses, (10,))
         self.assertEqual(len(learner.layers), 1)
         self.assertEqual(learner.layers[0].program().n_inputs, 8)
-        from dataclasses import replace
         from lcl.plasticity import Established
 
         layer = learner.layers[0]
@@ -112,7 +193,6 @@ class UnifiedTests(unittest.TestCase):
         for i, width in enumerate((3, 0, 5, 9)):
             bank = initialize(7, 7 if i < 3 else 3, max(1, width), i)
             if not width:
-                from dataclasses import replace
                 bank = replace(bank, modules=())
             network.banks[i] = CompiledBank(bank)
         network.refresh_masses()

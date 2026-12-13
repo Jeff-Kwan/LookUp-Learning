@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .adaptation import addressed_evidence, address_visits, receiving_moments, step_bit_readiness
+from .adaptation import addressed_evidence, receiving_statistics, step_bit_readiness
 from .count_quant import ENTRIES, cq_read, cq_surrogate
 from .kernels import pack_words, unpack_words
 
@@ -36,8 +36,8 @@ class Reader:
         return utility, mass_utility, differences
 
     def evidence(self, trace, wish):
-        moments = receiving_moments(trace.addresses, wish, ENTRIES)
-        return addressed_evidence(self.tables, moments, address_visits(trace.addresses, ENTRIES))
+        moments, visits = receiving_statistics(trace.addresses, wish, ENTRIES)
+        return addressed_evidence(self.tables, moments, visits)
 
     def apply_evidence(self, evidence, readiness, config):
         updated, flips = step_bit_readiness(

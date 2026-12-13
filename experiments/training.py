@@ -1,5 +1,7 @@
 """Shared command-line settings, evaluation, and telemetry for training runners."""
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -45,3 +47,9 @@ def model_sizes(learner):
     fixed_bits += sum(reader.tables.size for reader in network.readers)
     return dict(widths=widths, bank_bits=bank_bits, fixed_bits=fixed_bits,
                 total_bits=sum(bank_bits) + fixed_bits)
+
+
+
+def update_workers(count):
+    """Keep the same worker pool across training steps."""
+    return ThreadPoolExecutor(count) if count > 1 else nullcontext(None)

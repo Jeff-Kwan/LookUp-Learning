@@ -5,18 +5,20 @@ from dataclasses import dataclass
 import numpy as np
 
 from .adaptation import (
-    addressed_evidence, address_visits, complement_moments, receiving_moments, reduce_moments,
+    addressed_evidence, complement_moments, receiving_statistics, reduce_moments,
     step_bit_readiness, unary_visits,
 )
 from .binary_vote import vote_proportion_credit
 from .constructive import CompiledBank
-from .count_loss import objective_gains, single_vote_gains
+from .count_loss import candidate_feature_gains, single_vote_gains
 from .count_quant import cq_directional
 
 
-def module_votes(bank, hidden):
-    """Example × module × class contribution array."""
-    return ((bank.head_matrix.T[None, :, :] >> hidden[:, :, None]) & 1).astype(np.int8)
+def module_votes(bank, hidden, columns=slice(None)):
+    """Example × selected module × class contribution array."""
+    words = bank.head_matrix[:, columns].T
+    features = hidden[:, columns]
+    return ((words[None, :, :] >> features[:, :, None]) & 1).astype(np.int8)
 
 
 def linear_module_credit(bank, features, utility):
@@ -39,7 +41,7 @@ def linear_reference_gains(utility, candidate_words, candidate_features, referen
 def _head_moments(bank, trace, votes, plus, minus):
     # Orient toward bit one before orienting toward a flip.
     head = np.where(votes, -minus, plus).transpose(0, 2, 1).reshape(len(trace.inputs), -1)
-    addressed = np.tile(trace.outputs, (1, bank.program.classes))
+    addressed = np.tile(trace.outputs, (1, bank.classes))
 
     def group(values, columns):
         visits = addressed[:, columns, None] == np.arange(2)
@@ -53,20 +55,20 @@ def terminal_development(bank, trace, active, labels, votes, reference_votes):
     """Construct the receiver wish and output moments for an isolated candidate."""
     scores = active[:, None, :] + votes - reference_votes
     coefficients = bank.cq_output_change.T
-    off = scores - trace.outputs[:, :, None] * coefficients
-    wish = objective_gains(off, off + coefficients, labels)
-    plus, minus = single_vote_gains(scores, labels)
+    wish = candidate_feature_gains(scores, trace.outputs, coefficients, labels)
+    # The moment reducer stores FP32 evidence. Round before broadcasting the class arrays.
+    plus, minus = single_vote_gains(scores, labels, dtype=np.float32)
     return wish, _head_moments(bank, trace, votes, plus, minus)
 
 
 def develop_with_inertia(bank, trace, wish, head_moments, survivors, bit_readiness, *,
                          decay_factor, threshold, directional=False, smooth=False):
     """Develop prospective bits and return telemetry in mixer, receiver, head order."""
-    if bank.program.binary_vote:
-        utility = vote_proportion_credit(wish, bank.program.n_inputs)
+    if bank.binary_vote:
+        utility = vote_proportion_credit(wish, bank.n_inputs)
         mixing = complement_moments(trace.inputs, utility)
     elif directional and not smooth:
-        plus, minus = cq_directional(bank.receiving, trace.counts, bank.program.n_inputs, trace.outputs, wish)
+        plus, minus = cq_directional(bank.receiving, trace.counts, bank.n_inputs, trace.outputs, wish)
         mixing = complement_moments(trace.inputs, plus, minus, bits=bank.mixer)
     else:
         mixing = complement_moments(trace.inputs, (wish * bank.cq_slopes(trace)).astype(np.float32))
@@ -74,13 +76,13 @@ def develop_with_inertia(bank, trace, wish, head_moments, survivors, bit_readine
     families = [("mixer", bank.mixer, mixing, unary_visits(trace.inputs), survivors)]
     edits = dict.fromkeys(("mixer", "receiving", "head"), 0)
     coverage = dict.fromkeys(edits, (0, 0)) if directional else {}
-    bits = {"receiving": bank.receiving}
-    if not bank.program.binary_vote:
-        entries = bank.program.receiving_entries
-        moments = receiving_moments(trace.addresses, wish, entries)
-        families.append(("receiving", bank.receiving, moments, address_visits(trace.addresses, entries), survivors))
-    head_visits = np.tile(unary_visits(trace.outputs), (bank.program.classes, 1))
-    families.append(("head", bank.head, head_moments, head_visits, np.tile(survivors, bank.program.classes)))
+    bits = {}
+    if not bank.binary_vote:
+        entries = bank.receiving_entries
+        moments, visits = receiving_statistics(trace.addresses, wish, entries)
+        families.append(("receiving", bank.receiving, moments, visits, survivors))
+    head_visits = np.tile(unary_visits(trace.outputs), (bank.classes, 1))
+    families.append(("head", bank.head, head_moments, head_visits, np.tile(survivors, bank.classes)))
 
     for name, current, moments, visits, slots in families:
         evidence = addressed_evidence(current, moments, visits)
@@ -91,10 +93,10 @@ def develop_with_inertia(bank, trace, wish, head_moments, survivors, bit_readine
         mask = slots.reshape((-1,) + (1,) * (current.ndim - 1))
         bit_readiness[name], accepted = step_bit_readiness(
             previous, evidence, threshold=threshold, decay_factor=decay_factor, eligible=mask)
-        bits[name] = current ^ accepted
         edits[name] = int(np.count_nonzero(accepted))
-    program = bank.revised(**bits) if any(edits.values()) else bank.program
-    return program, tuple(edits.values()), tuple(coverage.values())
+        if edits[name]:
+            bits[name] = current ^ accepted
+    return bits, tuple(edits.values()), tuple(coverage.values())
 
 
 @dataclass(frozen=True)

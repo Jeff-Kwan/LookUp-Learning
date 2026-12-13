@@ -50,6 +50,8 @@ reproduction commands, observations, and limitations in the step report.
 
 - [Unified Deep LCL initial benchmark archive](unified-deep-lcl.md)
 - [Step 12.f Unified Deep LCL](step12-f-unified-deep-lcl.md)
+- [UD-LCL runtime optimization](udlcl-runtime-optimization.md)
+- [UD-LCL computational optimization](udlcl-computational-optimization.md)
 - [Step 12.g Dense Tape LCL](step12-g-dense-tape-lcl.md)
 
 The [figure index](figures/README.md) links to the plots used in the reports.

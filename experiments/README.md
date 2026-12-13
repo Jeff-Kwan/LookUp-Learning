@@ -8,6 +8,7 @@ read `data/mnist` by default and accept `--data-dir PATH`.
 | [train_unified_lcl.py](train_unified_lcl.py) | Train UD-LCL, record per-epoch metrics and bank activity, and export packed executables |
 | [probe_unified_lcl.py](probe_unified_lcl.py) | Load a UD-LCL executable and measure residual votes and layer bypass effects |
 | [train_tape_lcl.py](train_tape_lcl.py) | Train DT-LCL, record directional evidence and bank activity, and export packed executables |
+| [profile_unified_lcl.py](profile_unified_lcl.py) | Time real MNIST training steps and identify hot functions in UD-LCL |
 | [profile_unary_count.py](profile_unary_count.py) | Profile the unary affine projection and its evidence reductions |
 | [epoch_data.py](epoch_data.py) | Load and binarize MNIST splits and determine minibatch order |
 | [training.py](training.py) | Share runner options, evaluation, and telemetry fields |
@@ -17,6 +18,11 @@ read `data/mnist` by default and accept `--data-dir PATH`.
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.train_unified_lcl \
   --depth 4 --epochs 5 --destination artifacts/udlcl-example
 ```
+
+UD-LCL runs sequentially by default. To use concurrent updates, add
+`--workers 2` and set `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1` before
+starting the process. Give each run enough CPU capacity for its update
+workers and BLAS threads.
 
 Use a fresh destination for each configuration. The [output inventory](results/README.md)
 lists local output filenames and their reports.
@@ -48,3 +54,23 @@ computation. See the [residual-bank analysis](../docs/reports/step12-f-unified-d
 intact and bypassed score vectors, votes, and counts of changed bits at each
 downstream stage. Each `block_N_changed_bit_stages` array names the columns
 of its corresponding `block_N_changed_bits` array.
+
+## UD-LCL training-step profile
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m experiments.profile_unified_lcl \
+  --depth 4 --warmup-steps 120 --steps 12 --profile-steps 4 \
+  --output artifacts/udlcl-step-profile.json
+```
+
+The profiler uses the training runner's split, minibatch order, and default
+500,000-bit bank budget. Step wall times exclude dataset loading and minibatch
+selection. The forward and backward CPU phases cover the published model.
+The remaining phases cover embedding and reader updates, prospective
+development, and publication. With `--workers 2`, these updates overlap and
+the report groups their process CPU time under `parallel_updates`.
+Function profiling replays the first measured minibatches sequentially
+from a separate copy of the warmed learner. Use `--profile-steps 0` when
+measuring peak RSS without that extra copy and `--warmup-steps 0` for
+the initial empty banks. JSON output includes per-step bank widths, phase
+timings, examples per second, CPU time per example, and the function table.

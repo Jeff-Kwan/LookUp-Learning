@@ -12,6 +12,7 @@ from .count_loss import count_feature_wish
 from .kernels import _bit_array
 from .plasticity import Plasticity, PlasticityConfig
 from .readers import Reader, ReaderTrace
+from .scheduling import run_updates
 from .unary_count import CompiledUnaryCount, UnaryCount
 
 
@@ -45,7 +46,7 @@ class UnifiedProgram:
         if self.embedding is not None:
             start = self.embedding.bits.shape[1]
             self.masses = (start, *(start + int(width) for width in
-                                   np.cumsum([bank.program.width for bank in self.banks[:-1]], dtype=np.int64)))
+                                   np.cumsum([bank.width for bank in self.banks[:-1]], dtype=np.int64)))
 
     def forward(self, inputs, *, packed=False):
         x = _bit_array(inputs, ndim=2)
@@ -64,7 +65,7 @@ class UnifiedProgram:
             readers.append(read)
             x = read.outputs
         head = self.banks[-1]
-        if x.shape[1] != head.program.n_inputs:
+        if x.shape[1] != head.n_inputs:
             raise ValueError("input width differs from the classifier")
         received = head.cq_trace(x, integer_only=packed)
         scores = head.readout(received.outputs, integer_only=packed)
@@ -114,7 +115,7 @@ class UnifiedPlasticity:
         wishes, credit, diagnostics = [wish], [], [(gs, gm, slopes)]
         for i in range(len(banks) - 2, -1, -1):
             bank, received = banks[i], trace.receivers[i]
-            if bank.program.width:
+            if bank.width:
                 gains, module_wish = linear_module_credit(bank, received.outputs, gs)
             else:
                 gains = module_wish = np.empty((len(gs), 0), dtype=np.float32)
@@ -126,38 +127,65 @@ class UnifiedPlasticity:
             diagnostics.append((gs, gm, slopes))
         return tuple(reversed(credit)), tuple(reversed(wishes)), gs, tuple(reversed(diagnostics))
 
-    def step(self, inputs, labels):
+    def _learn_embedding(self, inputs, utility):
+        projection = self.network.embedding
+        x = _bit_array(inputs, ndim=2)
+        evidence = projection.normalized_evidence(x, complement_moments(x, utility))
+        self.embedding_readiness, changed = projection.apply_evidence(
+            self.embedding_readiness, evidence, threshold=self.config.bit_threshold,
+            decay_factor=self.config.bit_decay_factor)
+        flips = int(np.count_nonzero(changed))
+        if flips:
+            self.network.refresh_embedding()
+        return flips
+
+    def _learn_reader(self, index, trace, wish):
+        reader = self.network.readers[index]
+        self.reader_readiness[index], flips = reader.learn(
+            trace, wish, self.reader_readiness[index], self.config)
+        return flips
+
+    def _learn_bank(self, index, trace, labels, credit):
+        layer = self.layers[index]
+        if index == len(self.layers) - 1:
+            head = self.network.banks[-1]
+            return layer.step(trace.head_inputs, trace.scores, labels, published=(head, trace.head_receiver))
+        return layer.step(trace.receivers[index].inputs, trace.votes[index], local_credit=credit[index])
+
+    def _publish_banks(self, transitions):
+        changed_mass = False
+        for i, event in enumerate(transitions):
+            if event.added or event.removed or event.refinements:
+                self.network.banks[i] = self.layers[i].published_bank(self.network.banks[i])
+                changed_mass |= (i < len(self.layers) - 1 and len(event.added) != len(event.removed))
+        if changed_mass:
+            self.network.refresh_masses()
+
+    def step(self, inputs, labels, *, executor=None):
         start = process_time()
         trace = self.network.forward(inputs)
         forwarded = process_time()
         local, wishes, gs, diagnostics = self.backward(trace, labels)
         backward = process_time()
-        transitions, flips = [], []
+
+        fixed_jobs = []
         if gs is not None:
-            projection = self.network.embedding
-            x = _bit_array(inputs, ndim=2)
-            evidence = projection.normalized_evidence(x, complement_moments(x, gs))
-            self.embedding_readiness, changed = projection.apply_evidence(
-                self.embedding_readiness, evidence, threshold=self.config.bit_threshold,
-                decay_factor=self.config.bit_decay_factor)
-            flips.append(int(np.count_nonzero(changed)))
-            if flips[-1]:
-                self.network.refresh_embedding()
-            for i, (reader, state, wish) in enumerate(zip(self.network.readers, trace.readers, wishes, strict=True)):
-                self.reader_readiness[i], changes = reader.learn(state, wish, self.reader_readiness[i], self.config)
-                flips.append(changes)
-        fixed_updates = process_time()
-        for i, (layer, received, votes, credit) in enumerate(zip(
-                self.layers[:-1], trace.receivers, trace.votes, local, strict=True)):
-            transitions.append(layer.step(received.inputs, votes, local_credit=credit))
-        transitions.append(self.layers[-1].step(trace.head_inputs, trace.scores, labels))
-        changed_mass = False
-        for i, event in enumerate(transitions):
-            if event.added or event.removed or event.refinements:
-                self.network.banks[i] = CompiledBank(self.layers[i].program())
-                changed_mass |= (i < len(self.layers) - 1 and len(event.added) != len(event.removed))
-        if changed_mass:
-            self.network.refresh_masses()
-        timing = dict(forward=forwarded - start, backward=backward - forwarded,
-                      fixed_updates=fixed_updates - backward, constructive=process_time() - fixed_updates)
+            fixed_jobs.append((self._learn_embedding, (inputs, gs)))
+            fixed_jobs.extend((self._learn_reader, (i, state, wish))
+                              for i, (state, wish) in enumerate(zip(trace.readers, wishes, strict=True)))
+        bank_jobs = [(self._learn_bank, (i, trace, labels, local)) for i in range(len(self.layers))]
+        timing = dict(forward=forwarded - start, backward=backward - forwarded)
+        if executor is None:
+            flips = [update(*args) for update, args in fixed_jobs]
+            fixed_updates = process_time()
+            transitions = [update(*args) for update, args in bank_jobs]
+            self._publish_banks(transitions)
+            timing.update(fixed_updates=fixed_updates - backward, constructive=process_time() - fixed_updates)
+        else:
+            # Start with the classifier and collect bank events in program order.
+            changes = run_updates(executor, (*reversed(bank_jobs), *fixed_jobs))
+            transitions = list(reversed(changes[:len(bank_jobs)]))
+            flips = changes[len(bank_jobs):]
+            self._publish_banks(transitions)
+            timing["parallel_updates"] = process_time() - backward
         return transitions, flips, timing, trace.readers, diagnostics

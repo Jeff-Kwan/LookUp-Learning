@@ -38,22 +38,40 @@ def transition_gains(scores, vote_delta, labels):
     return log_count_ratios(total * new_true, new_total * a)
 
 
-def single_vote_gains(scores, labels):
+def candidate_feature_gains(scores, features, coefficients, labels):
+    """Count-loss gain of forcing each candidate receiver to one instead of zero."""
+    if labels.ndim == 1 and scores.dtype == np.int64:
+        # Integer count shifts commute with summing the class axis.
+        rows = np.arange(len(labels))
+        total = scores.sum(axis=-1) + scores.shape[-1]
+        true = scores[rows, :, labels] + 1
+        total_shift = coefficients.sum(axis=-1)
+        true_shift = coefficients[:, labels].T
+        total_zero = total - features * total_shift
+        true_zero = true - features * true_shift
+        return log_count_ratios(total_zero * (true_zero + true_shift), (total_zero + total_shift) * true_zero)
+    off = scores - features[:, :, None] * coefficients
+    return objective_gains(off, off + coefficients, labels)
+
+
+def single_vote_gains(scores, labels, *, dtype=None):
     """Actual loss gains of adding and removing one vote in each class."""
     if labels.ndim == 2:
         a = scores + 1
         n = a.sum(axis=-1, keepdims=True)
         target = labels[:, None, :]
         rivals = n - a
-        return (target * np.log1p(rivals / (a * (n + 1))) - (1 - target) * np.log1p(1 / n),
-                -target * np.log1p(rivals / (np.maximum(a - 1, 1) * n))
-                - (1 - target) * np.log1p(-1 / n))
+        plus = target * np.log1p(rivals / (a * (n + 1))) - (1 - target) * np.log1p(1 / n)
+        minus = (-target * np.log1p(rivals / (np.maximum(a - 1, 1) * n))
+                 - (1 - target) * np.log1p(-1 / n))
+        return np.asarray(plus, dtype=dtype), np.asarray(minus, dtype=dtype)
     rows = np.arange(len(scores))
     a = scores[rows, :, labels] + 1
     n = scores.sum(axis=-1) + scores.shape[-1]
     rivals = n - a
-    plus = np.broadcast_to(-np.log1p(1 / n)[:, :, None], scores.shape).copy()
-    minus = np.broadcast_to(-np.log1p(-1 / n)[:, :, None], scores.shape).copy()
+    plus_rival, minus_rival = -np.log1p(1 / n), -np.log1p(-1 / n)
+    plus = np.broadcast_to(np.asarray(plus_rival, dtype=dtype)[:, :, None], scores.shape).copy()
+    minus = np.broadcast_to(np.asarray(minus_rival, dtype=dtype)[:, :, None], scores.shape).copy()
     plus[rows, :, labels] = np.log1p(rivals / (a * (n + 1)))
     minus[rows, :, labels] = -np.log1p(rivals / (np.maximum(a - 1, 1) * n))
     return plus, minus
