@@ -3,7 +3,6 @@
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
 try:
     import numpy as np
@@ -216,76 +215,6 @@ class PlasticityTests(unittest.TestCase):
         self.assertAlmostEqual(learner.active[0].readiness, -1.98)
         np.testing.assert_array_equal(learner.bit_readiness["mixer"], -2.)
 
-    def test_tanh_accumulation_uses_the_same_scale_for_modules_and_bits(self):
-        scale = .1
-        cfg = PlasticityConfig(tanh_scale=scale)
-        gains = np.array([[2., -2.], [2., -2.]])
-        prior = np.array([.05, -1.])
-        updated = cfg.observe_readiness(prior, gains)
-        np.testing.assert_allclose(updated, np.tanh(prior + scale * np.array([1., -1.])))
-        self.assertTrue(np.all(np.abs(updated) <= 1.))
-        self.assertEqual(cfg.module_decay_factor, 1.)
-        self.assertEqual((cfg.bit_threshold, cfg.module_threshold), (.05, .1))
-        cfg_other_scale = PlasticityConfig(tanh_scale=.25)
-        self.assertEqual((cfg_other_scale.bit_threshold, cfg_other_scale.module_threshold), (.125, .25))
-        with self.assertRaisesRegex(ValueError, "decay factors of 1"):
-            PlasticityConfig(bit_decay_factor=.99, tanh_scale=scale)
-
-        bank = CompiledBank(initialize(4, 2, 2, 42, zero=False))
-        x = np.random.default_rng(42).integers(0, 2, (16, 4), dtype=np.uint8)
-        additive = {name: np.full(getattr(bank, name).shape, -9.)
-                    for name in ("mixer", "receiving", "head")}
-        bounded = {name: scale * values for name, values in additive.items()}
-        for state, setting, threshold in ((additive, None, .5), (bounded, scale, .05)):
-            _, edits = develop_with_inertia(
-                bank, x, np.zeros((len(x), 2), dtype=int), x[:, 0], np.ones(2, dtype=bool),
-                state, decay_factor=1., threshold=threshold, tanh_scale=setting)
-            self.assertEqual(edits, (0, 0, 0))
-        for name in bounded:
-            np.testing.assert_allclose(bounded[name], np.tanh(additive[name] * scale))
-            self.assertTrue(np.all(np.abs(bounded[name]) <= 1.))
-
-    def test_native_reflected_replacement_preserves_curve(self):
-        scores = np.array([-11., -10., -5.25, -.5, 0., .5])
-        for scale in (.1, .25):
-            np.testing.assert_allclose(reflected_probability(scale * scores, scale), reflected_probability(scores))
-        self.assertEqual(reflected_probability(np.array([-1.]), .1)[0], 1.)
-        self.assertEqual(reflected_probability(np.array([-.05]), .1)[0], 0.)
-
-    def test_native_tanh_budget_saturates_admission_and_retirement_but_allows_refinement(self):
-        x = np.zeros((2, 3), dtype=np.uint8)
-        labels = np.zeros(len(x), dtype=np.intp)
-        for budget, admission_offset, added, removed in ((84, True, 2, 1), (42, True, 0, 2),
-                                                          (21, True, 0, 2), (42, False, 3, 2)):
-            with self.subTest(budget=budget, admission_offset=admission_offset):
-                cfg = PlasticityConfig(population=4, retire=True, restart=0.,
-                                       reflected_replacement=False, tanh_scale=.1, retirement_budget_bits=budget,
-                                       budget_admission_offset=admission_offset)
-                learner = Plasticity(3, 2, cfg)
-                module = learner.prospective.program.modules[0]
-                published = replace(module, outputs=(0, 3))
-                candidate = replace(module, outputs=(3, 0))
-                learner.active = [Established(published, 0, 0., i) for i in range(3)]
-                learner.references[0] = 0
-                learner.next_identity = 3
-                learner.prospective = CompiledBank(replace(learner.interface, modules=(candidate,) * 4))
-                learner.retirement = SimpleNamespace(choice=lambda *args, **kwargs: np.arange(3))
-                self.assertEqual(learner.committed_lut_bits, 42)
-                scores = CompiledBank(learner.program()).scores(x)
-                # Inject post-update signals to exercise exact floating-point saturation.
-                cutoff = cfg.module_threshold - .5 * (1. + cfg.module_threshold)
-                off = [-1., cutoff, np.nextafter(cutoff, np.inf)] if budget == 84 else [-1., -1., -1.]
-                with patch.object(PlasticityConfig, "observe_readiness",
-                                  side_effect=(np.array([.11, .54, .55, 1.]), np.array(off))):
-                    event = learner.step(x, scores, labels)
-                self.assertEqual(event.refinements, ((published, candidate),))
-                self.assertEqual(len(event.added), added)
-                self.assertEqual(len(event.removed), removed)
-                if budget == 84:
-                    np.testing.assert_array_equal(event.activated, [True, False, True, True])
-                    np.testing.assert_array_equal(event.retired, [False, False, True])
-                np.testing.assert_array_equal(scores + event.delta, CompiledBank(learner.program()).scores(x))
-
     def test_reflected_replacement_closes_only_overwritten_retirement_episodes(self):
         config = PlasticityConfig(population=4, restart=0., module_decay_factor=1.)
         learner = Plasticity(3, 2, config)
@@ -468,23 +397,12 @@ class PlasticityTests(unittest.TestCase):
                     after = scores + contributions(changed, x, True)[:, i]
                     self.assertEqual(actual[key], decide(scores + votes[:, i], after, y, "count")[1] > 0)
 
-    def test_reference_checkpoint_migrates_the_old_mode_flags(self):
-        config = PlasticityConfig(tanh_scale=.1)
-        settings = config.checkpoint_settings()
-        self.assertEqual(PlasticityConfig.from_checkpoint({**settings, "stochastic_presence": False}), config)
-        stochastic = PlasticityConfig(tanh_scale=.1, stochastic_presence=True)
-        self.assertEqual(PlasticityConfig.from_checkpoint(stochastic.checkpoint_settings()), stochastic)
-        with self.assertRaisesRegex(ValueError, "historical learner"):
-            PlasticityConfig.from_checkpoint({**settings, "stochastic_tanh": True})
-
     def test_serialized_state_continues_exactly(self):
         configs = (
             PlasticityConfig(population=10, retirement_sample=4, retire=True,
                              bit_decay_factor=.99, module_decay_factor=.99),
             PlasticityConfig(population=10, retirement_sample=4, retire=True,
                              restart=.3, retirement_budget_bits=500, budget_admission_offset=True),
-            PlasticityConfig(population=10, retirement_sample=4, retire=True,
-                             tanh_scale=.1, restart=.3, retirement_budget_bits=500, budget_admission_offset=True),
             PlasticityConfig(population=10, retirement_sample=4, receiving_entries=4, surrogate_mixer_credit="adaptive"),
             PlasticityConfig(population=10, retirement_sample=4, fixed_threshold=True,
                              surrogate_mixer_credit="narrow", surrogate_radius=1),
@@ -522,33 +440,6 @@ class PlasticityTests(unittest.TestCase):
         migrated_cfg = PlasticityConfig.from_checkpoint(settings)
         self.assertEqual(migrated_cfg.bit_decay_factor, .98)
         self.assertEqual(migrated_cfg.module_decay_factor, .98)
-
-    def test_normalized_tanh_checkpoint_migrates_state_and_custom_thresholds_once(self):
-        cfg = PlasticityConfig(population=2, retire=True, tanh_scale=.25, bit_threshold=.1875,
-                               module_threshold=.3125, retirement_budget_bits=50,
-                               budget_admission_offset=True)
-        learner = Plasticity(3, 2, cfg)
-        learner.active = [Established(learner.prospective.program.modules[0], 0, -.75, 0)]
-        learner.references[0] = 0
-        learner.next_identity = 1
-        learner.readiness[:] = [.125, 1.]
-        for family in ("mixer", "receiving", "head"):
-            learner.bit_readiness[family] = np.full(getattr(learner.prospective, family).shape, .0625,
-                                                   dtype=np.float32)
-        expected = learner.payload()
-        legacy = learner.payload()
-        legacy["config"].pop("tanh_readiness_units")
-        legacy["config"].update(retirement_budget_rule="offset", bit_threshold=.75, module_threshold=1.25)
-        legacy["readiness"] = [.5, 4.]
-        legacy["off_readiness"] = [-3.]
-        legacy["bit_readiness"] = {name: (values * 4.).tolist() for name, values in learner.bit_readiness.items()}
-
-        self.assertEqual(PlasticityConfig.from_checkpoint(legacy["config"]), cfg)
-        migrated = Plasticity(3, 2, cfg, legacy).payload()
-        self.assertEqual(migrated["config"]["tanh_readiness_units"], "native")
-        self.assertEqual(migrated["config"]["retirement_budget_rule"], "tanh_endpoint_offset")
-        self.assertEqual(migrated, expected)
-        self.assertEqual(Plasticity(3, 2, cfg, migrated).payload(), expected)
 
     def test_original_turnover_checkpoint_is_readable_as_an_executable(self):
         config = PlasticityConfig(population=2)

@@ -68,7 +68,7 @@ class UnaryCount:
         scale = np.sqrt(moments.squared.reshape(self.bits.shape) * visits)
         return np.divide(signed, scale, out=np.zeros_like(signed), where=scale > 0)
 
-    def apply_evidence(self, readiness, evidence, *, threshold, decay_factor=1., tanh_scale=None):
+    def apply_evidence(self, readiness, evidence, *, threshold, decay_factor=1.):
         """Apply the existing accumulator, deterministic flips, and reset policy.
 
         All flips use the same frozen parameter state. Return new readiness and
@@ -78,7 +78,7 @@ class UnaryCount:
 
         if np.shape(readiness) != self.bits.shape or np.shape(evidence) != self.bits.shape:
             raise ValueError("UnaryCount readiness and evidence must match its LUTs")
-        updated = accumulate_evidence(readiness, evidence, decay_factor, tanh_scale=tanh_scale)
+        updated = accumulate_evidence(readiness, evidence, decay_factor)
         flips = updated >= threshold
         self.bits = self.bits ^ flips
         return np.where(flips, np.float32(0), updated), flips

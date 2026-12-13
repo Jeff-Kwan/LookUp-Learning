@@ -1,5 +1,7 @@
 # Step 12.e — Compositional LCL with integer residual votes
 
+The tanh experiments below record historical configurations. The current training code uses additive accumulators.
+
 All residual blocks grew from empty and changed the representation seen by the classifier. After five epochs, validation accuracy was 86.58% for the shallow control, 64.78% with one residual block and 35.26% with three. Both deeper runs also fit the training split worse. At depth four, the frozen classifier relied strongly on the first block, while bypassing either later block slightly improved validation accuracy.
 
 ## Architecture and learning rule

@@ -1,5 +1,7 @@
 # Step 12.a — Constructive LCL learning and semantic consolidation
 
+Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
+
 A shallow LCL classifier can learn by developing a prospective correction while its published program stays frozen. From an empty program, that approach found exact parity and majority classifiers, useful predicates for the overlapping teacher, and good triangle and sinusoid approximations. The strict incorporation test eliminated oscillation in the published **exhaustive** cross-entropy. Prospective optimization could still be destructive. With 16-module banks, the inertia-free learner published nothing on majority or the overlapping teacher from zero-contribution initialization. The (H=2) control incorporated useful banks quickly on both. One- and four-module sign learners managed useful discovery on several tasks without moment history.
 
 The most substantial compression opportunity was deleting silent modules inside accepted banks. A 128-module teacher executable became a 26-module executable with identical integer scores. Warm additive refinement approached the triangle encoding floor, though fixed-width module composition came closer with less computation and no growth. On the overlapping teacher with incomplete observation, development accuracy reached 100% and withheld accuracy was 50% at both reported budgets. The incorporation test guarantees descent on the examples it examines.
@@ -160,7 +162,7 @@ The observed limits are distinct. Inertia-free large banks can fail at discovery
 
 ## H. Reproduction and verification
 
-The implementation lives in [the shallow executable and prospective learner](../../lcl/constructive.py), [the exact consolidator](../../lcl/consolidation.py), [the experiment runner](../../experiments/step12a_learning.py), and [the audit and plotting driver](../../experiments/step12a_analysis.py). Use NumPy and Matplotlib. The original task encodings, teacher programs, hard-label replays, and Step 12.7 results stay available through the [Step 12.6 archive](../../experiments/results/step126-tasks/README.md) and the tags `step126-research` and `step127-research`.
+The implementation lives in [the shallow executable and prospective learner](../../lcl/constructive.py), [the exact consolidator](../../lcl/consolidation.py), [the experiment runner](../../experiments/step12a_learning.py), and [the audit and plotting driver](../../experiments/step12a_analysis.py). Use NumPy and Matplotlib. The original task encodings, teacher programs, hard-label replays, and Step 12.7 results stay available through the Step 12.6 archive (archive path `experiments/results/step126-tasks/README.md`) and the tags `step126-research` and `step127-research`.
 
 ```sh
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1

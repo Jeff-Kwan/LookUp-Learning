@@ -1,5 +1,7 @@
 # Step 10.7 — Methodological consolidation, parallel optimization, and deep credit
 
+Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
+
 The selected learner uses **FP32 bounded graded credit, ordinary
 pressure, and greedy mixer fitting** with exact Boolean execution.
 FP32 matched FP64 sampling decisions and sustained comparable
@@ -36,14 +38,14 @@ Five frozen states covered initialization, the first-epoch top-one checkpoint co
 | Mature two banks, bounded | 33.27 ms | 40.22 ms |
 | Mature two banks, full | 34.60 ms | 39.54 ms |
 
-These are five-repeat medians after warmup. At the mature single-bank state, the array backing stores for the frozen trace and returned audited update occupied 6.24 MB in binary32 and 10.28 MB in binary64. Resident parameter-plus-pressure arrays occupied 327,200 and 568,864 bytes, respectively. Those counts cover visible NumPy buffers, with transient scratch allocations and process memory measured elsewhere. [Frozen precision archive](../../experiments/results/step107-precision-probe.json.gz)
+These are five-repeat medians after warmup. At the mature single-bank state, the array backing stores for the frozen trace and returned audited update occupied 6.24 MB in binary32 and 10.28 MB in binary64. Resident parameter-plus-pressure arrays occupied 327,200 and 568,864 bytes, respectively. Those counts cover visible NumPy buffers, with transient scratch allocations and process memory measured elsewhere. Frozen precision archive (archive path `experiments/results/step107-precision-probe.json.gz`)
 
 | Greedy bounded, seed 42 | FP32 validation | FP64 validation | FP32 validation CE | FP64 validation CE | FP32 training CPU | FP64 training CPU |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | One bank, five epochs | 84.88% | 85.00% | 0.88875 | 0.89119 | 12.56 s | 14.31 s |
 | Two banks, five epochs | 74.56% | 75.20% | 1.03280 | 1.02946 | 14.70 s | 16.13 s |
 
-The one-bank endpoints agreed through epoch two at the displayed precision. Their later small divergence is consistent with executable threshold and tie decisions responding to tiny arithmetic differences. The two-bank endpoint gap was 0.64 percentage points, with both precisions retaining useful learning throughout the run. Five-epoch mixer turnover was comparable, 7,516 versus 7,490 committed entries for one bank and 11,317 versus 11,449 for two. At one bank, worker wall was 29.83 versus 33.60 s and process high-water memory was 165,516 versus 175,160 KiB. At two banks, wall was 35.88 versus 27.76 s and peak memory was 165,984 versus 179,872 KiB. Wall includes experiment-worker scheduling and evaluation, with one worker finishing earlier and handling a subsequent condition. Paired computation and summed training CPU favor binary32. The saved checkpoints and precision comparison retain binary64 as the accuracy reference. [Precision trajectories](../../experiments/results/step107-precision.json.gz)
+The one-bank endpoints agreed through epoch two at the displayed precision. Their later small divergence is consistent with executable threshold and tie decisions responding to tiny arithmetic differences. The two-bank endpoint gap was 0.64 percentage points, with both precisions retaining useful learning throughout the run. Five-epoch mixer turnover was comparable, 7,516 versus 7,490 committed entries for one bank and 11,317 versus 11,449 for two. At one bank, worker wall was 29.83 versus 33.60 s and process high-water memory was 165,516 versus 175,160 KiB. At two banks, wall was 35.88 versus 27.76 s and peak memory was 165,984 versus 179,872 KiB. Wall includes experiment-worker scheduling and evaluation, with one worker finishing earlier and handling a subsequent condition. Paired computation and summed training CPU favor binary32. The saved checkpoints and precision comparison retain binary64 as the accuracy reference. Precision trajectories (archive path `experiments/results/step107-precision.json.gz`)
 
 With seeds 42–44 the single-bank FP32 mean was 84.66%, versus
 84.70% in FP64. FP32 used less training CPU on every matched seed
@@ -53,7 +55,7 @@ the archived Step 10.6 references. Exact numerical continuity
 applies to FP64 here. The FP32 change was intentionally tested as a
 separate trajectory. FP32 is the active default at the investigated
 depths, and FP64 remains the numerical reference.
-[Precision confirmations](../../experiments/results/step107-precision-confirmation.json.gz)
+Precision confirmations (archive path `experiments/results/step107-precision-confirmation.json.gz`)
 
 ## B. Parallel executable adaptation
 
@@ -117,7 +119,7 @@ the receiver at every cumulative count while the greedy kernel
 shares local marginal computations. The chunking reduced memory at
 the largest tested candidate counts.
 
-[Matched frozen optimizer archive](../../experiments/results/step107-prefix-probe.json)
+Matched frozen optimizer archive (archive path `experiments/results/step107-prefix-probe.json`)
 
 In the seed-42 five-epoch learner, greedy and prefix reached 84.88%
 and 84.86%. Their validation CE was 0.88875 and 0.89589. Greedy
@@ -139,8 +141,8 @@ at large candidate counts and an independently useful search
 neighborhood. The comparison did not require a prefix-length
 cutoff, a change to the pressure rule, or another edit-budget
 parameter.
-[Matched allocation runs](../../experiments/results/step107-prefix.json.gz),
-[allocation confirmations](../../experiments/results/step107-prefix-confirmation.json.gz)
+Matched allocation runs (archive path `experiments/results/step107-prefix.json.gz`),
+allocation confirmations (archive path `experiments/results/step107-prefix-confirmation.json.gz`)
 
 ![Precision and allocation trajectories](figures/step107-precision-allocation.png)
 
@@ -171,8 +173,8 @@ trained head and first bank fixed, reduced validation accuracy
 from 74.56% to 37.38% for bounded and from 74.36% to 44.88% for
 full. Over 30% of validation votes changed in either intervention.
 The second bank carried useful learned behavior under either rule.
-[Depth runs](../../experiments/results/step107-depth.json.gz),
-[depth confirmations](../../experiments/results/step107-depth-confirmation.json.gz)
+Depth runs (archive path `experiments/results/step107-depth.json.gz`),
+depth confirmations (archive path `experiments/results/step107-depth-confirmation.json.gz`)
 
 At four random banks both rules started with nonzero upstream
 fitting wishes, attenuation, and signed cancellation. On the
@@ -201,7 +203,7 @@ continued changing. Restoring all later banks with the trained
 head held fixed lowered CE substantially but left accuracy near
 chance. The late state could no longer translate changes in
 useful early features into useful downstream variation.
-[Frozen composition and restoration probe](../../experiments/results/step107-composition-probe.json.gz)
+Frozen composition and restoration probe (archive path `experiments/results/step107-composition-probe.json.gz`)
 
 ## D. Initialization and composition
 
@@ -253,9 +255,9 @@ the zero-correction XOR arm outperformed sequential identity on
 all three seeds by 5.72, 8.34 and 6.78 points. Random XOR supplied
 a trainable shortcut configuration on seed 42, though it
 started and finished well below the zero-correction alternative.
-[Initialization panel](../../experiments/results/step107-initialization.json.gz),
-[identity credit control](../../experiments/results/step107-identity-credit.json.gz),
-[initialization confirmations](../../experiments/results/step107-initialization-confirmation.json.gz)
+Initialization panel (archive path `experiments/results/step107-initialization.json.gz`),
+identity credit control (archive path `experiments/results/step107-identity-credit.json.gz`),
+initialization confirmations (archive path `experiments/results/step107-initialization-confirmation.json.gz`)
 
 ### Which later computations mattered?
 
@@ -290,7 +292,7 @@ accuracy within three correct classifications out of 5,000,
 while raising CE from 0.8969 to 0.9623. The result shows useful
 changes to scored confidence and a strong persistent pathway.
 It gives limited evidence for a hierarchy of additional
-class-separating computations. [Restoration records](../../experiments/results/step107-composition-probe.json.gz)
+class-separating computations. Restoration records (archive path `experiments/results/step107-composition-probe.json.gz`)
 
 ![Depth and initialization trajectories](figures/step107-depth-composition.png)
 
@@ -339,7 +341,7 @@ editable table bits, respectively. A four-bank model stores
 94,848 table bits including frozen thresholds. Explicit XOR
 has no adjustable table parameters, so the four-bank
 initialization and shortcut controls match their parameter budget.
-[Machine-readable trajectories](../../experiments/results/step107-curves.json.gz)
+Machine-readable trajectories (archive path `experiments/results/step107-curves.json.gz`)
 
 ## F. Theoretical synthesis
 
@@ -514,6 +516,6 @@ focused on precision, allocation, two-bank credit, and the
 strongest starting pathways.
 
 [Archive index](../../experiments/results/README.md),
-[normalized curves](../../experiments/results/step107-curves.json.gz),
-[executable models](../../experiments/results/step107-models/README.md),
-[pressure-bearing checkpoints](../../experiments/results/step107-checkpoints/README.md)
+normalized curves (archive path `experiments/results/step107-curves.json.gz`),
+executable models (archive path `experiments/results/step107-models/README.md`),
+pressure-bearing checkpoints (archive path `experiments/results/step107-checkpoints/README.md`)

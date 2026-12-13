@@ -1,5 +1,7 @@
 # Step 6 — Dense programmable mixing
 
+Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
+
 ## Question and controls
 
 A sparse three-layer LUT-3 path can reach at most 27 input pixels per output
@@ -417,8 +419,8 @@ python -m experiments.mnist evaluate --split validation \
 
 Each compressed archive stores configuration, metadata, training and
 validation metrics, per-batch diagnostics, and sampled frozen states.
-[Sparse](../../experiments/results/step06-sparse.json.gz) ·
-[Direct](../../experiments/results/step06-direct.json.gz) ·
-[Hidden](../../experiments/results/step06-hidden.json.gz) ·
-[Composed](../../experiments/results/step06-composed.json.gz) ·
-[Confirmation](../../experiments/results/step06-confirmation.json.gz)
+Sparse (archive path `experiments/results/step06-sparse.json.gz`) ·
+Direct (archive path `experiments/results/step06-direct.json.gz`) ·
+Hidden (archive path `experiments/results/step06-hidden.json.gz`) ·
+Composed (archive path `experiments/results/step06-composed.json.gz`) ·
+Confirmation (archive path `experiments/results/step06-confirmation.json.gz`)

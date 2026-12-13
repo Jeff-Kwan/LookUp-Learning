@@ -3,8 +3,9 @@
 Lookup–Count–Lookup (LCL) trains discrete Boolean programs. Each hidden
 receiver counts programmable unary LUT contributions and reads a
 programmable LUT at that count. The output projection counts unary
-contributions for each class. Training uses exact counts, FP32
-finite-intervention evidence, and simultaneous executable updates.
+contributions for each class. Constructive training develops prospective modules and publishes them through
+readiness gates. Unified Deep LCL uses trainable count readers and an integer
+residual stream.
 
 | Path | Contents |
 | --- | --- |

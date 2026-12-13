@@ -69,6 +69,40 @@ All retirements occurred in the heads. The three depth-4 residual banks made 21,
 
 Depth 1 led validation through epoch 3 and depth 4 led in epochs 4 and 5. Depth 2 trailed depth 1 in both training and validation accuracy at epoch 5, so its deficit in this run was already present on the training split. Depth 4's best fit came with three additional banks and more total parameters. The depth comparison therefore measures the deployed configurations together with their learned capacity. It leaves depth effects at matched capacity, seed variance, and the contribution of each residual branch open.
 
+## 100-epoch MNIST follow-up
+
+The same three architectures were trained from empty for 100 epochs each, sequentially, with a **1,000,000-bit budget per bank**. The seed, split, batch size, and learning rules were carried over from the corrected five-epoch comparison.
+
+![Train and validation accuracy and count cross-entropy over 100 epochs for depths 1, 2, and 4](figures/step12f-mnist-100-performance.png)
+
+| Depth | Final train accuracy | Final validation accuracy | Final train CE | Final validation CE | Peak validation accuracy (epoch) | Final bank widths | Logical bits | Training wall time |
+| ---: | ---: | ---: | ---: | ---: | ---: | :--- | ---: | ---: |
+| 1 | 97.14% | 94.68% | 0.30892 | 0.36758 | 95.20% (97) | [390] | 619,224 | 14.5 min |
+| 2 | 97.85% | 95.56% | 0.25088 | 0.31426 | 95.96% (98) | [61, 437] | 712,516 | 24.5 min |
+| 4 | 97.88% | 95.84% | 0.23738 | 0.29788 | 96.28% (48) | [11, 21, 54, 468] | 763,696 | 42.4 min |
+
+Training wall time excludes evaluation. At epoch 100, depth 4 led depth 2 by 0.28 percentage points on validation and had lower CE on both splits despite nearly identical train accuracy. Its validation accuracy peaked at epoch 48 and ended 0.44 points below that peak. Depths 1 and 2 reached their peaks in the final four epochs.
+
+### Bank growth and parameter activity
+
+![Per-bank published width, commit rate, retirement rate, and prospective bit-flip rate for each depth](figures/step12f-mnist-100-bank-activity.png)
+
+Published width is measured at each epoch end. Action and bit-flip rates average the preceding five epochs, plotted at the end of each window. Bank bit flips count changes in prospective LUT entries, including repeated flips, so their rate measures ongoing search activity.
+
+| Depth | Widths at epoch 5 | Epoch 25 | Epoch 50 | Epoch 75 | Epoch 100 | Commits by bank | Retirements by bank |
+| ---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | [107] | [202] | [279] | [342] | [390] | [400] | [10] |
+| 2 | [48, 100] | [68, 210] | [66, 299] | [64, 377] | [61, 437] | [84, 447] | [23, 10] |
+| 4 | [24, 25, 41, 101] | [22, 29, 50, 208] | [15, 25, 52, 326] | [13, 24, 52, 402] | [11, 21, 54, 468] | [43, 36, 65, 479] | [32, 15, 11, 11] |
+
+The output head is last in every list. Commit and retirement counts cover all 100 epochs.
+
+- **Depth 1.** All 10 retirements occurred in the first five epochs. Head growth continued as commits tapered from 95 in epochs 6–25 to 48 in epochs 76–100. Prospective flips stayed near 19,000–20,000 per epoch across the last three 25-epoch windows. Embedding flips fell from about 31,600 per epoch in epochs 6–25 to 13,800 in the final window.
+- **Depth 2.** The residual bank reached 68 published modules at epoch 25 and ended at 61. After epoch 25 it committed nine modules and retired 16, while the head added 227 modules with zero retirements. In the final 25 epochs the residual pool still averaged about 25,600 prospective flips per epoch, versus 15,000 in the head.
+- **Depth 4.** The first two residual banks shrank from 22 and 29 modules at epoch 25 to 11 and 21 at epoch 100. The third stayed between 50 and 54 at those checkpoints. After epoch 25, the residual banks made 25 commits and 40 retirements, while the head added 260 modules with zero retirements. Each residual pool still averaged about 27,500–36,100 prospective flips per epoch in the final window, compared with roughly 13,300 in the head.
+
+Late growth was concentrated in the output head. The deeper residual banks continued to change prospective parameters rapidly even as their published widths leveled off or shrank. That distinction matters for interpreting the telemetry. A flat published width can coexist with sustained search in the pool. These are single-seed trajectories, and the saved telemetry gives action counts rather than distributions of raw inertia or readiness.
+
 ## Reproduction and artifacts
 
 From the repository root, choose a fresh output directory. The command below runs the three depths sequentially, so wall times can differ from the concurrent run.
@@ -86,3 +120,7 @@ The corrected implementation passed 227 repository tests before the rerun. The t
 - [Depth 1 metrics](../../experiments/results/step12f/corrected-depth-1-metrics.json) and [executable](../../experiments/results/step12f/corrected-depth-1-model.json.gz)
 - [Depth 2 metrics](../../experiments/results/step12f/corrected-depth-2-metrics.json) and [executable](../../experiments/results/step12f/corrected-depth-2-model.json.gz)
 - [Depth 4 metrics](../../experiments/results/step12f/corrected-depth-4-metrics.json) and [executable](../../experiments/results/step12f/corrected-depth-4-model.json.gz)
+
+For the sequential long runs, use a fresh destination and change the flags to
+`--epochs 100 --budget 1000000`. The [run archive](../../experiments/results/step12f/README.md#100-epoch-runs)
+contains the per-epoch telemetry and final executables.

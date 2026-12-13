@@ -197,8 +197,8 @@ class ResidualTests(unittest.TestCase):
             self.assertAlmostEqual(signed[channel, feature, address], examples.sum())
             self.assertAlmostEqual(squared[channel, feature, address], (examples ** 2).sum())
 
-    def test_residual_depth_and_stochastic_continuation(self):
-        cfg = PlasticityConfig(population=8, tanh_scale=.1, stochastic_presence=True, receiving_entries=16,
+    def test_residual_depth_and_checkpoint_continuation(self):
+        cfg = PlasticityConfig(population=8, receiving_entries=16,
                                retirement_budget_bits=250, budget_admission_offset=True)
         rng = np.random.default_rng(1)
         inputs = rng.integers(2, size=(40, 6), dtype=np.uint8)

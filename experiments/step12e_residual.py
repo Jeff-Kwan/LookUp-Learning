@@ -17,7 +17,7 @@ from lcl.residual import ResidualPlasticity, binary_vote
 
 from .io import read_gzip_report, write_report
 from .step12b_learning import BATCH, Data
-from .step12d_learning import Observations, readiness_bins
+from .step12d_learning import Observations, READINESS_BINS
 
 
 DEFAULT_DESTINATION = Path("artifacts/residual-unary-projection")
@@ -43,10 +43,9 @@ def evaluate(network, inputs, targets, batch, *, trace_stream=False):
 
 
 def run(data, depth, max_epochs, destination, *, batch=BATCH, mass_cap=63, input_vote_mass=1,
-        additive=False, binary_vote_credit="proportion", input_mixer_seed=None, budget=500_000,
+        binary_vote_credit="proportion", input_mixer_seed=None, budget=500_000,
         sparse_input_mixer=False, train_input_mixer=False, hidden_dim=None, lcl_head=False):
-    config = PlasticityConfig(receiving_entries=16, tanh_scale=None if additive else .1,
-                              stochastic_presence=not additive,
+    config = PlasticityConfig(receiving_entries=16,
                               retirement_budget_bits=budget, budget_admission_offset=budget is not None)
     vote_radius = 4
     options = {"depth": depth, "head": "lcl_bank" if lcl_head else "unary_projection", "batch": batch, "dataset": data.metadata, "mass_cap": mass_cap,
@@ -70,7 +69,7 @@ def run(data, depth, max_epochs, destination, *, batch=BATCH, mass_cap=63, input
     history = saved["history"] if saved else []
     layers = learner.blocks + ([learner.head] if lcl_head else [])
     cpu = history[-1]["cpu_seconds"] if history else 0.
-    bins = readiness_bins(config)
+    bins = READINESS_BINS
     for epoch in range(len(history) + 1, max_epochs + 1):
         started = process_time()
         observations = [Observations(bins) for _ in layers]
@@ -117,7 +116,6 @@ def main():
     parser.add_argument("--train-input-mixer", action="store_true", help="learn the sparse mixer's addressed vote bits")
     parser.add_argument("--no-budget", action="store_true", help="disable admission and retirement budget pressure")
     parser.add_argument("--mass-cap", type=int, default=63)
-    parser.add_argument("--additive", action="store_true", help="use additive readiness with deterministic gates")
     parser.add_argument("--binary-vote-credit", choices=("proportion", "narrow"), default="proportion",
                         help="Binary Vote backward rule (narrow reproduces earlier runs)")
     parser.add_argument("--data-dir", type=Path, default=Path("data/mnist"))
@@ -126,7 +124,7 @@ def main():
     if args.depth < 0 or min(args.epochs, args.input_vote_mass, args.mass_cap) < 1:
         parser.error("depth must be nonnegative, and epochs and vote masses must be positive")
     run(Data(args.data_dir), args.depth, args.epochs, args.destination, mass_cap=args.mass_cap,
-        input_vote_mass=args.input_vote_mass, additive=args.additive, binary_vote_credit=args.binary_vote_credit,
+        input_vote_mass=args.input_vote_mass, binary_vote_credit=args.binary_vote_credit,
         input_mixer_seed=args.input_mixer_seed, budget=None if args.no_budget else 500_000,
         sparse_input_mixer=args.sparse_input_mixer, train_input_mixer=args.train_input_mixer, hidden_dim=args.hidden_dim, lcl_head=args.lcl_head)
 

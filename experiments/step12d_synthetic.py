@@ -18,13 +18,13 @@ from .step126_geometry import packed_scores
 from .step126_learning import class_probabilities, evaluate
 from .step126_redundancy import numerical_floor
 from .step126_tasks import tasks
-from .step12d_learning import Observations, readiness_bins
+from .step12d_learning import Observations, READINESS_BINS
 
 
 def run(task, destination, *, updates=300, config=None):
     config = config or PlasticityConfig()
     learner = Plasticity(task.inputs.shape[1], 2, config)
-    bins = readiness_bins(config)
+    bins = READINESS_BINS
     scores = np.zeros((len(task.inputs), 2), dtype=np.int64)
     initial = evaluate(scores, task.targets)
     history = []
@@ -80,8 +80,7 @@ def main():
     parser.add_argument("--bit-decay-factor", type=float, default=PlasticityConfig().bit_decay_factor,
                         help="fraction of previous bit readiness retained (default: %(default)s)")
     parser.add_argument("--module-decay-factor", type=float,
-                        help="fraction of previous module readiness retained (default: 0.99 for additive, 1.0 for tanh)")
-    parser.add_argument("--tanh-scale", type=float)
+                        help="fraction of previous module readiness retained (default: 0.99)")
     parser.add_argument("--destination", type=Path, default=Path("artifacts/step12d-unified-synthetic"))
     args = parser.parse_args()
     if args.updates < 1:
@@ -91,7 +90,6 @@ def main():
                                   retirement_budget_bits=args.retirement_budget_bits,
                                   budget_admission_offset=args.budget_admission_offset,
                                   bit_decay_factor=args.bit_decay_factor, module_decay_factor=args.module_decay_factor,
-                                  tanh_scale=args.tanh_scale,
                                   receiving_entries=args.receiving_entries,
                                   surrogate_mixer_credit=args.surrogate_mixer_credit,
                                   surrogate_radius=args.surrogate_radius)

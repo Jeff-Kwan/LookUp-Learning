@@ -1,5 +1,7 @@
 # Step 7 — Programmable communication and information preservation
 
+Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
+
 ## A. Implementation and controls
 
 The comparison holds the learner fixed. All trials use the same 55,000
@@ -565,10 +567,10 @@ composition criterion. The five-stage butterfly results did not
 justify much larger stacks in this protocol. No configuration was
 selected on official test performance.
 
-[Granularity](../../experiments/results/step07-granularity.json.gz) ·
-[Topology](../../experiments/results/step07-topology.json.gz) ·
-[Preservation](../../experiments/results/step07-preservation.json.gz) ·
-[Encoding](../../experiments/results/step07-encoding.json.gz) ·
-[Scaling](../../experiments/results/step07-scaling.json.gz) ·
-[Confirmation](../../experiments/results/step07-confirmation.json.gz) ·
-[Saved executables](../../experiments/results/step07-models/README.md)
+Granularity (archive path `experiments/results/step07-granularity.json.gz`) ·
+Topology (archive path `experiments/results/step07-topology.json.gz`) ·
+Preservation (archive path `experiments/results/step07-preservation.json.gz`) ·
+Encoding (archive path `experiments/results/step07-encoding.json.gz`) ·
+Scaling (archive path `experiments/results/step07-scaling.json.gz`) ·
+Confirmation (archive path `experiments/results/step07-confirmation.json.gz`) ·
+Saved executables (archive path `experiments/results/step07-models/README.md`)

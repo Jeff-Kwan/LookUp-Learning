@@ -1,5 +1,7 @@
 # Step 3 General DAG Learning
 
+Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
+
 The signed and packed consensus backward passes both support shared cell
 outputs, reconvergence, and multiple supervised outputs. The intervention
 oracle shows errors in both directions at reconvergence. On 30 small random
@@ -99,7 +101,7 @@ at 1,024 packed examples. The diagnostic graphs use fixed layered routing,
 random nonconstant LUT tables, two supervised outputs, and random targets.
 The first layer has eight external sources. The active column is structural
 and includes output cells. Timings and work counts for both 256 and 1,024
-examples are in the [diagnostic data](../../experiments/results/step03-diagnostics.json).
+examples are in the diagnostic data (archive path `experiments/results/step03-diagnostics.json`).
 
 | Width | Layers | Available | Active | Signed ms | Consensus ms |
 | ---: | ---: | ---: | ---: | ---: | ---: |

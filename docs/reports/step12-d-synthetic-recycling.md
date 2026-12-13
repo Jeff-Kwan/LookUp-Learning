@@ -1,5 +1,7 @@
 # Step 12.d — Signed recycling on seven synthetic tasks
 
+The tanh experiments below record historical configurations. The current training code uses additive accumulators.
+
 The MNIST formulation transferred to all seven finite learning problems. Majority and parity reached exact accuracy on every seed. Interval and nonmonotonic count had occasional endpoint errors. The overlapping teacher stayed short of exact recovery. Both regression fits came within about 2% of the RMSE imposed by the thermometer encoding.
 
 ## Protocol

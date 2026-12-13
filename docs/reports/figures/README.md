@@ -38,16 +38,16 @@
   plot the composition panels.
 - Step 12.3 [conditional adaptation](step123-conditional-adaptation.png), [continuation](step123-continuation.png),
   [batch activity](step123-batch-motion.png), and [support activity](step123-support-motion.png) link follow-up and activity plots.
-  The [Step 12.3 trajectory tool](../../../experiments/step123_curves.py) generates these figures.
+  The Step 12.3 trajectory tool (archive path `experiments/step123_curves.py`) generates these figures.
 - Step 12.3 [paired training and validation](step123-training-validation.png) and
   [epoch-five accuracy gaps](step123-generalization-gap.png) plot epoch-end fit and generalization.
-  The [paired accuracy tool](../../../experiments/step123_generalization.py) generates these figures.
+  The paired accuracy tool (archive path `experiments/step123_generalization.py`) generates these figures.
 
 - Step 12.2 [supervision](step122-supervision.png), [adaptation](step122-adaptation.png),
   [initialization](step122-initialization.png), [batch dynamics](step122-batch-dynamics.png),
   [composition](step122-composition.png), [continuation](step122-continuation.png), and
   [seed confirmation](step122-confirmation.png) plots are rendered by the
-  [Step 12.2 trajectory tool](../../../experiments/step122_curves.py).
+  Step 12.2 trajectory tool (archive path `experiments/step122_curves.py`).
 
 - [Step 12 one-bank](step12-curves-w128-d1-e5.png) and [two-bank](step12-curves-w128-d2-e5.png)
   learning trajectories are rendered by the Step 12 trajectory tool at `step12-research`.
@@ -68,3 +68,6 @@ The [Step 10 report](../step10-dense-programmable-transformations.md) and
 The Step 10 and 10.5 renderers are available in their [historical checkouts](../README.md#historical-checkout).
 
 - [Unified Deep LCL MNIST learning curves](unified-deep-lcl-mnist.png)
+
+- [Step 12.f 100-epoch train and validation curves](step12f-mnist-100-performance.png)
+- [Step 12.f 100-epoch bank activity](step12f-mnist-100-bank-activity.png)

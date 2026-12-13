@@ -1,5 +1,7 @@
 # Step 8 — Generalized credit and adaptive computational composition
 
+Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
+
 ## A. Implementation and controls
 
 Each trial uses the existing MNIST split of 55,000 training and 5,000
@@ -699,19 +701,19 @@ was compensated for by retuning H. The read-only intervention samples
 bound the evidence about causal feature reuse to the inspected
 signals and examples.
 
-[Credit and probes](../../experiments/results/step08-credit.json.gz) ·
-[Fixed accumulation](../../experiments/results/step08-state.json.gz) ·
-[Routing](../../experiments/results/step08-routing.json.gz) ·
-[Combined all-state](../../experiments/results/step08-combined.json.gz) ·
-[Body routing and interaction](../../experiments/results/step08-body-routing.json.gz) ·
-[Depth](../../experiments/results/step08-depth.json.gz) ·
-[Confirmation](../../experiments/results/step08-confirmation.json.gz) ·
-[Combined confirmation](../../experiments/results/step08-combined-confirmation.json.gz) ·
-[Inference equivalence](../../experiments/results/step08-inference.json.gz) ·
-[Combined model inference](../../experiments/results/step08-inference-combined.json.gz) ·
-[Adaptive 2:1 model inference](../../experiments/results/step08-inference-supermajority.json.gz) ·
-[Packed kernel](../../experiments/results/step08-credit-kernel.json.gz) ·
-[Three-way frozen probes and kernel](../../experiments/results/step08-credit-kernel-supermajority.json.gz) ·
-[Supermajority crossover](../../experiments/results/step08-supermajority.json.gz) ·
-[Supermajority confirmation](../../experiments/results/step08-supermajority-confirmation.json.gz) ·
-[Saved executables](../../experiments/results/step08-models/README.md)
+Credit and probes (archive path `experiments/results/step08-credit.json.gz`) ·
+Fixed accumulation (archive path `experiments/results/step08-state.json.gz`) ·
+Routing (archive path `experiments/results/step08-routing.json.gz`) ·
+Combined all-state (archive path `experiments/results/step08-combined.json.gz`) ·
+Body routing and interaction (archive path `experiments/results/step08-body-routing.json.gz`) ·
+Depth (archive path `experiments/results/step08-depth.json.gz`) ·
+Confirmation (archive path `experiments/results/step08-confirmation.json.gz`) ·
+Combined confirmation (archive path `experiments/results/step08-combined-confirmation.json.gz`) ·
+Inference equivalence (archive path `experiments/results/step08-inference.json.gz`) ·
+Combined model inference (archive path `experiments/results/step08-inference-combined.json.gz`) ·
+Adaptive 2:1 model inference (archive path `experiments/results/step08-inference-supermajority.json.gz`) ·
+Packed kernel (archive path `experiments/results/step08-credit-kernel.json.gz`) ·
+Three-way frozen probes and kernel (archive path `experiments/results/step08-credit-kernel-supermajority.json.gz`) ·
+Supermajority crossover (archive path `experiments/results/step08-supermajority.json.gz`) ·
+Supermajority confirmation (archive path `experiments/results/step08-supermajority-confirmation.json.gz`) ·
+Saved executables (archive path `experiments/results/step08-models/README.md`)

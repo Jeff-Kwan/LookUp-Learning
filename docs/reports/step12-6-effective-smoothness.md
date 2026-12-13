@@ -1,5 +1,7 @@
 # Step 12.6 — Effective Smoothness and the Dynamics of Programmable Learning
 
+Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
+
 Step 12.5 showed that individually reliable credit can coexist with destructive collective changes. Here the shallow architecture removes approximate credit transmission between banks. Every hidden parameter acts through one receiver, so the relation between isolated evidence and exact classifier behavior is available directly. The investigation separates elementary resolution, the number of independent directions, the geometry of collective changes, and which changes ordinary statistical learning installs.
 
 ## A. Mathematical foundations
@@ -101,7 +103,7 @@ The matched triangle checkpoints span MAE 0.092–0.114 around the 0.11 landmark
 
 Exact duplication makes the distinction sharper. Duplicating a random width-eight program sixteen-fold reduced mean TV of a nonzero single-copy edit from 0.02225 to 0.00236 and left score rank at 63. The fresh one-pass proposal went from 26 eligible edits at width 8 to 320 at width 128, with all corresponding copies agreeing within each duplicate model. Positive evidence could synchronize changes. Isolated gains summed to 1.045 at width 8 and 4.690 at width 128, while full joint gain went from +0.0360 to −0.5417 nats. Joint predictive TV rose from 0.401 to 0.607. In the learned width-eight teacher student, duplicated score rank stayed at 71, and single-copy active TV went from 0.02923 to 0.00278. One representative head edit had mean TV 0.00437 in one copy at width 128 and 0.05935 when all its copies flipped. Constructive and learned teacher states provided another control: both had zero eligible edits on the fresh one-pass probe at each replication factor, even when the FP64 assays found beneficial fine edits. The one-pass proposals retain the original support threshold, and every duplicate was an observation-only diagnostic.
 
-[Matched-fit landscape](../../experiments/results/step126-matched-fit-landscape.json.gz) · [Duplication and numerical floors](../../experiments/results/step126-redundancy.json.gz) · [Natural width geometry](figures/step126-natural-geometry.png) · [Duplication figure](figures/step126-redundancy.png)
+Matched-fit landscape (archive path `experiments/results/step126-matched-fit-landscape.json.gz`) · Duplication and numerical floors (archive path `experiments/results/step126-redundancy.json.gz`) · [Natural width geometry](figures/step126-natural-geometry.png) · [Duplication figure](figures/step126-redundancy.png)
 
 ## D. Landscape evolution
 
@@ -113,7 +115,7 @@ The cube graphs contain strict and plateau-aware minima, monotonically accessibl
 
 Specialization did not make all available moves uniformly finer. Seed-42 width-128 teacher mass fell from 114.875 at initialization to 22.766 including pseudocounts at pass 100, and mean elementary TV rose from 0.000743 to 0.004383. The maximum per-example isolated loss displacement grew from 0.02062 to 0.11778, even as best mean isolated gain fell from 0.00412 to 0.00275. The widest sinusoid and triangle programs were often close to the approximation floor. Boolean probability mass and use of the readout could change in a different direction after learning. Comparing at the same achieved fit isolates part of the width relationship. Comparing along one trajectory exposes how the trained readout and both moments can change which fine moves are accessible.
 
-[Primary landscape and exact cube data](../../experiments/results/step126-landscape.json.gz)
+Primary landscape and exact cube data (archive path `experiments/results/step126-landscape.json.gz`)
 
 ## E. Optimization accessibility
 
@@ -148,7 +150,7 @@ A frozen counterfactual raised the support threshold alone while keeping the exa
 
 Repeated identical evidence also changes eligibility when the program stays fixed. If a batch contributes \(Z\) and \(V=\sum_x e(x)^2\), then after \(k\) repetitions \(A_k=(M_0+kZ)/\sqrt{Q_0+kV}\). With positive \(Z\) the ratio is asymptotically proportional to \(\sqrt{k}\) even though the learner sees no new patterns. In the width-32 interval continuation, the sole new edit at pass 213 was head entry 83. At pass 100 it had \(M_0=-2.04703\) and \(Q_0=5.26495\), in unscaled units. The unchanged program then observed \(Z=0.08422\) and \(V=0.07686\) each pass, crossing \(H=2\) at 2.00004 as predicted. That one edit improved mean CE by 0.00132. The threshold regulates cumulative history and edit timing. Under repeated exhaustive observation it does not measure additional independent statistical confidence.
 
-[Observation curves](figures/step126-observation-dynamics.png) · [Frozen observation replays](../../experiments/results/step126-observation-landscape.json.gz) · [Exact triangle cycle and threshold counterfactuals](../../experiments/results/step126-cycle-landscape.json.gz)
+[Observation curves](figures/step126-observation-dynamics.png) · Frozen observation replays (archive path `experiments/results/step126-observation-landscape.json.gz`) · Exact triangle cycle and threshold counterfactuals (archive path `experiments/results/step126-cycle-landscape.json.gz`)
 
 ## G. Program repair and specification refinement
 
@@ -183,13 +185,13 @@ The results suggest testing whether vote mass and correlations among active dire
 
 ## I. Reproduction and archives
 
-The [task inventory](../../experiments/results/step126-tasks/README.md) includes exact teacher executables and ordered input/target records. Training checkpoints include the packed model, optimizer arrays, full trajectories, and next exposure cursor. Checkpoint verification reloaded and rescored all 132 reported training-run endpoints and checked independent uninterrupted versus resumed runs. The [synthetic hard-label parity receipt](../../experiments/results/step126-hard-reference.json) compares all 1,500 decisions across 15 runs with Step 12.5 and verifies endpoint executables and moment arrays through their combined fingerprints. An early legacy-parity command also read the cached MNIST data. The experimental analyses and the parity receipt here use the synthetic tasks.
+The task inventory (archive path `experiments/results/step126-tasks/README.md`) includes exact teacher executables and ordered input/target records. Training checkpoints include the packed model, optimizer arrays, full trajectories, and next exposure cursor. Checkpoint verification reloaded and rescored all 132 reported training-run endpoints and checked independent uninterrupted versus resumed runs. The synthetic hard-label parity receipt (archive path `experiments/results/step126-hard-reference.json`) compares all 1,500 decisions across 15 runs with Step 12.5 and verifies endpoint executables and moment arrays through their combined fingerprints. An early legacy-parity command also read the cached MNIST data. The experimental analyses and the parity receipt here use the synthetic tasks.
 
 Training reports distinguish examples processed, global updates, committed edits, training CPU and wall time, and worker peak RSS. Each logged update includes family support, current opposing-evidence scales, time since commits, consecutive reversals, functional movement, exact actual and isolated fitting gains, and a mask digest. The separate landscapes include exact application of those masks in the sampled cases, raw stratified pair records, cubical states and barriers, context bounds, votes and probability normalization summaries, and multiple frontiers.
 
 The full command block below regenerated all thirteen result archives in a fresh directory and reproduced their measurements, masks, and decisions. Runtime metadata and file paths recorded the new run. All 120 tests passed.
 
-[Width seed 42](../../experiments/results/step126-width-seed42.json.gz) · [Width confirmations](../../experiments/results/step126-width-confirmation.json.gz) · [Support and observation controls](../../experiments/results/step126-controls-seed42.json.gz) · [Observation confirmations](../../experiments/results/step126-controls-confirmation.json.gz) · [Selected continuations](../../experiments/results/step126-learning-continuation.json.gz) · [Wide-triangle H4 continuation](../../experiments/results/step126-wide-triangle-H4.json.gz) · [Checkpoint inventory](../../experiments/results/step126-checkpoints/README.md)
+[Width seed 42](../../experiments/results/step126-width-seed42.json.gz) · Width confirmations (archive path `experiments/results/step126-width-confirmation.json.gz`) · Support and observation controls (archive path `experiments/results/step126-controls-seed42.json.gz`) · Observation confirmations (archive path `experiments/results/step126-controls-confirmation.json.gz`) · Selected continuations (archive path `experiments/results/step126-learning-continuation.json.gz`) · Wide-triangle H4 continuation (archive path `experiments/results/step126-wide-triangle-H4.json.gz`) · [Checkpoint inventory](../../experiments/results/step126-checkpoints/README.md)
 
 From the tagged repository root, reproduce in a scratch destination as follows.
 

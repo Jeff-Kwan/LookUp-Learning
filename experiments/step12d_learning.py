@@ -15,7 +15,7 @@ import numpy as np
 
 from lcl.constructive import CompiledBank
 from lcl.constructive_scale import metrics, packed_cache_scores
-from lcl.plasticity import Plasticity, PlasticityConfig, legacy_tanh_scale
+from lcl.plasticity import Plasticity, PlasticityConfig
 
 from .io import read_gzip_report, write_report
 from .step12b_learning import BATCH, Data, cache_scores
@@ -26,12 +26,6 @@ LANDMARKS = (1, 5, 15, 30, 60, 100)
 # Zero is counted explicitly so a large null component is visible.
 READINESS_BINS = (-1e10, -160., -80., -40., -20., -10., -5., -1.25, -.5, 0.,
                   .5, 1.25, 5., 10., 20., 40., 80., 160., 1e10)
-
-
-def readiness_bins(config):
-    if config.tanh_scale is None:
-        return READINESS_BINS
-    return tuple(edge * config.tanh_scale for edge in READINESS_BINS)
 
 
 class Observations:
@@ -137,12 +131,9 @@ def run(data, max_epochs, destination, *, config=None, batch=BATCH):
     initial = state["initial"] if state else {"width": 0, "updates": 0,
               "training": metrics(scores[0], data.targets, config.objective),
               "validation": metrics(scores[1], data.val_targets, config.objective)}
-    bins = readiness_bins(config)
+    bins = READINESS_BINS
     if state:
         bins = state["readiness_bins"]
-        scale = legacy_tanh_scale(state["state"]["config"])
-        if scale is not None:
-            bins = [edge * scale for edge in bins]
     for epoch in range(len(history) + 1, max_epochs + 1):
         observed = Observations(bins)
         order = data.order(epoch)
@@ -200,17 +191,15 @@ def main():
                    help="fraction of previous bit readiness retained (default: %(default)s)")
     p.add_argument("--module-decay-factor", type=float,
                    help="fraction of previous admission and retirement readiness retained "
-                        "(default: 0.99 for additive, 1.0 for tanh)")
-    p.add_argument("--tanh-scale", type=float,
-                   help="use native tanh readiness with this evidence scale and decay factors of 1")
+                        "(default: 0.99)")
     p.add_argument("--bit-threshold", type=float,
-                   help="bit-flip threshold in stored units (default: 0.5 additive, 0.5 times tanh scale)")
+                   help="bit-flip threshold in stored units (default: 0.5)")
     p.add_argument("--module-threshold", type=float,
-                   help="module threshold in stored units (default: 1 additive, the tanh scale for tanh)")
+                   help="module threshold in stored units (default: 1.0)")
     p.add_argument("--retirement-budget-bits", type=int,
-                   help="scale retirement pressure by occupied budget; deterministic tanh reaches -1 at full budget")
+                   help="scale retirement pressure by occupied budget")
     p.add_argument("--budget-admission-offset", action="store_true",
-                   help="apply budget pressure to new admissions; deterministic tanh closes admission at full budget")
+                   help="apply budget pressure to new admissions")
     p.add_argument("--no-retirement", dest="retire", action="store_false",
                    help="disable module retirement while continuing acquisition and refinement")
     p.add_argument("--receiving-entries", type=int,
@@ -233,7 +222,6 @@ def main():
     try:
         config = PlasticityConfig(retire=args.retire, bit_decay_factor=args.bit_decay_factor,
                                   module_decay_factor=args.module_decay_factor,
-                                  tanh_scale=args.tanh_scale,
                                   bit_threshold=args.bit_threshold, module_threshold=args.module_threshold,
                                   retirement_budget_bits=args.retirement_budget_bits,
                                   budget_admission_offset=args.budget_admission_offset,

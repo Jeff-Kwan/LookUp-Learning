@@ -1,50 +1,15 @@
-"""Read-only intervention and structure measurements for Boolean receiving bases."""
+"""Shared support for constructive LCL experiments."""
 
-import argparse
-from dataclasses import asdict, replace
 from hashlib import sha256
-from pathlib import Path
-
 import numpy as np
-
 from lcl.adaptation import deterministic_eligibility, mixer_moments, receiving_moments
-from lcl.receiving_basis import BASIS_NAMES, receiving_basis
-
-from .epoch_data import prepare_epochs
-from .io import add_data_arguments, write_report
-from .step122_checkpoint import load_checkpoint
-from .step122_diagnostics import _edit, probe_update, representation
-from .step122_learning import _prepared_window
-from .step123_diagnostics import _adaptation_fingerprint, restorations
-
+from lcl.receiving_basis import receiving_basis
+from .step122_diagnostics import _edit, probe_update
+from .step123_diagnostics import _adaptation_fingerprint
 
 def _visits(counts, width, size):
     indices = counts.astype(np.intp) + size * np.arange(width)
     return np.bincount(indices.ravel(), minlength=width * size).reshape(width, size)
-
-
-def basis_representation(trainer, batch, *, reference_banks=None):
-    report = representation(trainer, batch, reference_banks=reference_banks)
-    frozen = trainer.forward(batch[0])
-    name = getattr(trainer, "basis", "point")
-    for bank, trace, row in zip(trainer.banks, frozen.banks, report["banks"], strict=True):
-        width, size = bank.activation.shape
-        basis = receiving_basis(name, size)
-        visits = _visits(trace.counts, width, size)
-        active = basis.encode(bank.activation)
-        occupied = visits > 0
-        reaches_fitting_counts = basis.sum_predicates(occupied.astype(np.intp)) > 0
-        neighbor = occupied[:, 1:] | occupied[:, :-1]
-        neighboring_transitions = (bank.activation[:, 1:] != bank.activation[:, :-1]) & neighbor
-        row["receiving_basis"] = {
-            "name": name,
-            "active_coefficients": int(active.sum()),
-            "active_coefficients_by_index": active.sum(axis=0).tolist(),
-            "active_coefficients_intersecting_visited_counts": int(np.count_nonzero(active & reaches_fitting_counts)),
-            "transitions_at_or_next_to_visited_counts": int(neighboring_transitions.sum()),
-        }
-    return report
-
 
 def _local(trace, wishes, table, cover):
     width, size = table.shape
@@ -73,7 +38,6 @@ def _local(trace, wishes, table, cover):
         "changed_lut_entries": int(changed.sum()),
         "changed_unvisited_lut_entries": int(np.count_nonzero(changed & (visits == 0))),
     }
-
 
 def probe_basis_update(trainer, before, update, batch, holdout, *, objective):
     """Replay coefficient edits and measure their overlap in frozen LUT coordinates."""
@@ -111,12 +75,10 @@ def probe_basis_update(trainer, before, update, batch, holdout, *, objective):
     report["receiving_predicate_replay"] = local
     return report
 
-
 def _physical(moments):
     exponent = moments.exponent.astype(np.int32)
     return (np.ldexp(moments.signed.astype(np.float64), exponent),
             np.ldexp(moments.squared.astype(np.float64), 2 * exponent))
-
 
 def _fingerprint(*arrays):
     digest = sha256()
@@ -124,7 +86,6 @@ def _fingerprint(*arrays):
         digest.update(repr((array.shape, array.dtype.str)).encode())
         digest.update(array.tobytes())
     return digest.hexdigest()
-
 
 def _eligible_signatures(basis, counts, eligible):
     """Group supported masks by their effect on each receiver's visited domain."""
@@ -141,7 +102,6 @@ def _eligible_signatures(basis, counts, eligible):
         even += int(np.count_nonzero(multiplicities % 2 == 0))
     return {"distinct_within_receivers": distinct, "even_multiplicity": even,
             "odd_multiplicity": distinct - even}
-
 
 def _matched_evidence(trainer, batch):
     before = trainer.snapshot(), _adaptation_fingerprint(trainer)
@@ -183,7 +143,6 @@ def _matched_evidence(trainer, batch):
             "shared_address_history_max_second_abs_delta": float(np.max(np.abs(second - reconstructed_second))),
         },
     }
-
 
 def interaction_fixtures():
     """Return exact integer checks for overlapping masks and shared history."""
@@ -227,45 +186,3 @@ def interaction_fixtures():
             "original_first_before_executable_change": fixed_first.tolist(),
         },
     }
-
-
-def main():
-    from lcl.learner import prepare_batch
-    from .step124_learning import Condition, build_for, catalog, trainer_for
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    add_data_arguments(parser)
-    parser.add_argument("--checkpoint", type=Path, action="append", default=[])
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
-    point = catalog()["shallow128"]
-    data = prepare_epochs(args.data_dir, batch_size=point.batch, split_seed=42, order_seed=4201,
-                          epochs=1, train_limit=2560, download=args.download)
-    initial = _prepared_window(data.train[0], 0, 512)
-    fitting = _prepared_window(data.train[0], 0, 2048)
-    independent = _prepared_window(data.train[0], 2048, 2560)
-    validation = tuple(map(prepare_batch, data.validation))
-    model, _ = build_for(point, initial)
-    initialization = {name: _matched_evidence(trainer_for(replace(point, basis=name), model), initial)
-                      for name in BASIS_NAMES}
-    anchor = initialization["point"]["matched_fingerprints"]
-    if any(row["matched_fingerprints"] != anchor for row in initialization.values()):
-        raise AssertionError("the matched initialization must share executable, wishes, and mixer evidence")
-    endpoints = []
-    for path in args.checkpoint:
-        saved = load_checkpoint(path)
-        config = Condition(**saved.configuration)
-        trainer = trainer_for(config, saved.model, state=saved.state, adaptation=saved.adaptation)
-        model, _ = build_for(config, initial)
-        endpoints.append({
-            "checkpoint": str(path), "configuration": asdict(config), "epoch": len(saved.history),
-            "representation": basis_representation(trainer, fitting),
-            "restoration": restorations(trainer, model, fitting, (independent,), validation),
-        })
-    write_report(args.output, {"dataset": data.metadata, "matched_initial_examples": len(initial[1]),
-                               "initialization": initialization, "frozen_fixtures": interaction_fixtures(),
-                               "endpoints": endpoints})
-
-
-if __name__ == "__main__":
-    main()

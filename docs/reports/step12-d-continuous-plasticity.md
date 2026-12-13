@@ -1,5 +1,7 @@
 # Step 12.d — Continuous constructive LCL
 
+The tanh experiments below record historical configurations. The current training code uses additive accumulators.
+
 The current learner builds a shallow Lookup–Count–Lookup program from an empty executable. A prospective pool develops new modules against the current class scores. Each module earns admission or retirement through accumulated evidence, and a soft bit budget can make the two decisions respond in opposite directions as the program grows.
 
 On MNIST, the best matched 100-epoch cold start reached **86.52% validation accuracy with 379 active modules and 899,367 logical LUT bits**. It used fixed receivers and bounded tanh readiness. Additive readiness finished at **86.22% with 385 modules and 913,605 bits**. The small endpoint gap comes from one seed. The clearer differences were between receiver types on count-based synthetic tasks and between budget settings that produced very different amounts of turnover.

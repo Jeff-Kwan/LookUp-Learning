@@ -390,14 +390,14 @@ class ResidualPlasticity:
 
     def _update_input_mixer(self, inputs, utility):
         cfg = self.config
-        if cfg.tanh_scale is None and cfg.bit_decay_factor == 1 and not np.any(utility):
+        if cfg.bit_decay_factor == 1 and not np.any(utility):
             return
         projection = UnaryCount(self.network.input_vote_bits)
         moments = projection.moments(inputs, utility.reshape(len(inputs), -1))
         evidence = projection.normalized_evidence(inputs, moments)
         self.input_bit_readiness, flips = projection.apply_evidence(
             self.input_bit_readiness, evidence, threshold=cfg.bit_threshold,
-            decay_factor=cfg.bit_decay_factor, tanh_scale=cfg.tanh_scale)
+            decay_factor=cfg.bit_decay_factor)
         self.network.input_vote_bits = projection.bits
         self.input_flips += int(np.count_nonzero(flips))
 
@@ -416,7 +416,7 @@ class ResidualPlasticity:
         projection = UnaryCount(bits)
         self.projection_readiness, flips = projection.apply_evidence(
             self.projection_readiness, evidence, threshold=cfg.bit_threshold,
-            decay_factor=cfg.bit_decay_factor, tanh_scale=cfg.tanh_scale)
+            decay_factor=cfg.bit_decay_factor)
         self.network.head_bits = projection.bits
         self.projection_flips += int(np.count_nonzero(flips))
 

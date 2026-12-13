@@ -150,7 +150,7 @@ class UnifiedPlasticity:
     def __init__(self, inputs, classes, depth, *, width=256, config=PlasticityConfig()):
         if min(inputs, classes, depth, width) < 1:
             raise ValueError("input, classes, depth and width must be positive")
-        if config.objective != "count" or config.tanh_scale is not None or config.stochastic_presence:
+        if config.objective != "count":
             raise ValueError("unified LCL requires count CE and deterministic additive accumulators")
         self.config = replace(config, receiving_entries=ENTRIES, cq_bins=True,
                               fixed_threshold=False, surrogate_mixer_credit=None, surrogate_radius=2)

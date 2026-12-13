@@ -1,3 +1,0 @@
-# Step 10.6 models after 1 epoch
-
-Files are named by the configuration and circuit seed. See the [archive index](../../README.md) for the matching run records.

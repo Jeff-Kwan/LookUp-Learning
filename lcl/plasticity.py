@@ -13,13 +13,6 @@ from .constructive_scale import (
 from .stability import _log_count_ratios
 
 
-def legacy_tanh_scale(settings):
-    """Return the stored-to-native multiplier for an old tanh checkpoint."""
-    if settings.get("tanh_readiness_units") is None:
-        return settings.get("tanh_scale")
-    return None
-
-
 @dataclass(frozen=True)
 class PlasticityConfig:
     population: int = 64
@@ -29,7 +22,6 @@ class PlasticityConfig:
     retire: bool = True
     bit_decay_factor: float = 1.
     module_decay_factor: float | None = None
-    tanh_scale: float | None = None
     bit_threshold: float | None = None
     module_threshold: float | None = None
     retirement_budget_bits: int | None = None
@@ -39,7 +31,6 @@ class PlasticityConfig:
     receiving_entries: int | None = None
     surrogate_mixer_credit: Literal["adaptive", "narrow"] | None = None
     surrogate_radius: int = 2
-    stochastic_presence: bool = False
     cq_bins: bool = False
     objective: Literal["count", "softmax"] = "count"
 
@@ -55,23 +46,14 @@ class PlasticityConfig:
             raise ValueError("surrogate radius must be a positive integer")
         if self.surrogate_radius != 2 and self.surrogate_mixer_credit != "narrow":
             raise ValueError("configurable surrogate radius requires narrow mixer credit")
-        if self.stochastic_presence and self.tanh_scale is None:
-            raise ValueError("stochastic presence requires native tanh readiness")
         if self.module_decay_factor is None:
-            default_factor = .99 if self.tanh_scale is None else 1.
-            object.__setattr__(self, "module_decay_factor", default_factor)
+            object.__setattr__(self, "module_decay_factor", .99)
         if any(not 0. <= factor <= 1. for factor in (self.bit_decay_factor, self.module_decay_factor)):
             raise ValueError("decay factors must be in [0, 1]")
-        if self.tanh_scale is not None:
-            if not np.isfinite(self.tanh_scale) or self.tanh_scale <= 0.:
-                raise ValueError("tanh scale must be positive and finite")
-            if self.bit_decay_factor != 1. or self.module_decay_factor != 1.:
-                raise ValueError("tanh readiness requires decay factors of 1")
-        threshold_scale = 1. if self.tanh_scale is None else self.tanh_scale
         if self.bit_threshold is None:
-            object.__setattr__(self, "bit_threshold", .5 * threshold_scale)
+            object.__setattr__(self, "bit_threshold", .5)
         if self.module_threshold is None:
-            object.__setattr__(self, "module_threshold", threshold_scale)
+            object.__setattr__(self, "module_threshold", 1.)
         if any(not np.isfinite(k) or k <= 0 for k in (self.bit_threshold, self.module_threshold)):
             raise ValueError("bit and module thresholds must be positive and finite")
 
@@ -87,17 +69,11 @@ class PlasticityConfig:
         settings = asdict(self)
         if not self.cq_bins:
             del settings["cq_bins"]
-        if not self.stochastic_presence:
-            del settings["stochastic_presence"]
         if self.objective == "count":
             del settings["objective"]
         settings["reference_candidates"] = True
-        if self.tanh_scale is not None:
-            settings["tanh_readiness_units"] = "native"
         if self.retirement_budget_bits is not None:
-            settings["retirement_budget_rule"] = ("tanh_endpoint_offset"
-                                                  if self.tanh_scale is not None and not self.stochastic_presence
-                                                  else "offset")
+            settings["retirement_budget_rule"] = "offset"
         return settings
 
     @classmethod
@@ -113,34 +89,27 @@ class PlasticityConfig:
         for name in ("stochastic_tanh", "clip_readiness", "adaptive_threshold"):
             if settings.pop(name, False):
                 raise ValueError(f"checkpoint option {name} requires the historical learner")
+        retired_options = ("tanh_scale", "tanh_readiness_units", "stochastic_presence")
+        for name in retired_options:
+            if settings.pop(name, None):
+                raise ValueError(f"checkpoint option {name} requires the historical learner")
         rule = settings.pop("retirement_budget_rule", None)
-        if rule not in (None, "offset", "tanh_endpoint_offset"):
+        if rule not in (None, "offset"):
             raise ValueError("unknown retirement budget rule")
         if (rule is None and settings.get("retirement_budget_bits") is not None
                 and settings.get("module_threshold", 1.) != 1.):
             raise ValueError("the historical budget multiplier requires a module threshold of 1 to resume")
-        scale = legacy_tanh_scale(settings)
-        units = settings.pop("tanh_readiness_units", None)
-        if units is not None and (units != "native" or settings.get("tanh_scale") is None):
-            raise ValueError("unknown tanh readiness units")
-        if scale is not None:
-            for name in ("bit_threshold", "module_threshold"):
-                if settings.get(name) is not None:
-                    settings[name] *= scale
-        if rule == "tanh_endpoint_offset" and (units != "native" or settings.get("stochastic_presence", False)):
-            raise ValueError("the tanh endpoint budget requires native deterministic readiness")
         return cls(**settings)
 
     def observe_readiness(self, previous, gains):
         rms = np.sqrt(np.square(gains).mean(axis=0))
         evidence = np.divide(gains.mean(axis=0), rms, out=np.zeros_like(rms), where=rms > 0)
-        return accumulate_evidence(previous, evidence, self.module_decay_factor, tanh_scale=self.tanh_scale)
+        return accumulate_evidence(previous, evidence, self.module_decay_factor)
 
 
-def reflected_probability(readiness, tanh_scale=None):
-    """Apply the same replacement curve in the accumulator's stored units."""
-    scale = 1. if tanh_scale is None else tanh_scale
-    start, full = .5 * scale, 10. * scale
+def reflected_probability(readiness):
+    """Probability of renewing a prospect with sustained negative readiness."""
+    start, full = .5, 10.
     return np.clip((-readiness - start) / (full - start), 0., 1.)
 
 
@@ -208,7 +177,6 @@ class Plasticity:
         # Retain the renewal, retirement and replacement streams from the identity run.
         seeds = np.random.SeedSequence(config.seed).spawn(5)
         self.renewal = np.random.default_rng(seeds[0])
-        self.presence_rng = np.random.default_rng(seeds[1]) if config.stochastic_presence else None
         self.retirement = np.random.default_rng(seeds[2])
         self.post_rng = np.random.default_rng(seeds[4])
         self.fork_rng = np.random.default_rng(seeds[3])
@@ -228,25 +196,15 @@ class Plasticity:
         else:
             if PlasticityConfig.from_checkpoint(saved["config"]) != config:
                 raise ValueError("checkpoint plasticity configuration changed")
-            multiplier = legacy_tanh_scale(saved["config"])
-
-            def restore_readiness(values, dtype):
-                readiness = np.asarray(values, dtype=dtype)
-                if multiplier is not None:
-                    return np.clip(readiness * multiplier, -1., 1.)
-                return readiness
-
             self.updates = saved["updates"]
             self.renewal.bit_generator.state = saved["renewal"]
-            if config.stochastic_presence:
-                self.presence_rng.bit_generator.state = saved["presence_rng"]
             self.retirement.bit_generator.state = saved["retirement"]
             if config.reflected_replacement:
                 self.post_rng.bit_generator.state = saved["post_rng"]
             self.prospective = CompiledBank(ShallowProgram.from_payload(saved["prospective"]))
-            self.readiness = restore_readiness(saved["readiness"], float)
+            self.readiness = np.asarray(saved["readiness"], float)
             self.bit_readiness = {
-                name: restore_readiness(values, np.float32)
+                name: np.asarray(values, np.float32)
                 for name, values in saved["bit_readiness"].items()
             }
             self.ages = np.asarray(saved["ages"], dtype=np.int64)
@@ -254,7 +212,7 @@ class Plasticity:
             if any(replace(program, modules=()) != self.interface for program in (active, self.prospective.program)):
                 raise ValueError("checkpoint shallow program interface changed")
             identities = saved["active_ids"]
-            off_readiness = restore_readiness(saved["off_readiness"], float).tolist()
+            off_readiness = np.asarray(saved["off_readiness"], float).tolist()
             self.active = [Established(module, born, readiness, identity)
                            for module, born, readiness, identity in zip(active.modules, saved["birth"],
                                                                         off_readiness, identities, strict=True)]
@@ -330,15 +288,10 @@ class Plasticity:
                  "retirement": self.retirement.bit_generator.state}
         if self.config.reflected_replacement:
             state["post_rng"] = self.post_rng.bit_generator.state
-        if self.config.stochastic_presence:
-            state["presence_rng"] = self.presence_rng.bit_generator.state
         state.update(active_ids=[entry.identity for entry in self.active],
                      references=self.references.tolist(), next_identity=self.next_identity,
                      fork_rng=self.fork_rng.bit_generator.state)
         return state
-
-    def _sample_presence(self, readiness):
-        return self.presence_rng.random(readiness.shape) < np.clip(readiness, 0., 1.)
 
     def step(self, x, scores, labels=None, *, local_credit=None, integer_only=False):
         cfg = self.config
@@ -381,16 +334,8 @@ class Plasticity:
         on = cfg.observe_readiness(self.readiness, on_gains)
         occupancy = (self.committed_lut_bits / cfg.retirement_budget_bits
                      if cfg.retirement_budget_bits is not None else 0.)
-        if cfg.stochastic_presence:
-            offset = occupancy * cfg.tanh_scale * ~linked if cfg.budget_admission_offset else 0.
-            activate = self._sample_presence(on - offset)
-        elif cfg.tanh_scale is not None and cfg.budget_admission_offset:
-            cutoff = cfg.module_threshold + occupancy * (1. - cfg.module_threshold) * ~linked
-            # Saturated +1 cannot admit new width at or above budget.
-            activate = (on >= cutoff) & (linked | (occupancy < 1.))
-        else:
-            admission_score = on - occupancy * ~linked if cfg.budget_admission_offset else on
-            activate = admission_score >= cfg.module_threshold
+        admission_score = on - occupancy * ~linked if cfg.budget_admission_offset else on
+        activate = admission_score >= cfg.module_threshold
         sample = np.empty(0, dtype=np.intp)
         off = np.empty(0)
         retire = np.empty(0, dtype=bool)
@@ -421,14 +366,8 @@ class Plasticity:
                 if local_credit.mass_utility is not None:
                     off_gains -= local_credit.mass_utility[:, None]
             off = cfg.observe_readiness(np.asarray([entry.readiness for entry in sampled]), off_gains)
-            if cfg.stochastic_presence:
-                retire = self._sample_presence(off + occupancy * cfg.tanh_scale)
-            elif cfg.retirement_budget_bits is None:
+            if cfg.retirement_budget_bits is None:
                 retire = off >= cfg.module_threshold
-            elif cfg.tanh_scale is not None:
-                # Include saturated -1 once the budget reaches the endpoint.
-                cutoff = cfg.module_threshold - occupancy * (1. + cfg.module_threshold)
-                retire = (occupancy >= 1.) | (off > cutoff)
             else:
                 retire = off + occupancy > cfg.module_threshold
             if replacements:
@@ -478,7 +417,7 @@ class Plasticity:
             developed, changed = develop_with_inertia(
                 self.prospective, x, scores, labels, survivor, self.bit_readiness,
                 decay_factor=cfg.bit_decay_factor, threshold=cfg.bit_threshold, fixed_threshold=cfg.fixed_threshold,
-                tanh_scale=cfg.tanh_scale, reference_votes=reference_votes,
+                reference_votes=reference_votes,
                 surrogate_mixer_credit=cfg.surrogate_mixer_credit, surrogate_radius=cfg.surrogate_radius,
                 linear_credit=linear_credit, integer_only=integer_only, objective=cfg.objective,
                 cq_bins=cfg.cq_bins, prepared=prepared)
@@ -510,7 +449,7 @@ class Plasticity:
         reflected_replacements = 0
         if cfg.reflected_replacement:
             slot_readiness = np.where(renew | protected, 0., on)
-            probability = reflected_probability(slot_readiness, cfg.tanh_scale)
+            probability = reflected_probability(slot_readiness)
             slots = np.flatnonzero(self.post_rng.random(len(on)) < probability)
             reflected_replacements = len(slots)
             post_action = "random" if reflected_replacements else "nothing"

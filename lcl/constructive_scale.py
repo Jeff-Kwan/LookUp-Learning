@@ -344,11 +344,9 @@ def develop(bank, x, active, y, *, independent, objective):
     }
 
 
-def accumulate_evidence(readiness, evidence, decay_factor, *, tanh_scale=None):
-    """Update additive readiness or native tanh readiness."""
-    if tanh_scale is None:
-        return decay_factor * readiness + evidence
-    return np.tanh(readiness + tanh_scale * evidence)
+def accumulate_evidence(readiness, evidence, decay_factor):
+    """Retain a fraction of the previous readiness and add new evidence."""
+    return decay_factor * readiness + evidence
 
 
 def receiver_slopes(bank, counts, *, mode, radius):
@@ -393,7 +391,7 @@ def _head_moments(bank, trace, votes, plus, minus):
 
 
 def develop_with_inertia(bank, x, active, y, survivors, bit_readiness, *, decay_factor, threshold,
-                         fixed_threshold=False, tanh_scale=None, reference_votes=None, surrogate_mixer_credit=None,
+                         fixed_threshold=False, reference_votes=None, surrogate_mixer_credit=None,
                          surrogate_radius=2, linear_credit=None, integer_only=False, objective="count",
                          cq_bins=False, prepared=None):
     """Develop independent prospective bits using visit-normalized flip evidence."""
@@ -439,7 +437,7 @@ def develop_with_inertia(bank, x, active, y, survivors, bit_readiness, *, decay_
         scale = np.sqrt(np.multiply(moments.squared, visits[name], dtype=moments.squared.dtype))
         evidence = np.divide(signed, scale, out=np.zeros_like(signed), where=scale > 0)
         previous = bit_readiness.get(name, np.float32(0.))
-        updated = accumulate_evidence(previous, evidence, decay_factor, tanh_scale=tanh_scale)
+        updated = accumulate_evidence(previous, evidence, decay_factor)
         mask = slots.reshape((-1,) + (1,) * (current.ndim - 1))
         accepted = (updated >= threshold) & mask
         history = np.where(accepted, 0., updated)

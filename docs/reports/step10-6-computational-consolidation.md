@@ -1,5 +1,7 @@
 # Step 10.6 — Computational consolidation and evidence reconciliation
 
+Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
+
 Dense array training reproduced the packed Q16 executables and
 pressures while reducing representative one-epoch training CPU
 from 37.20 to 2.52 seconds. Cap-free greedy adaptation sustained
@@ -58,8 +60,8 @@ evidence took 42.928 versus 1.520 ms. The smaller second layer
 32→32 showed a smaller forward saving, 0.656 to 0.304 ms.
 The packed sparse shallow reference took about 0.080 CPU seconds
 per initial 512-row training update. It uses no dense matrix path.
-[Packed profile](../../experiments/results/step106-packed-profile.json),
-[isolated kernels](../../experiments/results/step106-kernel-probe.json)
+Packed profile (archive path `experiments/results/step106-packed-profile.json`),
+isolated kernels (archive path `experiments/results/step106-kernel-probe.json`)
 
 The complete Q16 running costs include input conversion and turnover
 accounting. This matched replay used the same data and verified
@@ -82,9 +84,9 @@ full backward update at 130.68 versus 6.04 ms. Float64
 backward took 9.69 ms. Complete timings are more informative
 than adding isolated kernel measurements. Shared-host
 concurrency varied between runs.
-[Packed epoch timing](../../experiments/results/step106-packed-epoch-timing.json),
-[array epoch runs](../../experiments/results/step106-depth-and-epoch.json.gz),
-[head timing repeats](../../experiments/results/step106-precision-probe.json.gz)
+Packed epoch timing (archive path `experiments/results/step106-packed-epoch-timing.json`),
+array epoch runs (archive path `experiments/results/step106-depth-and-epoch.json.gz`),
+head timing repeats (archive path `experiments/results/step106-precision-probe.json.gz`)
 
 ## B. Numerical equivalence
 
@@ -105,7 +107,7 @@ Starting the next epoch from those states reproduced all checked
 fields on its first minibatch. Repeated-source LUT inputs, boundary
 counts, signed reductions, threshold ties and pressure ceilings,
 and frozen simultaneous proposals also have targeted correctness
-tests. [Paired equivalence archive](../../experiments/results/step106-equivalence.json)
+tests. Paired equivalence archive (archive path `experiments/results/step106-equivalence.json`)
 
 ## C. Floating-point learning arithmetic
 
@@ -146,7 +148,7 @@ positions that were nonzero under full. On its first bank, comparing
 Q16 with unquantized bounded fitting erased 4,909 nonzero and
 reversed five nonzero directions. These measurements distinguish
 loss of weak evidence from a change in weighting along the graph.
-[Precision and Decimal comparisons](../../experiments/results/step106-precision-probe.json.gz)
+Precision and Decimal comparisons (archive path `experiments/results/step106-precision-probe.json.gz`)
 
 | Mixer allocation | Representation | E1 validation | E2 | E3 | E4 | E5 | E5 ordinary CE |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -185,7 +187,7 @@ its direction. The float64 arms were identical on the fixed
 validation probes through update 54, with the final gap emerging
 in the last quarter. This supports numerical fidelity as an
 independent consideration from backward algebra. A longer or wider
-claim requires separate evidence. [Two-stage diagnostic](../../experiments/results/step106-depth-and-epoch.json.gz)
+claim requires separate evidence. Two-stage diagnostic (archive path `experiments/results/step106-depth-and-epoch.json.gz`)
 
 ## D. Longer-term optimizer controls
 
@@ -221,7 +223,7 @@ with either the old or proposed activation counts. Across all five
 epochs they committed 44 activation edits without conditional
 fitting and seven with it. The small activation contribution
 in those regimes limits claims about both families jointly
-driving the gains. [New five-epoch Q16 runs](../../experiments/results/step106-q16-completion.json.gz),
+driving the gains. New five-epoch Q16 runs (archive path `experiments/results/step106-q16-completion.json.gz`),
 [earlier control trajectories](step10-5-dense-graded-adaptation.md)
 
 ![Five-epoch Q16 controls](figures/step106-greedy-curves.png)
@@ -281,7 +283,7 @@ and these counts have the limited scope of that selection. A
 zero or negative local residual can coexist with valuable
 historical evidence under a later batch or changed global context.
 
-[Matched frozen and prospective replays](../../experiments/results/step106-staleness.json)
+Matched frozen and prospective replays (archive path `experiments/results/step106-staleness.json`)
 
 ## F. Evidence reconciliation
 
@@ -318,7 +320,7 @@ after the proposal was 484,797 under ordinary retention and
 before eligibility and reduced the late candidate count from
 489 to 21 and accepted edits from eight to two. This paired
 replay isolates memory changes from trajectory changes.
-[Matched pressure transitions](../../experiments/results/step106-matched-pressure.json)
+Matched pressure transitions (archive path `experiments/results/step106-matched-pressure.json`)
 
 | Float64 fixed-threshold condition, seed 42 | E1 | E2 | E3 | E4 | E5 | E5 ordinary CE |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -343,7 +345,7 @@ fifth-epoch residual work took 0.165 CPU seconds under residual
 and 0.127 under residual plus invalidation. It is affordable
 in this workload. The outcome points to an optimization cost
 from removing useful memory as well as any computational cost.
-[Paired pressure experiment](../../experiments/results/step106-reconciliation.json.gz)
+Paired pressure experiment (archive path `experiments/results/step106-reconciliation.json.gz`)
 
 The fully editable float64 model reached 84.38% under ordinary
 greedy, 85.16% with conditional fitting and 83.00% with residual
@@ -357,9 +359,9 @@ Ordinary greedy ended at 84.44%–85.00% and residual greedy at
 82.72%–83.48%. These interventions changed stability and
 plasticity in different ways, depending on the preexisting
 allocation rule.
-[Fully editable controls](../../experiments/results/step106-full-controls.json.gz),
-[fully editable reconciliation](../../experiments/results/step106-full-reconciliation.json.gz),
-[three-seed pressure pairs](../../experiments/results/step106-reconciliation-confirmation.json.gz)
+Fully editable controls (archive path `experiments/results/step106-full-controls.json.gz`),
+fully editable reconciliation (archive path `experiments/results/step106-full-reconciliation.json.gz`),
+three-seed pressure pairs (archive path `experiments/results/step106-reconciliation-confirmation.json.gz`)
 
 ![Five-epoch float64 pressure and allocation controls](figures/step106-reconciliation-curves.png)
 
@@ -395,7 +397,7 @@ previous top-one arms finished at 85.48%, 84.38%, and 85.10%.
 These paired results establish that a fixed cap is unnecessary
 for sustained learning in the one-bank task. They still leave
 top-one as the slightly stronger accuracy control in these seeds.
-[Cap-free confirmations](../../experiments/results/step106-cap-free-confirmation.json.gz)
+Cap-free confirmations (archive path `experiments/results/step106-cap-free-confirmation.json.gz`)
 
 With two sequential dense banks, the float64 bounded greedy
 diagnostic rose from 47.70% to 71.30% and the matched top-one
@@ -403,7 +405,7 @@ control from 47.80% to 74.56%. Greedy dipped in epoch three
 after reaching 67.28% in epoch two. This is partial transfer
 of the local optimization principle to a deeper circuit,
 with weaker and less even learning than in the single bank.
-[Two-bank continuation](../../experiments/results/step106-depth-transfer.json.gz)
+Two-bank continuation (archive path `experiments/results/step106-depth-transfer.json.gz`)
 
 ## H. Learning results
 
@@ -505,7 +507,7 @@ greedy, restoring initial activation raised accuracy from 84.20%
 to 84.92%. The activation contributions are detectable and
 depend on the trained model. In neither case do their frozen
 effects account for most of the benefit of cap-free optimization.
-[Validation restoration experiments](../../experiments/results/step106-representation.json.gz)
+Validation restoration experiments (archive path `experiments/results/step106-representation.json.gz`)
 
 In the two-stage greedy run the fixed-row snapshot ended with
 235 distinct vectors before the second bank and 179 after.
@@ -523,7 +525,7 @@ in 13.27 CPU seconds in the current study. Packed sparse
 execution remains a useful inexpensive control per small
 primitive. The regular dense implementation changed the
 end-to-end cost comparison for these particular networks.
-[Sparse reference rerun](../../experiments/results/step106-sparse-reference.json.gz)
+Sparse reference rerun (archive path `experiments/results/step106-sparse-reference.json.gz`)
 
 ## J. Theoretical synthesis
 
@@ -718,7 +720,7 @@ CPython 3.12 without NumPy ran 214 tests with ten array-related
 skips. A separate one-versus-two-worker check on 20,480 fixed
 training rows produced identical non-timing histories, executables,
 and pressures for Q16 full greedy conditional and float64
-independent decay. [Worker-count determinism](../../experiments/results/step106-determinism.json)
+independent decay. Worker-count determinism (archive path `experiments/results/step106-determinism.json`)
 
 The five-epoch window establishes persistence over 540 updates.
 Beyond that budget, neither convergence nor larger-scale
@@ -735,6 +737,6 @@ marks. CPU timing and within-workload parity are the basis
 for the kernel speed comparison.
 
 [Learning and diagnostic archive index](../../experiments/results/README.md),
-[machine-readable trajectories](../../experiments/results/step106-curves.json.gz),
-[saved models](../../experiments/results/step106-models/README.md),
-[complete pressure checkpoints](../../experiments/results/step106-checkpoints/README.md)
+machine-readable trajectories (archive path `experiments/results/step106-curves.json.gz`),
+saved models (archive path `experiments/results/step106-models/README.md`),
+complete pressure checkpoints (archive path `experiments/results/step106-checkpoints/README.md`)

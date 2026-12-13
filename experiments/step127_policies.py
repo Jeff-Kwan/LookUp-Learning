@@ -1,19 +1,17 @@
-"""Controlled shallow-LCL policies for Step 12.7 behavior experiments."""
+"""Shared support for constructive LCL experiments."""
 
 from dataclasses import dataclass, replace
 from time import process_time
-
 import numpy as np
-
 from lcl.adaptation import AdaptedEntries, GlobalAdaptation, ScaledMoments, deterministic_eligibility
 from lcl.learner import ArrayTrainer, ArrayUpdate
 from lcl.stability import count_decision
 
-
 _MODES = ("simultaneous", "serial", "module", "oracle")
-_HISTORIES = ("parameter", "module_reset", "behavior")
-_MIXER, _RECEIVING, _HEAD = "bank0.mixer", "bank0.receiving", "head"
 
+_HISTORIES = ("parameter", "module_reset", "behavior")
+
+_MIXER, _RECEIVING, _HEAD = "bank0.mixer", "bank0.receiving", "head"
 
 @dataclass(frozen=True)
 class BehaviorHistory:
@@ -76,14 +74,12 @@ class BehaviorHistory:
             raise ValueError("Invalid encoded-pattern behavior history.")
         return values
 
-
 class _StudyAdaptation(GlobalAdaptation):
     def to_payload(self, *, arrays=False):
         payload = super().to_payload(arrays=arrays)
         if self.behavior is not None:
             payload["step127_behavior"] = self.behavior.to_payload(arrays=arrays)
         return payload
-
 
 @dataclass(frozen=True)
 class StudyUpdate(ArrayUpdate):
@@ -93,7 +89,6 @@ class StudyUpdate(ArrayUpdate):
     proposed_keys: tuple = ()
     accepted_keys: tuple = ()
     after_scores: np.ndarray | None = None
-
 
 def _tables(trainer, banks=None, head_bits=None):
     bank = trainer.banks[0] if banks is None else banks[0]
@@ -105,7 +100,6 @@ def _tables(trainer, banks=None, head_bits=None):
     table[_HEAD] = trainer.head_bits if head_bits is None else head_bits
     return table
 
-
 def _key_groups(keys):
     groups = {}
     for position, (family, index) in enumerate(keys):
@@ -115,7 +109,6 @@ def _key_groups(keys):
         indices.append(index)
     return {family: (np.asarray(positions, dtype=np.intp), np.asarray(indices, dtype=np.intp))
             for family, (positions, indices) in groups.items()}
-
 
 def elementary_changes(trainer, trace, keys, *, banks=None, head_bits=None):
     """Selected exact integer score and hidden displacements from one frozen trace."""
@@ -152,7 +145,6 @@ def elementary_changes(trainer, trace, keys, *, banks=None, head_bits=None):
             scores[:, positions] = hidden[:, positions, None] * coefficients[:, unit].T[None, :, :]
     return scores, hidden, units
 
-
 def score_gains(scores, changes, targets, *, moments=False):
     """Stable finite CE reduction for each candidate integer score displacement."""
     scores = np.asarray(scores, dtype=np.int64)
@@ -188,7 +180,6 @@ def score_gains(scores, changes, targets, *, moments=False):
             gains[ambiguous] = np.where(np.abs(finer) > finer_radius, finer, 0)
     return (gains, loss_gains.sum(axis=0), np.square(loss_gains).sum(axis=0)) if moments else gains
 
-
 def _scaled_moments(signed, squared, shape):
     # Scale around the largest evidence component before storing in the shared FP32 form.
     _, exponent = np.frexp(np.maximum(np.abs(signed), np.sqrt(squared)))
@@ -198,19 +189,16 @@ def _scaled_moments(signed, squared, shape):
                          np.ldexp(squared, -2 * shift).astype(np.float32).reshape(shape),
                          exponent.reshape(shape))
 
-
 def _edit_masks(tables, keys):
     masks = {name: np.zeros(bits.shape, dtype=bool) for name, bits in tables.items()}
     for family, index in keys:
         masks[family].flat[index] = True
     return masks
 
-
 def _module_ids(keys, tables, width):
     strides = {name: bits.size // width for name, bits in tables.items() if name != _HEAD}
     return np.fromiter((index // 2 % width if family == _HEAD else index // strides[family]
                         for family, index in keys), dtype=np.intp, count=len(keys))
-
 
 def _representatives(units, gains):
     """One best positive entry per module, keeping the first exact tie."""
@@ -221,7 +209,6 @@ def _representatives(units, gains):
             chosen[unit] = index
     return np.array(sorted(chosen.values()), dtype=np.intp)
 
-
 def _correction_counts(keys, units, scores, hidden):
     score_patterns, hidden_patterns = set(), set()
     for position, (family, _) in enumerate(keys):
@@ -230,7 +217,6 @@ def _correction_counts(keys, units, scores, hidden):
             hidden_patterns.add((int(units[position]), hidden[:, position].tobytes()))
     return {"distinct_score_corrections": len(score_patterns),
             "distinct_within_module_hidden_corrections": len(hidden_patterns)}
-
 
 class StudyTrainer(ArrayTrainer):
     """One-bank research controls built on the ordinary scaled magnitude learner."""

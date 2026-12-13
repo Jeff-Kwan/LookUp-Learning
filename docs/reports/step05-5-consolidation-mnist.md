@@ -1,5 +1,7 @@
 # Step 5.5 — Consolidation and MNIST migration
 
+Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
+
 ## A. Implementation consolidation
 
 The active learner consists of packed Boolean execution, packed consensus,
@@ -150,8 +152,8 @@ checks.
 
 Training wall time sums the elapsed update windows, including diagnostics.
 The three principal settings ran concurrently and the width probe ran
-alone. [Principal sweep](../../experiments/results/step05_5-mnist.json) ·
-[Width probe](../../experiments/results/step05_5-mnist-width.json)
+alone. Principal sweep (archive path `experiments/results/step05_5-mnist.json`) ·
+Width probe (archive path `experiments/results/step05_5-mnist-width.json`)
 
 | Validation accuracy | Init | Update 27 | Update 54 | Update 81 | Update 108 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -175,16 +177,16 @@ seed-42 512×512 weak model and begins 3.26 points higher.
 Multiclass with weak inertia finished first in each pair of starts. The
 seed-44 gap over one-vs-all was only 0.50 percentage points. These are
 three circuit seeds on one fixed split and training order.
-[Paired repeats](../../experiments/results/step05_5-mnist-repeats.json)
+Paired repeats (archive path `experiments/results/step05_5-mnist-repeats.json`)
 
 The official test was opened after freezing the final 512×512 configuration
 with the highest seed-42 validation accuracy. The saved multiclass H=32
 model reproduced every recorded validation statistic on reload. Its official
 test accuracy was **18.67%** (1,867 of 10,000), with a 12.30% tie rate. The
 width probe and paired repetitions were outside the selection pool.
-[Frozen selection](../../experiments/results/step05_5-official-selection.json) ·
-[Saved executable](../../experiments/results/step05_5-selected-model.json) ·
-[Official test metrics](../../experiments/results/step05_5-mnist-official-test.json)
+Frozen selection (archive path `experiments/results/step05_5-official-selection.json`) ·
+Saved executable (archive path `experiments/results/step05_5-selected-model.json`) ·
+Official test metrics (archive path `experiments/results/step05_5-mnist-official-test.json`)
 
 ## F. Learning diagnostics
 
@@ -240,7 +242,7 @@ nine-negative imbalance. A causal test of the imbalance would require
 another controlled comparison. The raw objective losses have different
 scales. Per-class prediction counts, confusion matrices, score and margin
 histograms, and each checkpoint's optimized loss are in the
-[principal sweep](../../experiments/results/step05_5-mnist.json).
+principal sweep (archive path `experiments/results/step05_5-mnist.json`).
 
 ## G. Computational performance
 

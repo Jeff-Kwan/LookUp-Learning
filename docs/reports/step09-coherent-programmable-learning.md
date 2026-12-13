@@ -1,5 +1,7 @@
 # Step 9 — Coherent programmable learning
 
+Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
+
 ## A. Implementation
 
 Step 8 established that a more accurate backward direction can produce worse
@@ -699,5 +701,5 @@ width-512 archive was used in the frozen backward probe. The official
 test remains reserved.
 
 [Experiment archive index](../../experiments/results/README.md) ·
-[Executable models](../../experiments/results/step09-models/README.md) ·
+Executable models (archive path `experiments/results/step09-models/README.md`) ·
 [Quest 2 synthesis](../quests/QUEST2.md)

@@ -1,5 +1,7 @@
 # Step 10 — Dense programmable transformations
 
+Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
+
 ## A. Implementation
 
 A dense receiver learns a unary Boolean function on each available source
@@ -916,6 +918,6 @@ receivers, and the optional residual identity initialization.
 It uses no official-test examples.
 
 [Machine-readable records](../../experiments/results/README.md) ·
-[Saved executables](../../experiments/results/step10-models/README.md) ·
-[Optimizer checkpoints](../../experiments/results/step10-checkpoints/README.md) ·
+Saved executables (archive path `experiments/results/step10-models/README.md`) ·
+Optimizer checkpoints (archive path `experiments/results/step10-checkpoints/README.md`) ·
 [Quest 2 synthesis](../quests/QUEST2.md)

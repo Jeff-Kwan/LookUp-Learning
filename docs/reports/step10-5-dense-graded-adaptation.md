@@ -1,5 +1,7 @@
 # Step 10.5 — Graded supervision and coherent dense adaptation
 
+Files labeled as archive paths are available through the [historical checkout guide](README.md#historical-checkout).
+
 Graded cross-entropy made dense mixer learning productive in one
 epoch. Capping mixer changes at one eligible bit per receiver kept
 that learning stable through five epochs. Across three matched
@@ -370,7 +372,7 @@ single-effect threshold case it evaluates 1,567 marginals, taking
 6.29 ms versus 2.44 ms for top-one and 1.34 ms for independent
 inertia. These timings cover proposal formation on a frozen batch.
 The exact-one case shows why large eligible sets can fail even to
-improve the unpenalized disagreement. [Packed benchmark](../../experiments/results/step105-adaptation-kernel.json)
+improve the unpenalized disagreement. Packed benchmark (archive path `experiments/results/step105-adaptation-kernel.json`)
 
 Under CE supervision the one-epoch MNIST trajectories already make
 far fewer simultaneous edits than their hinge counterparts. Top-one
@@ -395,7 +397,7 @@ On the actual mixer-only update 54, independent commits two mixer
 edits and lowers scaled CE by 0.1074 per example. Top-one commits
 four and lowers it by 0.4750 at that update on its own trajectory,
 consistent with the cap acting per receiver and eligibility evolving
-along with executable state. [Loss runs](../../experiments/results/step105-loss.json.gz), [top-one runs](../../experiments/results/step105-mixer.json.gz)
+along with executable state. Loss runs (archive path `experiments/results/step105-loss.json.gz`), top-one runs (archive path `experiments/results/step105-mixer.json.gz`)
 
 Greedy produced 67.60% and CE 1.43321 in the mixer-only comparison,
 with 372 mixer commits and 306 deferrals. The fully editable
@@ -409,7 +411,7 @@ seconds, versus top-one's 39.56 and 43.17. The endpoint advantages
 were small and depended on which families could change. The greedy
 comparison established a working objective-determined alternative
 and left its sustained benefit unresolved.
-[Greedy training runs](../../experiments/results/step105-greedy.json.gz)
+Greedy training runs (archive path `experiments/results/step105-greedy.json.gz`)
 
 
 A read-only replay of the top-one mixer’s second epoch followed
@@ -428,7 +430,7 @@ CE on 107 updates and left one unchanged. The mean change was
 lowered same-batch CE by 0.01805 per example. Together with the
 isolated receiver gains, this distinguishes deferred edits with
 measured value from repeated eligibility alone.
-[Deferred-edit replay](../../experiments/results/step105-deferred-probe.json)
+Deferred-edit replay (archive path `experiments/results/step105-deferred-probe.json`)
 
 ## F. Conditional activation at the proposed mixer counts
 
@@ -458,7 +460,7 @@ The conditional top-one trajectory records 13,588 deferred and
 clipped eligibility events, versus 1,348 for its independent
 activation counterpart. Despite the larger pressure contention, its
 validation accuracy remains close. Activation commits are rare with
-either fitting geometry in this one-layer regime. [Coherence runs](../../experiments/results/step105-coherence.json.gz)
+either fitting geometry in this one-layer regime. Coherence runs (archive path `experiments/results/step105-coherence.json.gz`)
 
 An exact replay of update 38 isolates installed mixer, activation, and
 head changes on the same 512 examples. The one activation edit
@@ -474,7 +476,7 @@ The remaining −1.976 is a small favorable interaction across
 receivers. The top-one pairs are also identical at this update,
 with joint body delta −239.036 and interaction −1.960. These
 results separate potentially useful local refits from the small
-set that actually cross the pressure threshold. [Exact update-38 replay](../../experiments/results/step105-coherence-replay.json.gz)
+set that actually cross the pressure threshold. Exact update-38 replay (archive path `experiments/results/step105-coherence-replay.json.gz`)
 
 ## G. Distributed offsets and centered threshold control
 
@@ -486,7 +488,7 @@ term accounts for 50.77% of the summed absolute component shifts.
 The mean squared cross term is +86,335.3, so the two components
 reinforce each other in this proposal. They are comparable in size.
 This measurement motivated a single paired hinge mixer-only control.
-[Early-offset probe](../../experiments/results/step105-early-offset.json)
+Early-offset probe (archive path `experiments/results/step105-early-offset.json`)
 
 The centered arm retains the original unary instructions. Each unary
 contribution becomes `U(x) − U(1−x)`, with zero for either constant
@@ -541,7 +543,7 @@ into joint gain of −12.75. Only 7 of its 42 new dependencies are
 sensitive on these examples, and the full update raises mean
 hinge by 10.80. This trajectory supports an early contribution
 from distributed offsets and exhibits destructive shifts from
-the remaining input-dependent terms. [Centered run](../../experiments/results/step105-centered.json.gz), [centered geometry replay](../../experiments/results/step105-centered-geometry.json)
+the remaining input-dependent terms. Centered run (archive path `experiments/results/step105-centered.json.gz`), centered geometry replay (archive path `experiments/results/step105-centered-geometry.json`)
 
 ## H. Learning results
 
@@ -867,7 +869,7 @@ changes affected the training trajectory. The two-stage diagnostic
 yielded weaker learning than the single-stage model. Useful
 input contributions within one receiver bank leave useful
 hierarchical computation unresolved.
-[Frozen representation and kernel probe](../../experiments/results/step105-representation-probe.json)
+Frozen representation and kernel probe (archive path `experiments/results/step105-representation-probe.json`)
 
 ### Where the packed CPU went
 
@@ -1031,10 +1033,10 @@ within an epoch, the runner repeats it from the last complete checkpoint.
 A fresh comparison can use a new reproduction directory.
 
 [Seed-42 and cross-seed measurements](../../experiments/results/README.md),
-[machine-readable one-epoch curves](../../experiments/results/step105-loss-curves.json),
-[machine-readable five-epoch curves](../../experiments/results/step105-five-epoch-curves.json),
-[saved executable models](../../experiments/results/step105-models/README.md),
-[pressure-bearing training checkpoints](../../experiments/results/step105-checkpoints/README.md)
+machine-readable one-epoch curves (archive path `experiments/results/step105-loss-curves.json`),
+machine-readable five-epoch curves (archive path `experiments/results/step105-five-epoch-curves.json`),
+saved executable models (archive path `experiments/results/step105-models/README.md`),
+pressure-bearing training checkpoints (archive path `experiments/results/step105-checkpoints/README.md`)
 
 All 204 unit tests passed on Python 3.14.7 and 3.12.3. They exercise
 the old executable behavior and max-hinge values, scalar exact

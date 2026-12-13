@@ -1,22 +1,15 @@
-"""Exhaustive Boolean and thermometer-encoded tasks for Step 12.6."""
+"""Shared support for constructive LCL experiments."""
 
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from pathlib import Path
-
 import numpy as np
-
-from lcl.architecture import Model, build_programmable_classifier, save_model
-
-from .io import write_report
-
+from lcl.architecture import Model, build_programmable_classifier
 
 DOMAIN_SIZE = 64
-WIDTHS = (8, 16, 32, 64, 128)
-SEEDS = (42, 43, 44)
-EXPOSURES = 100
-THERMOMETER_THRESHOLDS = np.arange(1, 16, dtype=np.float64) / 16
 
+WIDTHS = (8, 16, 32, 64, 128)
+
+THERMOMETER_THRESHOLDS = np.arange(1, 16, dtype=np.float64) / 16
 
 @dataclass(frozen=True)
 class Task:
@@ -50,7 +43,6 @@ class Task:
             **({"grid": self.grid.tolist(), "thresholds": THERMOMETER_THRESHOLDS.tolist()} if self.soft else {}),
         }
 
-
 def _teacher(n_inputs, predicates):
     """Install count predicates and opposing votes in an ordinary width-eight model."""
     width = 8
@@ -66,7 +58,6 @@ def _teacher(n_inputs, predicates):
         cells[width + index] = replace(cells[width + index], table=int(active))
         cells[2 * width + index] = replace(cells[2 * width + index], table=2 * int(active))
     return replace(model, program=replace(model.program, cells=tuple(cells)))
-
 
 @lru_cache(maxsize=1)
 def tasks():
@@ -100,7 +91,6 @@ def tasks():
         out[label] = Task(label, thermal, np.column_stack((1 - values, values)), description, grid=grid)
     return out
 
-
 def initial_model(task, width, seed):
     """Match the established random mixer and head prefixes across study widths."""
     if width not in WIDTHS:
@@ -113,13 +103,3 @@ def initial_model(task, width, seed):
                     table=common.program.cells[(c + 1) * WIDTHS[-1] + i].table)
             for c in range(model.classes) for i in range(width)]
     return replace(model, program=replace(model.program, cells=(*common.program.cells[:width], *tail)))
-
-
-def save_tasks(directory):
-    """Write each exact specification and the constructive Boolean classifiers."""
-    directory = Path(directory)
-    directory.mkdir(parents=True, exist_ok=True)
-    for name, task in tasks().items():
-        write_report(directory / f"{name}.json", task.specification())
-        if task.teacher is not None:
-            save_model(task.teacher, directory / f"{name}-teacher.json")

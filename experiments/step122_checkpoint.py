@@ -1,19 +1,15 @@
-"""Atomic Step 12.2 checkpoints with lossless arrays and stochastic state."""
+"""Shared support for constructive LCL experiments."""
 
 from dataclasses import dataclass
 import json
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-
 import numpy as np
-
 from lcl.architecture import model_from_payload, model_to_payload
 from lcl.inertia import OptimizerState
-
 from .training_checkpoint import _data_identity
 
 _FORMAT = "lcl-step122-v1"
-
 
 @dataclass(frozen=True)
 class Checkpoint:
@@ -24,7 +20,6 @@ class Checkpoint:
     dataset: dict
     initial: dict
     history: tuple
-
 
 def _extract_arrays(value, arrays):
     if isinstance(value, np.ndarray):
@@ -39,7 +34,6 @@ def _extract_arrays(value, arrays):
         return [_extract_arrays(item, arrays) for item in value]
     return value
 
-
 def _restore_arrays(value, archive):
     if isinstance(value, dict):
         if set(value) == {"$array"}:
@@ -48,7 +42,6 @@ def _restore_arrays(value, archive):
     if isinstance(value, list):
         return [_restore_arrays(item, archive) for item in value]
     return value
-
 
 def save_checkpoint(path, trainer, configuration, dataset, initial, history):
     model, pressure = trainer.snapshot()
@@ -74,7 +67,6 @@ def save_checkpoint(path, trainer, configuration, dataset, initial, history):
         temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)
-
 
 def load_checkpoint(path, *, configuration=None, dataset=None):
     with np.load(path, allow_pickle=False) as archive:

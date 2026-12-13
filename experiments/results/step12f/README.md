@@ -13,3 +13,9 @@ The [Step 12.f report](../../../docs/reports/step12-f-unified-deep-lcl.md)
 describes the current implementation and reproduction command. The
 [initial benchmark](../../../docs/reports/unified-deep-lcl.md) documents
 the earlier configuration.
+
+## 100-epoch runs
+
+- Depth 1 [metrics](100ep-depth-1-metrics.json) and [final executable](100ep-depth-1-model.json.gz)
+- Depth 2 [metrics](100ep-depth-2-metrics.json) and [final executable](100ep-depth-2-model.json.gz)
+- Depth 4 [metrics](100ep-depth-4-metrics.json) and [final executable](100ep-depth-4-model.json.gz)
