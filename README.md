@@ -1,4 +1,4 @@
-# Boolean Learning
+# LookUp Learning
 
 Integer Count LookUp (ICL) networks compose Unary–Count projections,
 CountQuant LUTs, and integer residual streams. Direct bit learning updates
