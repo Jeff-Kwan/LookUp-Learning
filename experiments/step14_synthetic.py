@@ -1,19 +1,17 @@
-"""Compare ICL and UD-LCL on the seven historical finite-domain tasks."""
+"""Train direct-bit ICL on the seven historical finite-domain tasks."""
 
 import argparse
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
 from time import perf_counter
 
 import numpy as np
 
-from lcl.bit_learning import DirectBitLearner
-from lcl.icl import DEFAULT_ICL_CONFIG, ICLLearner, ICLProgram, projection_seeds
-from lcl.unified import DEFAULT_UD_LCL_CONFIG, DEFAULT_UD_LCL_DEPTH, UnifiedPlasticity
+from icl import DirectBitLearner, ICLProgram
 
 from .io import write_report
 from .threshold_schedule import ThresholdSchedule
-from .training import READINESS_QUANTILES, bit_telemetry
+from .training import READINESS_QUANTILES, bit_telemetry, projection_names
 
 
 UPDATES = 300
@@ -45,11 +43,38 @@ def evaluate(scores, targets):
                 ce=float(-np.sum(targets * np.log(probs), axis=1).mean()))
 
 
+def run_task(name, inputs, targets, destination, *, seed, blocks, schedule):
+    network = ICLProgram.initialize(inputs.shape[1], 2, blocks, seed=seed)
+    learner = DirectBitLearner(network)
+    history = []
+    elapsed = 0.
+    telemetry = {key: dict(outgoing_flips=0, receiver_flips=0) for key in projection_names(blocks)}
+    for update in range(schedule.updates):
+        start = perf_counter()
+        events, *_ = learner.step(inputs, targets, threshold=schedule(update))
+        elapsed += perf_counter() - start
+        for stats, event in zip(telemetry.values(), events, strict=True):
+            stats["outgoing_flips"] += event.outgoing_flips
+            stats["receiver_flips"] += event.receiver_flips
+        scores = learner.network.forward(inputs).scores
+        history.append(evaluate(scores, targets))
+    np.testing.assert_array_equal(scores, learner.network.forward(inputs, packed=True).scores)
+    bit_telemetry(learner, telemetry, schedule.updates)
+    result = dict(
+        history=history, bits=sum(learner.network.stage_bits),
+        first_exact=next((i for i, row in enumerate(history, 1) if row.get("correct") == len(inputs)), None),
+        fit_wall_seconds=elapsed, fit_examples_per_second=schedule.updates * len(inputs) / elapsed,
+        blocks=blocks, threshold_schedule=asdict(schedule), readiness_quantiles=READINESS_QUANTILES,
+        telemetry=telemetry,
+    )
+    write_report(destination / f"{name}-icl-direct-{seed}.json", result)
+    print(name, "icl-direct", seed, history[-1], flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--destination", type=Path, required=True)
-    parser.add_argument("--direct", action="store_true", help="run direct bit ICL only")
     parser.add_argument("--blocks", type=int, default=0)
     parser.add_argument("--bit-threshold", type=float, default=1.)
     parser.add_argument("--threshold-schedule", choices=("constant", "linear"), default="constant")
@@ -57,56 +82,12 @@ def main():
     args = parser.parse_args()
     if args.blocks < 0:
         parser.error("blocks must be nonnegative")
-    if not args.direct and (args.blocks or args.bit_threshold != 1. or args.threshold_schedule != "constant"
-                            or args.threshold_end is not None):
-        parser.error("depth and threshold options require --direct")
     try:
         schedule = ThresholdSchedule(args.bit_threshold, UPDATES, args.threshold_schedule, args.threshold_end)
     except ValueError as exc:
         parser.error(str(exc))
-    modes = ("icl-direct",) if args.direct else ("icl", "udlcl", "udlcl-shallow")
-    for name, x, y in tasks():
-        for mode in modes:
-            if args.direct:
-                network = ICLProgram.initialize(x.shape[1], 2, args.blocks, width=256, hidden_width=128,
-                                                seeds=projection_seeds(args.seed, args.blocks))
-                learner = DirectBitLearner(network)
-            elif mode == "icl":
-                learner = ICLLearner(x.shape[1], 2, config=replace(DEFAULT_ICL_CONFIG, seed=args.seed))
-            else:
-                depth = DEFAULT_UD_LCL_DEPTH if mode == "udlcl" else 1
-                learner = UnifiedPlasticity(x.shape[1], 2, depth, config=replace(DEFAULT_UD_LCL_CONFIG, seed=args.seed))
-            history = []
-            elapsed = 0.
-            names = ["embedding", *(f"residual_{i}_{j}" for i in range(1, args.blocks + 1) for j in (1, 2)), "head"]
-            telemetry = {key: dict(outgoing_flips=0, receiver_flips=0) for key in names}
-            for update in range(UPDATES):
-                if args.direct:
-                    start = perf_counter()
-                    events, *_ = learner.step(x, y, threshold=schedule(update))
-                    elapsed += perf_counter() - start
-                    for stats, event in zip(telemetry.values(), events, strict=True):
-                        stats["outgoing_flips"] += event.outgoing_flips
-                        stats["receiver_flips"] += event.receiver_flips
-                else:
-                    learner.step(x, y)
-                scores = learner.network.forward(x).scores
-                history.append(evaluate(scores, y))
-            np.testing.assert_array_equal(scores, learner.network.forward(x, packed=True).scores)
-            if args.direct or mode == "icl":
-                bits = sum(layer.logical_bits for layer in learner.network.projections)
-            else:
-                bits = (learner.network.embedding.bits.size + sum(r.tables.size for r in learner.network.readers)
-                        + sum(layer.committed_lut_bits for layer in learner.layers))
-            result = dict(history=history, bits=bits, first_exact=next(
-                (i for i, row in enumerate(history, 1) if row.get("correct") == 64), None))
-            if args.direct:
-                bit_telemetry(learner, telemetry, UPDATES)
-                result.update(fit_wall_seconds=elapsed, fit_examples_per_second=UPDATES * len(x) / elapsed,
-                              blocks=args.blocks, threshold_schedule=asdict(schedule),
-                              readiness_quantiles=READINESS_QUANTILES, telemetry=telemetry)
-            write_report(args.destination / f"{name}-{mode}-{args.seed}.json", result)
-            print(name, mode, args.seed, history[-1], flush=True)
+    for name, inputs, targets in tasks():
+        run_task(name, inputs, targets, args.destination, seed=args.seed, blocks=args.blocks, schedule=schedule)
 
 
 if __name__ == "__main__":

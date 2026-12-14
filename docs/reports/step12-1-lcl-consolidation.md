@@ -12,7 +12,7 @@ The hidden computation is \(y_i=T_i[\sum_j U_{ij}(x_j)]\). Its programmable unar
 
 The active package removed the inherited LUT-3 head, explicit routing, XOR residual architecture, dedicated threshold and count-encoding nodes, structured rewrite and oracle code, and superseded optimization runners. Both array paths now use the same exact unary count reduction. The array head computes counts without allocating the full example-by-class-by-feature contribution array during training. Packed Boolean execution can still materialize exact contribution bits when requested.
 
-Ordinary FP32 pressure at \(H=32\), greedy mixer fitting, conditional receiving fits, local bounded averaging, and simultaneous commitment remain the provisional learner. The active model loader accepts Step 12 dense-unary executables for inference. The new optimizer format rejects historical checkpoints with scaled-loss pressure or old statistical state. [Source inventory](../../lcl/README.md) · [Historical checkouts](README.md#historical-checkout)
+Ordinary FP32 pressure at \(H=32\), greedy mixer fitting, conditional receiving fits, local bounded averaging, and simultaneous commitment remain the provisional learner. The active model loader accepts Step 12 dense-unary executables for inference. The new optimizer format rejects historical checkpoints with scaled-loss pressure or old statistical state. [Source inventory](../../archive/lcl/README.md) · [Historical checkouts](README.md#historical-checkout)
 
 ## Loss and evidence
 
@@ -24,7 +24,7 @@ The optional statistical receiving path groups each frozen row's opposing eviden
 \[
 e_p(x)=(1-2T[p])q(x)\mathbf1[s(x)=p].
 \]
-It adds \(\sum_xe_p(x)\) to signed \(M_p\) and \(\sum_xe_p(x)^2\) to nonnegative \(Q_p\). When a mixer proposal changes counts, grouping uses those proposed counts once. The statistic \(M_p/\sqrt{Q_p}\) is zero at \(Q_p=0\). Nonpositive minibatch support does not clear the accumulators. An executable edit clears both moments for its address. The provisional support threshold of two and positive-current condition are applied after accumulation. They were exercised in verification only. For a fixed evidence stream, repartitioning preserves both moments within FP32 reduction error. A uniform positive rescaling changes the moments by the scale and its square and preserves their support ratio within the numerical range. Partition changes can alter commitment timing and subsequent evidence during training. [Grouped reductions](../../lcl/kernels.py) · Statistical accumulator (historical path `lcl/statistical.py`)
+It adds \(\sum_xe_p(x)\) to signed \(M_p\) and \(\sum_xe_p(x)^2\) to nonnegative \(Q_p\). When a mixer proposal changes counts, grouping uses those proposed counts once. The statistic \(M_p/\sqrt{Q_p}\) is zero at \(Q_p=0\). Nonpositive minibatch support does not clear the accumulators. An executable edit clears both moments for its address. The provisional support threshold of two and positive-current condition are applied after accumulation. They were exercised in verification only. For a fixed evidence stream, repartitioning preserves both moments within FP32 reduction error. A uniform positive rescaling changes the moments by the scale and its square and preserves their support ratio within the numerical range. Partition changes can alter commitment timing and subsequent evidence during training. [Grouped reductions](../../archive/lcl/kernels.py) · Statistical accumulator (historical path `lcl/statistical.py`)
 
 ## Verification and numerical limits
 

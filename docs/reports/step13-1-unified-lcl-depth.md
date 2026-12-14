@@ -47,7 +47,7 @@ The joint drops establish that the trained classifiers depend on residual
 votes. Single-bank effects depend on the retained banks and downstream
 readers, so the effects cannot be added to estimate the joint bypass.
 
-The existing [inference probe](../../experiments/probe_unified_lcl.py)
+The existing inference probe (`experiments/probe_unified_lcl.py` in the [historical checkout](README.md#historical-checkout))
 reproduces the single-bank bypasses. The all-bank intervention uses the
 same empty-bank substitution on every residual bank in one executable.
 

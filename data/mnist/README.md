@@ -1,7 +1,7 @@
 # MNIST cache
 
 This folder holds the gzip-compressed IDX files used by the
-[MNIST loader](../../lcl/mnist.py).
+[MNIST loader](../../experiments/mnist.py).
 
 | Split | Images | Labels |
 | --- | --- | --- |

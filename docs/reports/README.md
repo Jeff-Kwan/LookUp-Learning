@@ -64,6 +64,12 @@ The [figure index](figures/README.md) links to the plots used in the reports.
 
 ## Historical checkout
 
+Revision `e72355a` contains the pre-consolidation LCL runners, including
+ICL refinement, UD-LCL, and DT-LCL. The [source snapshot](../../archive/README.md)
+preserves that generation of the library. Use a separate checkout of the
+revision to run its historical commands. Pass the local MNIST cache via
+`--data-dir` for runners that load MNIST.
+
 Commit `6db5917` contains the older constructive, residual LCL, and TIRN implementations before the UD-LCL-only cleanup. Use the matching Git tag for earlier study versions. From the
 repository root, clone the tag into a separate directory.
 

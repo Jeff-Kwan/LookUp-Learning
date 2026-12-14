@@ -5,13 +5,12 @@ import gzip
 import hashlib
 from io import BytesIO
 from pathlib import Path
-import random
 import struct
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from lcl import mnist
+from experiments import mnist
 
 
 def idx_data(pixels, labels):
@@ -78,31 +77,6 @@ class MNISTTests(unittest.TestCase):
         self.assertEqual(Counter(labels[index] for index in validation), {0: 8, 1: 5, 2: 2, 3: 2})
         self.assertEqual((train, validation), mnist.stratified_split(labels, validation_size=17))
         self.assertNotEqual(validation, mnist.stratified_split(labels, seed=43, validation_size=17)[1])
-
-    def test_encoding_matches_scalar_reference_beyond_machine_words(self):
-        count = 129
-        rng = random.Random(19)
-        pixels = bytes(rng.randrange(256) for _ in range(count * mnist.PIXELS_PER_IMAGE))
-        expected = tuple(
-            sum((pixels[row * mnist.PIXELS_PER_IMAGE + column] >= 128) << row for row in range(count))
-            for column in range(mnist.PIXELS_PER_IMAGE)
-        )
-        self.assertEqual(mnist.encode_images(pixels), expected)
-        with patch.object(mnist, "_numpy", None):
-            self.assertEqual(mnist.encode_images(pixels), expected)
-
-    def test_batch_order_threshold_and_short_final_batch(self):
-        rows = bytearray(mnist.PIXELS_PER_IMAGE * 3)
-        for row, value in enumerate((127, 128, 255)):
-            rows[row * mnist.PIXELS_PER_IMAGE + 29] = value
-        images = mnist.Images(bytes(rows), b"\x07\x04\x02")
-        first, last = mnist.iter_batches(images, (1, 0, 2), 2)
-        self.assertEqual(first.labels, b"\x04\x07")
-        self.assertEqual(last.labels, b"\x02")
-        self.assertEqual(first.inputs[29], 1)
-        self.assertEqual(last.inputs[29], 1)
-        self.assertEqual(len(first.inputs), 784)
-        self.assertEqual(sum(first.inputs), 1)
 
 
 if __name__ == "__main__":

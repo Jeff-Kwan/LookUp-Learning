@@ -6,8 +6,8 @@ from time import perf_counter
 
 import numpy as np
 
-from lcl import UnaryCount
-from lcl.kernels import unary_counts
+from icl.bit_learning import update_bits
+from icl.unary_count import UnaryCount, complement_moments
 
 
 def main():
@@ -24,14 +24,10 @@ def main():
     x = rng.integers(2, size=(args.batch, args.inputs), dtype=np.uint8)
     g = rng.normal(size=(args.batch, args.outputs)).astype(np.float32)
     layer = UnaryCount(bits)
-    moments = layer.moments(x, g)
-    evidence = layer.normalized_evidence(x, moments)
-    readiness = np.zeros(bits.shape, dtype=np.float32)
-
-    def packed_forward():
-        return unary_counts(x, bits[..., 0], bits[..., 1], integer_only=True)
-
-    np.testing.assert_array_equal(layer.forward(x), packed_forward())
+    moments = complement_moments(x, g)
+    evidence = layer.addressed_evidence(x, moments)
+    readiness = np.zeros_like(evidence)
+    np.testing.assert_array_equal(layer.forward(x), layer.forward(x, packed=True))
 
     def time_ms(function):
         function()
@@ -42,11 +38,11 @@ def main():
 
     stages = {
         'affine_forward': lambda: layer.forward(x),
-        'packed_forward_reference': packed_forward,
+        'packed_forward': lambda: layer.forward(x, packed=True),
         'input_wishes': lambda: layer.backward(g),
-        'evidence_moments': lambda: layer.moments(x, g),
-        'rms_normalization': lambda: layer.normalized_evidence(x, moments),
-        'parameter_transitions': lambda: UnaryCount(bits).apply_evidence(readiness, evidence, threshold=.5),
+        'evidence_moments': lambda: complement_moments(x, g),
+        'rms_normalization': lambda: layer.addressed_evidence(x, moments),
+        'bit_updates': lambda: update_bits(layer.bits, readiness, evidence, threshold=1., decay_factor=.99),
     }
     print(json.dumps({'shape': vars(args), 'milliseconds': {k: time_ms(v) for k, v in stages.items()}}, indent=2))
 

@@ -3,12 +3,12 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "lookup-count-lookup"
+name = "integer-count-lookup"
 version = "0.1.0"
-description = "Unified Deep Lookup–Count–Lookup and constructive discrete learning"
+description = "Integer Count LookUp models and direct bit learning"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["numpy"]
 
 [tool.setuptools]
-packages = ["lcl"]
+packages = ["icl"]

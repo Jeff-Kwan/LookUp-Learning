@@ -1,23 +1,18 @@
 # Boolean Learning
 
-Unified Deep Lookup–Count–Lookup (UD-LCL) trains discrete Boolean programs.
-A trainable Unary–Count embedding initializes an integer residual stream.
-Constructive banks read the stream through 16-entry LUTs and learn through
-additive bit inertia and reference–candidate readiness.
-Dense Tape LCL (DT-LCL) uses the same constructive banks to append Boolean
-features to a tape shared by later stages and the classifier.
-Integer Count LookUp (ICL) composes fixed-width count projections and
-trains each published slot through a paired refinement candidate.
+Integer Count LookUp (ICL) networks compose Unary–Count projections,
+CountQuant LUTs, and integer residual streams. Direct bit learning updates
+Boolean parameters using signed readiness and deterministic flips.
 
 | Path | Contents |
 | --- | --- |
-| [lcl](lcl/README.md) | UD-LCL, DT-LCL, and ICL execution and learning |
-| [experiments](experiments/README.md) | Training runners, inference probes, profiling, and archived outputs |
+| [icl](icl/README.md) | ICL execution, credit, and direct bit learning |
+| [experiments](experiments/README.md) | MNIST and synthetic training runners, profiling, and result inventories |
 | [data](data/README.md) | Local dataset cache |
-| [artifacts](artifacts/README.md) | Local output directories and file formats |
+| [artifacts](artifacts/README.md) | Local run files and formats |
 | [tests](tests/README.md) | Correctness checks |
 | [docs](docs/README.md) | Investigation reports and research syntheses |
+| [archive](archive/README.md) | Earlier LCL source snapshot and historical checkout instructions |
 
-Use Python 3.11 or newer and run `python -m pip install .` to install the library.
-The [historical checkout guide](docs/reports/README.md#historical-checkout)
-locates earlier architectures in Git.
+Use Python 3.11 or newer. Install the `icl` package with
+`python -m pip install .` from the repository root.

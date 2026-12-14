@@ -164,7 +164,7 @@ The observed limits are distinct. Inertia-free large banks can fail at discovery
 
 ## H. Reproduction and verification
 
-The implementation lives in [the shallow executable and prospective learner](../../lcl/constructive.py), the exact consolidator (historical path `lcl/consolidation.py`), the experiment runner (historical path `experiments/step12a_learning.py`), and the audit and plotting driver (historical path `experiments/step12a_analysis.py`). Use NumPy and Matplotlib. The original task encodings, teacher programs, hard-label replays, and Step 12.7 results stay available through the Step 12.6 archive (archive path `experiments/results/step126-tasks/README.md`) and the tags `step126-research` and `step127-research`.
+The implementation lives in [the shallow executable and prospective learner](../../archive/lcl/constructive.py), the exact consolidator (historical path `lcl/consolidation.py`), the experiment runner (historical path `experiments/step12a_learning.py`), and the audit and plotting driver (historical path `experiments/step12a_analysis.py`). Use NumPy and Matplotlib. The original task encodings, teacher programs, hard-label replays, and Step 12.7 results stay available through the Step 12.6 archive (archive path `experiments/results/step126-tasks/README.md`) and the tags `step126-research` and `step127-research`.
 
 ```sh
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1

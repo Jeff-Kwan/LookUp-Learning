@@ -1,18 +1,14 @@
-"""Binarized MNIST split and deterministic minibatch order for LCL experiments."""
+"""Binarized MNIST split and deterministic minibatch order for ICL experiments."""
 
 from hashlib import sha256
-from pathlib import Path
 from random import Random
 import struct
 
 import numpy as np
 
-from lcl.mnist import _SHA256, load_mnist, stratified_split
+from .mnist import PIXELS_PER_IMAGE, PIXEL_THRESHOLD, _SHA256, load_mnist, stratified_split
 
 
-DEFAULT_DATA_DIR = Path("data/mnist")
-IMAGE_WIDTH = 784
-INPUT_THRESHOLD = 128
 BATCH = 512
 SPLIT_SEED = 42
 ORDER_SEED = 4201
@@ -24,23 +20,9 @@ def _index_digest(indices):
 
 
 def _binarize(images, indices):
-    pixels = np.frombuffer(images.pixels, dtype=np.uint8).reshape(-1, IMAGE_WIDTH)
+    pixels = np.frombuffer(images.pixels, dtype=np.uint8).reshape(-1, PIXELS_PER_IMAGE)
     labels = np.frombuffer(images.labels, dtype=np.uint8)
-    return (pixels[indices] >= INPUT_THRESHOLD).astype(np.uint8), labels[indices]
-
-
-def load_probe_split(path, split):
-    """Return binarized images, labels, and source archive indices."""
-    data = load_mnist(path, include_test=split == "test")
-    if split == "test":
-        images = data.test
-        indices = np.arange(len(images))
-    else:
-        images = data.train
-        train, validation = stratified_split(images.labels, seed=SPLIT_SEED)
-        indices = np.asarray(validation if split == "validation" else train)
-    inputs, labels = _binarize(images, indices)
-    return inputs, labels, indices
+    return (pixels[indices] >= PIXEL_THRESHOLD).astype(np.uint8), labels[indices]
 
 
 class Data:
@@ -51,7 +33,7 @@ class Data:
         train, val = stratified_split(source.labels, seed=SPLIT_SEED)
         self.train, self.targets = _binarize(source, np.asarray(train))
         self.validation, self.val_targets = _binarize(source, np.asarray(val))
-        self.metadata = {"batch": BATCH, "input_threshold": INPUT_THRESHOLD, "training": len(train), "validation": len(val),
+        self.metadata = {"batch": BATCH, "input_threshold": PIXEL_THRESHOLD, "training": len(train), "validation": len(val),
                          "split_seed": SPLIT_SEED, "first_order_seed": ORDER_SEED,
                          "training_archive_sha256": {k: v for k, v in _SHA256.items() if k.startswith("train-")},
                          "validation_order_sha256": _index_digest(val),

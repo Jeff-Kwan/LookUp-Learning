@@ -4,7 +4,10 @@ These experiments isolate what happens when published Boolean
 parameters learn in place. They build on the [ICL architecture and
 refinement results](step14-integer-count-lookup.md) from Step 14.
 The hybrid comparisons update a subset of projections or receiver
-LUTs directly while keeping refinement elsewhere.
+LUTs directly while keeping refinement elsewhere. Reproduce those hybrid
+experiments from revision `e72355a` using the
+[historical checkout guide](README.md#historical-checkout). The direct
+experiments below use the active [ICL runner](../../experiments/train_icl.py).
 
 ## Standalone direct bit learning
 
@@ -65,7 +68,7 @@ Triangle and shifted sinusoid report probability RMSE.
 | sinusoid | 0.0420 / 0.0453 / 0.0455 | 0.0399 / 0.0398 / 0.0399 | 0.4014 → 0.3972 | — / — / — | 150,016 |
 
 The [run directory](../../artifacts/step14-1-synthetic-one-block-linear-HpO7XMkQ/) contains all per-update metrics and
-final readiness distributions. Run `python -m experiments.step14_synthetic --direct
+final readiness distributions. Run `python -m experiments.step14_synthetic
 --blocks 1 --bit-threshold 0.5 --threshold-schedule linear --threshold-end 2.0`
 with `--seed` and a fresh `--destination`.
 
@@ -136,13 +139,13 @@ synthetic runs. Reproduce from the repository root with one BLAS thread.
 
 ```sh
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
-python -m experiments.train_icl --fully-inplace --blocks 0 --epochs 20 \
+python -m experiments.train_icl --blocks 0 --epochs 20 \
   --bit-threshold 1.0 --destination artifacts/direct-constant
-python -m experiments.train_icl --fully-inplace --blocks 0 --epochs 20 \
+python -m experiments.train_icl --blocks 0 --epochs 20 \
   --bit-threshold 0.5 --threshold-schedule linear --threshold-end 2.0 \
   --destination artifacts/direct-linear
 for seed in 42 43 44; do
-  python -m experiments.step14_synthetic --direct --seed "$seed" \
+  python -m experiments.step14_synthetic --seed "$seed" \
     --destination artifacts/direct-synthetic
 done
 ```
@@ -177,6 +180,48 @@ the constant runs. For the linear runs, use `--bit-threshold 0.5
 and epoch options. Per-epoch metrics and checkpoints are in the
 [constant runs](../../artifacts/step14-1-direct-depth-20ep-11Lfy6z9/) and [linear runs](../../artifacts/step14-1-direct-depth-linear-20ep-HbiAwogu/).
 
+## Learned CQLUTs after 20 epochs
+
+The six fully in-place MNIST checkpoints start from the same 16-entry
+midpoint table, `0000000011111111`, for every CQLUT. We counted changed
+tables and entries, and transitions between adjacent entries. A single
+transition is threshold-shaped in either direction. Constant tables
+have no transition, and multiple transitions indicate a nonmonotonic
+response.
+
+To measure the behavior the models encounter, we ran each saved
+checkpoint on all 5,000 validation examples and repeated the transition
+count in increasing order over the bins visited by each LUT. We also
+repeated the test using only bins hit by at least 50 examples (1% of
+validation). The visit-weighted change rate is the fraction of reads
+where the learned table differs from the midpoint initializer at the
+same address. This uses the learned network's addresses throughout.
+
+| Residual blocks | Schedule | Changed tables | Changed entries | One transition, all bins | Multiple transitions, all bins | Multiple transitions, visited bins | Multiple transitions, bins visited by ≥1% | Reads changed from init |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | Constant 1.0 | 198 / 256 | 805 / 4,096 | 115 | 140 | 0 | 0 | 35.88% |
+| 0 | Linear 0.5 → 2.0 | 235 / 256 | 838 / 4,096 | 42 | 214 | 0 | 0 | 34.43% |
+| 1 | Constant 1.0 | 558 / 640 | 1,908 / 10,240 | 168 | 471 | 202 | 150 | 33.17% |
+| 1 | Linear 0.5 → 2.0 | 595 / 640 | 2,408 / 10,240 | 74 | 566 | 170 | 127 | 34.18% |
+| 3 | Constant 1.0 | 1,325 / 1,408 | 6,088 / 22,528 | 156 | 1,250 | 541 | 320 | 39.36% |
+| 3 | Linear 0.5 → 2.0 | 1,383 / 1,408 | 5,710 / 22,528 | 61 | 1,347 | 462 | 304 | 41.47% |
+
+Between 77% and 98% of tables changed. On visited bins, the shallow
+classifiers had either one transition or a constant response. They
+showed one transition in 156 constant-schedule LUTs and 162
+linear-schedule LUTs. The remaining shallow LUTs were constant on
+their observed bins. Many shallow LUTs had multiple transitions when
+all 16 entries were considered.
+
+The deeper networks retained many nonmonotonic responses even on bins
+visited by at least 1% of examples. These responses were concentrated
+in the residual projections. Only two classifier LUTs in each
+three-block checkpoint had multiple transitions on these commonly
+visited bins. One residual table was `0000000001000000`. Its outputs
+on bins 8, 9, and 10 were `0, 1, 0`, with 635, 4,283, and 61 validation
+visits, respectively. This is a learned count interval on the observed
+bins.
+
 ## Shallow five-epoch direct-bit control
 
 The initial shallow control used the same initialization, one
@@ -204,7 +249,7 @@ examples/s, with 27.3 s timed step CPU and 167.2 MiB peak RSS. The
 separate serial inference benchmark measured 7.4 ms affine and 17.9 ms
 packed per 1,024 examples.
 
-Run `python -m experiments.train_icl --direct-control --epochs 5` with a
+Run `python -m experiments.train_icl --blocks 0 --epochs 5 --bit-threshold 0.5` with a
 fresh destination. The [saved direct control](../../artifacts/step14-icl-mnist-TQKT153Q/control-final/direct-control/) holds
 its metrics and checkpoint. See [Step 14](step14-integer-count-lookup.md#runtime-and-verification)
 for the initial refinement runtime measurements and benchmark protocol.
@@ -235,7 +280,7 @@ default and lowered validation count CE by 0.11208. Validation
 accuracy was 1.22 points lower. Fitting times describe the individual
 runs and can reflect host load.
 
-Run `python -m experiments.train_icl --fully-inplace --blocks 3 --epochs 5`
+Run `python -m experiments.train_icl --blocks 3 --epochs 5`
 with a fresh destination. The [saved three-block run](../../artifacts/step14-icl-fully-inplace-kgIdpVoV/blocks-3/)
 contains the per-epoch metrics and checkpoint.
 

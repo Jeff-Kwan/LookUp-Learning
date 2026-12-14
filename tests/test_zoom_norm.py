@@ -4,9 +4,8 @@ import unittest
 
 import numpy as np
 
-from lcl.count_quant import cq_surrogate
-from lcl.unified import UnifiedPlasticity, UnifiedProgram
-from lcl.zoom_norm import zoom_norm, zoom_norm_backward
+from icl.cqlut import cq_surrogate
+from icl.zoom_norm import zoom_norm, zoom_norm_backward
 
 
 class ZoomNormTests(unittest.TestCase):
@@ -61,12 +60,6 @@ class ZoomNormTests(unittest.TestCase):
         np.testing.assert_allclose(credit, expected, atol=1e-12)
         self.assertAlmostEqual(credit.sum(), 0)
         self.assertEqual(mass_credit, 0)
-
-    def test_checkpoint_round_trip_uses_canonical_format(self):
-        network = UnifiedPlasticity(31, 3, 3, width=16).network
-        payload = network.payload()
-        self.assertEqual(payload["format"], "unified-lcl-v2")
-        self.assertEqual(UnifiedProgram.from_payload(payload).payload(), payload)
 
     def test_per_example_cq_surrogate_matches_scalar_mass(self):
         rng = np.random.default_rng(72)

@@ -7,6 +7,8 @@ inertia, and count cross-entropy kernels. ICL has a separate learner and an
 independent executable format. The experiments that vary direct bit
 learning versus refinement, including the standalone learner, are
 collected in [Step 14.1](step14-1-direct-bit-learning.md).
+The refinement and UD-LCL reproduction commands in this report use
+revision `e72355a`. See the [historical checkout guide](README.md#historical-checkout).
 
 ## Five-epoch comparison at a glance
 
@@ -274,7 +276,7 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m unittest discover
 
 The [local run directory](../../artifacts/step14-icl-mnist-TQKT153Q/)
 contains per-epoch metrics, the first 20 updates' telemetry, and final
-packed executables. The [ICL runner](../../experiments/train_icl.py) records
+packed executables. The historical ICL runner at revision `e72355a` records
 projection-level publication, renewal, bit flips, divergence, activation
 balance, surrogate coverage, and isolated and joint gain.
 
