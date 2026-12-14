@@ -7,6 +7,7 @@ read `data/mnist` by default and accept `--data-dir PATH`.
 | --- | --- |
 | [train_unified_lcl.py](train_unified_lcl.py) | Train UD-LCL with ZoomNorm before every stream reader and export metrics and packed executables |
 | [train_icl.py](train_icl.py) | Train ICL with fixed-slot refinement and export packed executables and projection telemetry |
+| [step14_synthetic.py](step14_synthetic.py) | Compare ICL and UD-LCL on the seven historical finite-domain tasks |
 | [probe_unified_lcl.py](probe_unified_lcl.py) | Load a UD-LCL executable and measure residual votes and layer bypass effects |
 | [train_tape_lcl.py](train_tape_lcl.py) | Train DT-LCL, record directional evidence and bank activity, and export packed executables |
 | [profile_unified_lcl.py](profile_unified_lcl.py) | Time real MNIST training steps and identify hot functions in UD-LCL |
@@ -73,6 +74,14 @@ The sparse embedding learns in place by default. Use
 `--no-inplace-embedding` to refine it. CQLUTs are paired with their unary columns by default.
 With `--inplace-embedding`, set `--embedding-initialization ordinary` for dense random unary LUTs.
 Use `--row-refinement` with both in-place options to refine and retire incoming unary rows.
+Use `--inplace-output` to update the published classifier CQLUTs and unary LUTs directly.
+Use `--inplace-output-receiver` to update classifier CQLUTs directly while refining the unary columns.
+Use `--fully-inplace` to update all projections directly. The constant
+threshold is the default. Use `--threshold-schedule linear --bit-threshold 0.5
+--threshold-end 2.0` to start at 0.5 and reach 2.0 on the final minibatch.
+The synthetic runner accepts `--direct` for direct ICL. It shares the
+depth and threshold schedule options with the MNIST runner.
+Use `--grouped-residuals` to train the stream readers in place and refine complete hidden unary–CQLUT–unary paths.
 `--direct-control` runs the shallow experimental
 bit-update control. The runner saves `model.json.gz` and `metrics.json`
 under `blocks-N/` or `direct-control/`. Load the executable with

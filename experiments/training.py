@@ -12,6 +12,9 @@ from lcl.count_loss import metrics
 from .epoch_data import BATCH, DEFAULT_DATA_DIR
 
 
+READINESS_QUANTILES = (0, .05, .25, .5, .75, .95, 1)
+
+
 def _nonnegative_price(value):
     price = float(value)
     if not np.isfinite(price) or price < 0:
@@ -60,6 +63,23 @@ def model_sizes(learner):
     return dict(widths=widths, bank_bits=bank_bits, fixed_bits=fixed_bits,
                 total_bits=sum(bank_bits) + fixed_bits)
 
+
+
+def bit_telemetry(learner, telemetry, steps):
+    for stats, layer in zip(telemetry.values(), learner.layers, strict=True):
+        readiness, frequency = {}, {}
+        for family in ("outgoing", "receiving"):
+            values = getattr(layer.inertia, family)
+            if values is None:
+                continue
+            key = "outgoing_flips" if family == "outgoing" else "receiver_flips"
+            readiness[family] = dict(
+                quantiles=np.quantile(values, READINESS_QUANTILES).tolist(),
+                fraction_negative=float(np.mean(values < 0)), fraction_zero=float(np.mean(values == 0)),
+            )
+            frequency[family] = stats[key] / (steps * values.size)
+        stats["readiness"] = readiness
+        stats["flip_frequency"] = frequency
 
 
 def update_workers(count):

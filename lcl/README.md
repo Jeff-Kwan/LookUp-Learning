@@ -1,7 +1,8 @@
 # LCL library
 
 Use `UnifiedProgram`, `TapeProgram`, or `ICLProgram` to load and execute a saved model.
-`UnifiedPlasticity`, `TapePlasticity`, and `ICLLearner` coordinate training on their respective traces.
+Use `DirectBitLearner` for direct bit updates to an `ICLProgram`.
+`UnifiedPlasticity`, `TapePlasticity`, and `ICLLearner` support their respective refinement and constructive learners.
 The [experiment inventory](../experiments/README.md) lists the command-line entry points.
 
 | Module | Responsibility |
@@ -11,7 +12,9 @@ The [experiment inventory](../experiments/README.md) lists the command-line entr
 | [icl.py](icl.py) | ICL residual composition, frozen training passes, and executable encoding |
 | [projection.py](projection.py) | Array-native CountQuant–UnaryCount projections with affine and packed execution |
 | [projection_credit.py](projection_credit.py) | ICL projection replacement, receiver, and bit evidence |
+| [bit_learning.py](bit_learning.py) | Direct bit learning on frozen traces and shared per-bit readiness updates |
 | [refinement.py](refinement.py) | Fixed-slot learning, publication, retirement, and candidate renewal |
+| [grouped_refinement.py](grouped_refinement.py) | Joint refinement of a residual hidden unit and direct updates to its stream reader |
 | [constructive.py](constructive.py) | Bank encoding, array snapshots, initialization, and packed or affine execution |
 | [plasticity.py](plasticity.py) | Bank readiness, publication, retirement, recycling, and renewal |
 | [bank_credit.py](bank_credit.py) | Residual vote credit and prospective bit updates |

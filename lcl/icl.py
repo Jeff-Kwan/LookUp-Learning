@@ -1,14 +1,16 @@
 """Integer Count LookUp networks with explicit residual and refinement composition."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from time import process_time
 
 import numpy as np
 
+from .bit_learning import DirectProjection
+from .grouped_refinement import GroupedRefinement
 from .kernels import _bit_array
 from .projection import Projection, ProjectionTrace
 from .projection_credit import ProjectionCredit, TerminalProjectionCredit, reader_backward
-from .refinement import DirectEmbedding, Refinement, RefinementConfig
+from .refinement import Refinement, RefinementConfig, RefinementStep
 from .terminal_credit import check_intervention_width
 from .zoom_norm import ZoomNormTrace, zoom_norm, zoom_norm_backward
 
@@ -99,11 +101,13 @@ class ICLProgram:
         credit = [terminal]
         for i in range(len(self.projections) - 3, 0, -2):
             first, second = self.projections[i:i + 2]
-            credit.append(ProjectionCredit(stream))
-            branch, _, coverage = reader_backward(second, trace.projections[i + 1].reader, stream @ second.weights)
+            wish = stream @ second.weights
+            credit.append(ProjectionCredit(stream, wish))
+            branch, _, coverage = reader_backward(second, trace.projections[i + 1].reader, wish)
             diagnostics.append(coverage)
-            credit.append(ProjectionCredit(branch))
-            gs, gm, coverage = reader_backward(first, trace.projections[i].reader, branch @ first.weights)
+            wish = branch @ first.weights
+            credit.append(ProjectionCredit(branch, wish))
+            gs, gm, coverage = reader_backward(first, trace.projections[i].reader, wish)
             diagnostics.append(coverage)
             branch, _ = zoom_norm_backward(trace.norms[(i - 1) // 2], gs, gm)
             stream = stream + branch
@@ -128,6 +132,18 @@ def projection_seeds(seed, blocks):
     return embedding, *residuals, head
 
 
+class _InplaceProjection(DirectProjection):
+    """Adapt direct bit updates to the mixed learner's transition telemetry."""
+
+    def __init__(self, published, config):
+        super().__init__(published, decay_factor=config.bit_decay_factor)
+        self.threshold = config.bit_threshold
+
+    def step(self, trace, credit):
+        event = self.apply(self.evidence(trace, credit), credit, threshold=self.threshold)
+        return RefinementStep(**asdict(event))
+
+
 class ICLLearner:
     """Update projections from one frozen published forward and backward pass."""
 
@@ -137,10 +153,34 @@ class ICLLearner:
                                              inactive_initialization=config.inactive_initialization,
                                              sparse_initialization=config.sparse_initialization,
                                              ordinary_embedding=config.ordinary_embedding)
-        self.layers = tuple(
-            DirectEmbedding(layer, config) if i == 0 and config.inplace_embedding else Refinement(layer, config, seed)
-            for i, (layer, seed) in enumerate(zip(self.network.projections, seeds, strict=True))
-        )
+        self.grouped_residuals = config.grouped_residuals
+
+        def projection_learner(i, layer):
+            direct = (i == 0 and config.inplace_embedding) or (layer is self.network.head and config.inplace_output)
+            if config.fully_inplace or direct:
+                return _InplaceProjection(layer, config)
+            local = (replace(config, inplace_receivers=True, grouped_residuals=False)
+                     if layer is self.network.head and config.inplace_output_receiver else config)
+            return Refinement(layer, local, seeds[i])
+
+        projections = self.network.projections
+        if self.grouped_residuals:
+            blocks = (GroupedRefinement(first, second, config, seeds[2 + 2 * i])
+                      for i, (first, second) in enumerate(self.network.blocks))
+            self.layers = (projection_learner(0, projections[0]), *blocks, projection_learner(len(projections) - 1, projections[-1]))
+        else:
+            self.layers = tuple(projection_learner(i, layer) for i, layer in enumerate(projections))
+
+    def _update_grouped(self, traces, credit):
+        events = [self.layers[0].step(traces[0], credit[0])]
+        projections = [self.layers[0].published]
+        for i, block in enumerate(self.layers[1:-1]):
+            pos = 1 + 2 * i
+            events.extend(block.step_block(*traces[pos:pos + 2], *credit[pos:pos + 2]))
+            projections.extend((block.mixer, block.published))
+        events.append(self.layers[-1].step(traces[-1], credit[-1]))
+        projections.append(self.layers[-1].published)
+        return tuple(events), tuple(projections)
 
     def step(self, inputs, targets):
         start = process_time()
@@ -148,9 +188,13 @@ class ICLLearner:
         forwarded = process_time()
         credit, diagnostics = self.network.backward(trace, targets)
         backward = process_time()
-        events = tuple(layer.step(state, local) for layer, state, local in
-                       zip(self.layers, trace.projections, credit, strict=True))
-        if any(old is not layer.published for old, layer in zip(self.network.projections, self.layers, strict=True)):
-            self.network = ICLProgram(tuple(layer.published for layer in self.layers))
+        if self.grouped_residuals:
+            events, projections = self._update_grouped(trace.projections, credit)
+        else:
+            events = tuple(layer.step(state, local) for layer, state, local in
+                           zip(self.layers, trace.projections, credit, strict=True))
+            projections = tuple(layer.published for layer in self.layers)
+        if any(old is not new for old, new in zip(self.network.projections, projections, strict=True)):
+            self.network = ICLProgram(projections)
         timing = dict(forward=forwarded - start, backward=backward - forwarded, refinement=process_time() - backward)
         return events, timing, trace, diagnostics

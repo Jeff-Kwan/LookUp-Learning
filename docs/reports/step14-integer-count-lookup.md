@@ -4,7 +4,9 @@ ICL tests whether discrete learning can improve a fixed-width integer
 network by developing versions of its existing computation and publishing
 them into permanent slots. It reuses UD-LCL's CountQuant, ZoomNorm, additive
 inertia, and count cross-entropy kernels. ICL has a separate learner and an
-independent executable format.
+independent executable format. The experiments that vary direct bit
+learning versus refinement, including the standalone learner, are
+collected in [Step 14.1](step14-1-direct-bit-learning.md).
 
 ## Five-epoch comparison at a glance
 
@@ -14,33 +16,31 @@ the settings, training metrics, and transition counts. UD-LCL depth
 counts the output bank, so depths 1, 2, and 4 correspond to the
 zero-, one-, and three-block columns below.
 
-| Configuration | 0 residual blocks | 1 residual block | 3 residual blocks |
-| --- | ---: | ---: | ---: |
-| Initial refinement | 85.52% / 0.84499 | 90.36% / 0.65591 | 88.10% / 0.68220 |
-| Shallow direct-bit control | 88.06% / 0.80014 | — | — |
-| Bit threshold 1.0, refinement only | 88.02% / 0.76833 | 82.44% / 0.69612 | 90.10% / 0.65380 |
-| Functional retirement | 87.02% / 0.80596 | 88.38% / 0.67945 | 88.94% / 0.69603 |
-| Inactive initialization | 85.72% / 0.79973 | 87.90% / 0.71894 | 85.24% / 0.71889 |
-| Sparse initialization across projections | 84.12% / 0.85914 | 87.18% / 0.74693 | 88.96% / 0.65484 |
-| Bit threshold 1.0 with retirement | 88.10% / 0.78483 | 88.60% / 0.71302 | 85.08% / 0.68258 |
-| Readiness 2.0 with retirement | 85.22% / 0.82996 | 88.62% / 0.73775 | 84.76% / 0.76576 |
-| In-place CQLUTs | 87.26% / 0.83871 | 88.74% / 0.76625 | 86.00% / 0.74820 |
-| In-place embedding and CQLUTs | 89.20% / 0.82279 | 93.00% / 0.70849 | 91.38% / 0.63467 |
-| Row refinement | 88.80% / 0.81524 | 91.78% / 0.68398 | 91.94% / 0.69755 |
-| Row refinement, readiness 2.0 | 87.92% / 0.87553 | 91.48% / 0.72284 | 90.02% / 0.74898 |
-| Paired CQLUTs, direct sparse embedding (default) | 88.70% / 0.83227 | 93.76% / 0.69877 | 93.30% / 0.66898 |
-| Paired CQLUTs, direct ordinary embedding | 89.98% / 0.76360 | 85.18% / 0.70223 | 93.16% / 0.65276 |
-| UD-LCL, sparse embedding | 93.96% / 0.66608 | 94.02% / 0.67059 | 94.64% / 0.63297 |
-| UD-LCL, ordinary embedding | 94.42% / 0.66291 | 93.48% / 0.67414 | 94.22% / 0.63516 |
+| Configuration | 0 residual blocks | 1 residual block | 3 residual blocks | 4 residual blocks |
+| --- | ---: | ---: | ---: | ---: |
+| Initial refinement | 85.52% / 0.84499 | 90.36% / 0.65591 | 88.10% / 0.68220 | — |
+| Bit threshold 1.0, refinement only | 88.02% / 0.76833 | 82.44% / 0.69612 | 90.10% / 0.65380 | — |
+| Functional retirement | 87.02% / 0.80596 | 88.38% / 0.67945 | 88.94% / 0.69603 | — |
+| Inactive initialization | 85.72% / 0.79973 | 87.90% / 0.71894 | 85.24% / 0.71889 | — |
+| Sparse initialization across projections | 84.12% / 0.85914 | 87.18% / 0.74693 | 88.96% / 0.65484 | — |
+| Bit threshold 1.0 with retirement | 88.10% / 0.78483 | 88.60% / 0.71302 | 85.08% / 0.68258 | — |
+| Readiness 2.0 with retirement | 85.22% / 0.82996 | 88.62% / 0.73775 | 84.76% / 0.76576 | — |
+| Row refinement | 88.80% / 0.81524 | 91.78% / 0.68398 | 91.94% / 0.69755 | — |
+| Row refinement, readiness 2.0 | 87.92% / 0.87553 | 91.48% / 0.72284 | 90.02% / 0.74898 | — |
+| Paired CQLUTs, direct sparse embedding (default) | 88.70% / 0.83227 | 93.76% / 0.69877 | 93.30% / 0.66898 | 93.42% / 0.63562 |
+| Paired CQLUTs, direct ordinary embedding | 89.98% / 0.76360 | 85.18% / 0.70223 | 93.16% / 0.65276 | — |
+| [Grouped residuals, paired output](#grouped-residual-hidden-paths) | — | 94.24% / 0.69546 | 92.50% / 0.56657 | — |
+| UD-LCL, sparse embedding | 93.96% / 0.66608 | 94.02% / 0.67059 | 94.64% / 0.63297 | — |
+| UD-LCL, ordinary embedding | 94.42% / 0.66291 | 93.48% / 0.67414 | 94.22% / 0.63516 | — |
 
 ## Findings and current default
 
-- Direct embedding updates improved validation accuracy by 1.94, 4.26,
-  and 5.38 percentage points at zero, one, and three blocks when the
-  CQLUTs were also trained in place.
-- With a direct embedding, pairing CQLUTs with their unary columns
-  gave the best ICL validation accuracy at one and three blocks.
-  At three blocks, training the CQLUTs in place gave lower count CE.
+- Grouping each residual hidden path improved one-block validation
+  accuracy by 0.48 points. At three blocks it lowered count CE from
+  0.66898 to 0.56657 while validation accuracy fell from 93.30% to 92.50%.
+- Extending the default ICL from three to four blocks raised validation
+  accuracy from 93.30% to 93.42% and lowered count CE from 0.66898 to
+  0.63562, with 137,216 additional published bits.
 - Row refinement reduced classifier candidates from 256 input columns
   to ten output rows and increased transition counts in the three-block
   network. Raising row readiness to 2.0 reduced refinements and
@@ -101,11 +101,9 @@ tiles. Joint gains are diagnostics, so publications proceed independently.
 ## Protocol
 
 All runs use seed 42, the repository's 55,000/5,000 binarized MNIST split,
-minibatches of 512 and five epochs. The direct-bit control uses the shallow
-ICL forward architecture, initial parameters, and bit-credit kernels
-and updates the published bits directly. The UD-LCL comparison uses the
-current Step 13.1 defaults including the (1/64) radius, prospective bank
-width 128, and per-module complexity price (3	imes10^{-5}). Its depths
+minibatches of 512 and five epochs. The UD-LCL comparison uses the Step
+13.1 defaults with surrogate radius 1/64, prospective bank width 128,
+and per-module complexity price 0.00003. Its depths
 1, 2, and 4 match the ICL residual-block counts of 0, 1, and 3. These
 are matched data and depth comparisons. Fixed-width dense ICL and
 constructive UD-LCL differ in projection count, logical size, and cost.
@@ -117,7 +115,6 @@ constructive UD-LCL differ in projection count, logical size, and cost.
 | ICL · 0 blocks | 85.47% | 85.52% | 0.83919 | 0.84499 | 410,624 |
 | ICL · 1 block | 90.35% | 90.36% | 0.64509 | 0.65591 | 547,840 |
 | ICL · 3 blocks | 88.78% | 88.10% | 0.66268 | 0.68220 | 822,272 |
-| ICL direct · 0 blocks | 88.60% | 88.06% | 0.78822 | 0.80014 | 410,624 |
 | UD-LCL · depth 1 | 95.72% | 93.96% | 0.63112 | 0.66608 | 478,936 |
 | UD-LCL · depth 2 | 95.46% | 94.02% | 0.64042 | 0.67059 | 564,096 |
 | UD-LCL · depth 4 | 95.23% | 94.64% | 0.61564 | 0.63297 | 625,272 |
@@ -132,12 +129,8 @@ the top class.
 
 UD-LCL had higher validation accuracy at all matched depths. ICL's train
 and validation accuracies tracked closely. Its accuracy deficit was
-already present on the training set at five epochs. The shallow
-direct-update control started learning faster and still led shallow
-refinement by 2.54 points at epoch five. This comparison isolates the
-effect of the full refinement policy in the shallow architecture,
-including publication delays and candidate renewals. The deeper ICL
-comparisons use refinement throughout.
+already present on the training set at five epochs. The comparison with a
+shallow direct-update control is in [Step 14.1](step14-1-direct-bit-learning.md#shallow-five-epoch-direct-bit-control).
 
 Each cell below gives validation accuracy and count CE.
 
@@ -146,7 +139,6 @@ Each cell below gives validation accuracy and count CE.
 | ICL · 0 blocks | 52.18% / 1.88812 | 70.08% / 1.25459 | 84.56% / 0.90870 | 86.30% / 0.83643 | 85.52% / 0.84499 |
 | ICL · 1 block | 76.86% / 1.32374 | 81.16% / 0.85264 | 85.84% / 0.74024 | 88.88% / 0.68870 | 90.36% / 0.65591 |
 | ICL · 3 blocks | 68.38% / 1.31998 | 76.92% / 0.94376 | 80.92% / 0.82601 | 86.26% / 0.69056 | 88.10% / 0.68220 |
-| ICL direct · 0 blocks | 88.08% / 0.87694 | 87.00% / 0.89819 | 88.18% / 0.88853 | 88.40% / 0.80516 | 88.06% / 0.80014 |
 | UD-LCL · depth 1 | 88.98% / 0.96129 | 92.34% / 0.76590 | 93.26% / 0.69977 | 94.16% / 0.67191 | 93.96% / 0.66608 |
 | UD-LCL · depth 2 | 88.18% / 0.92755 | 90.80% / 0.74579 | 93.00% / 0.71067 | 93.64% / 0.68361 | 94.02% / 0.67059 |
 | UD-LCL · depth 4 | 88.18% / 1.00645 | 92.20% / 0.78201 | 92.22% / 0.69719 | 92.46% / 0.68786 | 94.64% / 0.63297 |
@@ -216,7 +208,7 @@ in its own frozen context.
 
 Head surrogate coverage fell from 12.1% to 6.3% for shallow ICL, from
 11.0% to 2.7% for one block, and from 7.3% to 3.2% for three blocks
-between epochs 1 and 5. The direct control ended with 9.2% coverage.
+between epochs 1 and 5.
 These measurements count activation changes between the two probes,
 before multiplying by the downstream utility.
 
@@ -233,7 +225,6 @@ throughput also reflects co-scheduling.
 | ICL · 0 blocks | 79.8 s | 3,448 | 48.0 s | 166.9 MiB |
 | ICL · 1 block | 114.4 s | 2,404 | 68.4 s | 167.2 MiB |
 | ICL · 3 blocks | 159.2 s | 1,728 | 107.5 s | 167.7 MiB |
-| ICL direct · 0 blocks | 28.9 s | 9,516 | 27.3 s | 167.2 MiB |
 | UD-LCL · depth 1 | 54.3 s | 5,065 | 34.4 s | 166.6 MiB |
 | UD-LCL · depth 2 | 56.6 s | 4,859 | 47.4 s | 166.4 MiB |
 | UD-LCL · depth 4 | 76.4 s | 3,598 | 69.5 s | 166.5 MiB |
@@ -256,7 +247,6 @@ median of five forward passes.
 | 0 blocks | 8.9 ms | 22.7 ms |
 | 1 block | 19.8 ms | 45.7 ms |
 | 3 blocks | 25.3 ms | 71.1 ms |
-| Direct control, 0 blocks | 7.4 ms | 17.9 ms |
 
 The initial 48-test suite passed, including explicit hard- and soft-target
 interventions, packed execution, hidden-width expansion, residual and
@@ -279,14 +269,12 @@ for blocks in 0 1 3; do
     --no-inplace-embedding --no-functional-retirement --destination "$destination"
   python -m experiments.train_unified_lcl --depth "$((blocks + 1))" --epochs 5 --destination "$destination/udlcl"
 done
-python -m experiments.train_icl --direct-control --epochs 5 --destination "$destination"
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m unittest discover
 ```
 
 The [local run directory](../../artifacts/step14-icl-mnist-TQKT153Q/)
 contains per-epoch metrics, the first 20 updates' telemetry, and final
-packed executables. The verified direct-control run is in
-`control-final/direct-control/`. The [ICL runner](../../experiments/train_icl.py) records
+packed executables. The [ICL runner](../../experiments/train_icl.py) records
 projection-level publication, renewal, bit flips, divergence, activation
 balance, surrogate coverage, and isolated and joint gain.
 
@@ -517,51 +505,6 @@ Run the ICL trainer with `--functional-retirement --bit-threshold 1.0
 --module-threshold 2.0 --no-inplace-embedding` at each depth. See the [new runs](../../artifacts/step14-icl-readiness-LlLg6ogH/)
 for the per-epoch metrics and checkpoints.
 
-## In-place CQLUT learning
-
-With `--inplace-receivers`, unary columns use the same frozen published
-reader activations for both reference and candidate. The receiver LUTs
-learn directly from the frozen published unary columns and addressed
-receiver evidence. Direct receiver inertia remains with the published
-reader through unary transitions and candidate renewal. All runs used
-ordinary initialization, functional retirement, thresholds of 1.0 for
-bit inertia and module readiness, five MNIST epochs, and seed 42.
-
-| Blocks | Receiver learning | Train accuracy | Val accuracy | Train count CE | Val count CE | Receiver flips | Candidate unary flips | Refinements | Retirements |
-| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0 | Paired | 88.15% | 88.10% | 0.77527 | 0.78483 | 2,283 | 1,342,159 | 4,072 | 887 |
-| 0 | In place | 87.18% | 87.26% | 0.83003 | 0.83871 | 1,769 | 1,199,423 | 3,656 | 821 |
-| 1 | Paired | 88.83% | 88.60% | 0.70037 | 0.71302 | 13,424 | 1,303,327 | 4,828 | 661 |
-| 1 | In place | 89.03% | 88.74% | 0.75283 | 0.76625 | 15,525 | 1,111,688 | 3,773 | 439 |
-| 3 | Paired | 86.07% | 85.08% | 0.66738 | 0.68258 | 35,546 | 1,470,421 | 5,321 | 510 |
-| 3 | In place | 86.27% | 86.00% | 0.73904 | 0.74820 | 48,332 | 1,266,385 | 3,843 | 297 |
-
-In the paired runs, receiver flips develop prospective LUTs. In the in-place
-runs, receiver flips change published LUTs. See the [new run outputs](../../artifacts/step14-icl-inplace-QdJm4GSz/)
-for per-epoch telemetry and packed checkpoints.
-
-## Direct embedding and receiver learning
-
-With `--inplace-embedding --inplace-receivers`, the embedding and receivers
-update their published LUT bits from frozen minibatch credit. The embedding
-has no candidates or retirement transitions. Unary columns in the residual
-projections and head still refine and retire. Both conditions used in-place
-receivers, ordinary initialization, functional retirement, thresholds of
-1.0 for bit inertia and module readiness, seed 42 and five MNIST epochs.
-
-| Blocks | Embedding learning | Train accuracy | Val accuracy | Train count CE | Val count CE | Embedding flips | Receiver flips | All refinements | All retirements |
-| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0 | Refined | 87.18% | 87.26% | 0.83003 | 0.83871 | 1,194,810 | 1,769 | 3,656 | 821 |
-| 0 | In place | 90.39% | 89.20% | 0.80196 | 0.82279 | 293,708 | 1,498 | 909 | 2 |
-| 1 | Refined | 89.03% | 88.74% | 0.75283 | 0.76625 | 884,220 | 15,525 | 3,773 | 439 |
-| 1 | In place | 94.13% | 93.00% | 0.68660 | 0.70849 | 474,268 | 9,146 | 2,175 | 228 |
-| 3 | Refined | 86.27% | 86.00% | 0.73904 | 0.74820 | 748,472 | 48,332 | 3,843 | 297 |
-| 3 | In place | 92.97% | 91.38% | 0.59694 | 0.63467 | 662,869 | 54,673 | 2,403 | 163 |
-
-Embedding flips are prospective in the refined rows and published in
-the in-place rows. The [new runs](../../artifacts/step14-icl-direct-embedding-9Jh5jqbt/) include per-projection
-counts and packed checkpoints.
-
 ## Unary row refinement
 
 With `--row-refinement`, each non-embedding candidate owns an output's
@@ -605,28 +548,6 @@ readiness threshold applies to both refinement and retirement.
 Run the ICL trainer with `--functional-retirement --bit-threshold 1.0
 --module-threshold 2.0 --row-refinement --inplace-embedding --inplace-receivers` at each depth. See the [new runs](../../artifacts/step14-icl-rows-readiness-f96Jnb6D/)
 for the per-epoch metrics and checkpoints.
-
-## Paired CQLUT refinement with a direct embedding
-
-The new runs pair each CQLUT with its outgoing unary column for
-refinement. The comparison runs develop CQLUTs in place and refine
-the unary columns separately. The embedding learns in place in both
-conditions. Both use ordinary initialization, functional retirement,
-thresholds of 1.0 for bit inertia and module readiness, seed 42, and
-five MNIST epochs.
-
-| Blocks | Receiver learning | Train accuracy | Val accuracy | Train count CE | Val count CE | Embedding flips | Receiver flips | All refinements | All retirements |
-| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0 | In place | 90.39% | 89.20% | 0.80196 | 0.82279 | 293,708 | 1,498 | 909 | 2 |
-| 0 | Paired | 89.46% | 88.70% | 0.81271 | 0.83227 | 277,701 | 1,647 | 1,071 | 1 |
-| 1 | In place | 94.13% | 93.00% | 0.68660 | 0.70849 | 474,268 | 9,146 | 2,175 | 228 |
-| 1 | Paired | 94.77% | 93.76% | 0.67590 | 0.69877 | 450,798 | 8,426 | 2,715 | 304 |
-| 3 | In place | 92.97% | 91.38% | 0.59694 | 0.63467 | 662,869 | 54,673 | 2,403 | 163 |
-| 3 | Paired | 94.41% | 93.30% | 0.64597 | 0.66898 | 560,390 | 25,617 | 4,035 | 443 |
-
-Embedding flips are direct published updates in both conditions.
-Receiver flips are prospective in the paired condition. The [new runs](../../artifacts/step14-icl-paired-direct-embedding-xRnZYA23/) include per-projection
-counts and packed checkpoints.
 
 ## Ordinary initialization for the in-place embedding
 
@@ -674,3 +595,104 @@ The [ordinary-embedding runs](../../artifacts/step14-udlcl-ordinary-embedding-W0
 final executables. Reproduce each run with
 `python -m experiments.train_unified_lcl --depth D --epochs 5
 --embedding-initialization ordinary`, using depth 1, 2, or 4.
+
+## Four blocks with the default learner
+
+The four-block run used the same configuration as the three-block
+default run, with sparse in-place embedding, paired CQLUT–unary
+column refinement, functional retirement, and thresholds of 1.0.
+It finished with 959,488 published bits, 4,773
+refinements, and 539 retirements in
+106 seconds of fitting.
+
+| Epoch | Train accuracy | Val accuracy | Train count CE | Val count CE |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 87.15% | 86.40% | 1.20086 | 1.20509 |
+| 2 | 90.22% | 89.92% | 0.88333 | 0.89185 |
+| 3 | 92.76% | 92.02% | 0.70047 | 0.71449 |
+| 4 | 93.99% | 92.88% | 0.62980 | 0.66048 |
+| 5 | 94.67% | 93.42% | 0.60817 | 0.63562 |
+
+Run `python -m experiments.train_icl --blocks 4 --epochs 5` with a fresh
+destination. The [four-block run](../../artifacts/step14-icl-four-blocks-KT7o46bU/blocks-4/)
+contains the metrics and packed checkpoint.
+
+## Grouped residual hidden paths
+
+The published forward pass still applies ZoomNorm and two CQLUT–unary
+projections per block. With `--grouped-residuals`, the first CQLUT
+learns in place. Each residual candidate pairs an incoming unary row,
+the hidden CQLUT, and the outgoing unary column. Functional retirement
+neutralizes the outgoing column. The embedding trains directly and the
+classifier uses paired refinement in both runs.
+
+| Residual learning | Train accuracy | Val accuracy | Train count CE | Val count CE | Residual refinements | Residual retirements |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Separate projections | 94.41% | 93.30% | 0.64597 | 0.66898 | 2,781 | 439 |
+| Grouped hidden paths | 93.59% | 92.50% | 0.53956 | 0.56657 | 1,343 | 57 |
+
+Both runs use three blocks, five MNIST epochs, and seed 42. Counts
+refer to the respective refinement units. To reproduce the grouped
+variant, pass `--grouped-residuals` to the ICL runner. The [grouped run](../../artifacts/step14-icl-grouped-residuals-3u9ymXuz/blocks-3/)
+contains epoch metrics and a packed checkpoint.
+
+
+### One-block follow-up
+
+The same comparison at one residual block used five MNIST epochs and
+seed 42. Grouping improved epoch-five validation accuracy. Its best
+validation count CE was 0.68742 at epoch four.
+
+| Residual learning | Train accuracy | Val accuracy | Train count CE | Val count CE | Residual refinements | Residual retirements |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Separate projections | 94.77% | 93.76% | 0.67590 | 0.69877 | 1,662 | 303 |
+| Grouped hidden paths | 95.15% | 94.24% | 0.67296 | 0.69546 | 1,069 | 39 |
+
+The [one-block run](../../artifacts/step14-icl-grouped-residuals-3u9ymXuz/blocks-1/) includes per-epoch metrics and its checkpoint.
+
+Comparisons that switch the grouped classifier between paired refinement
+and direct CQLUT updates are in [Step 14.1](step14-1-direct-bit-learning.md#direct-output-cqluts-with-unary-refinement).
+
+## Synthetic finite-domain comparison
+
+Each of three seeds (42, 43, and 44) trained on all 64 domain examples
+for 300 full-batch updates. The five Boolean targets and two thermometer
+probability tasks follow the [historical definitions](step12-6-effective-smoothness.md).
+This measures fit on the complete observed domain. Default ICL has zero
+residual blocks, while default UD-LCL has one residual bank plus the
+classifier. The shallow UD-LCL control removes that residual bank.
+Models keep their own learning settings and published sizes.
+
+The per-seed outcome is the final number correct out of 64 for Boolean
+tasks and probability RMSE for triangle and shifted sinusoid. Count CE
+and published logical bits are averaged across seeds. First exact fit
+records the first post-update 64/64 for each seed.
+
+| Task | Model | Final per-seed outcome | Mean count CE | First exact update | Mean bits |
+| --- | --- | --- | ---: | --- | ---: |
+| majority | icl | 64 / 64 / 64 | 0.2827 | 36 / 26 / 23 | 8,192 |
+| majority | udlcl | 64 / 64 / 64 | 0.0062 | 25 / 9 / 13 | 117,545 |
+| majority | udlcl-shallow | 64 / 64 / 64 | 0.0164 | 9 / 9 / 12 | 91,401 |
+| interval | icl | 61 / 53 / 61 | 0.3342 | 103 / 107 / 142 | 8,192 |
+| interval | udlcl | 64 / 63 / 64 | 0.0105 | 40 / 41 / 45 | 105,600 |
+| interval | udlcl-shallow | 64 / 64 / 55 | 0.1383 | 24 / 31 / 33 | 96,544 |
+| parity | icl | 40 / 34 / 36 | 0.6873 | — / — / — | 8,192 |
+| parity | udlcl | 37 / 32 / 49 | 0.6052 | — / — / — | 59,047 |
+| parity | udlcl-shallow | 46 / 32 / 35 | 0.6681 | — / — / — | 28,980 |
+| nonmonotonic | icl | 42 / 43 / 49 | 0.5290 | — / — / 208 | 8,192 |
+| nonmonotonic | udlcl | 64 / 53 / 53 | 0.3426 | 235 / 157 / 188 | 107,001 |
+| nonmonotonic | udlcl-shallow | 64 / 56 / 63 | 0.1582 | 97 / 299 / 78 | 29,512 |
+| teacher | icl | 48 / 54 / 55 | 0.3596 | — / — / — | 8,192 |
+| teacher | udlcl | 61 / 62 / 63 | 0.1054 | 73 / 120 / 127 | 74,963 |
+| teacher | udlcl-shallow | 63 / 64 / 63 | 0.0998 | 46 / 60 / 55 | 31,640 |
+| triangle | icl | 0.0410 / 0.0393 / 0.0437 | 0.5004 | — | 12,800 |
+| triangle | udlcl | 0.1030 / 0.1032 / 0.1087 | 0.5280 | — | 47,804 |
+| triangle | udlcl-shallow | 0.0359 / 0.0361 / 0.0363 | 0.4983 | — | 27,381 |
+| sinusoid | icl | 0.0484 / 0.0559 / 0.0453 | 0.4055 | — | 12,800 |
+| sinusoid | udlcl | 0.0751 / 0.0602 / 0.0798 | 0.4100 | — | 48,964 |
+| sinusoid | udlcl-shallow | 0.0408 / 0.0404 / 0.0406 | 0.3980 | — | 46,711 |
+
+All final affine and packed scores matched. Run
+`python -m experiments.step14_synthetic --seed 42 --destination PATH`
+and repeat for seeds 43 and 44. The [local results](../../artifacts/step14-synthetic-W1JpCz4O/)
+contain metrics for every update.

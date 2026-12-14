@@ -526,3 +526,77 @@ class ICLTests(unittest.TestCase):
         self.assertIsNotNone(head.null)
         self.assertEqual((head.config.bit_threshold, head.config.module_threshold), (1.0, 1.0))
         self.assertFalse(head.config.row_refinement)
+
+    def test_inplace_output_updates_both_lut_families(self):
+        cfg = RefinementConfig(inplace_embedding=True, inplace_output=True, functional_retirement=True)
+        learner = ICLLearner(9, 3, 1, width=7, hidden_width=4, config=cfg)
+        frozen = learner.network.head
+        head = learner.layers[-1]
+        self.assertFalse(hasattr(head, "candidate"))
+        head.inertia.outgoing[:] = 3
+        head.inertia.receiving[:] = 3
+        events, *_ = learner.step(np.zeros((9, 9), np.uint8), np.arange(9) % 3)
+        event = events[-1]
+        self.assertEqual((event.publications, event.retirements), (0, 0))
+        self.assertEqual(event.outgoing_flips, frozen.bits.size)
+        self.assertEqual(event.receiver_flips, frozen.tables.size)
+        np.testing.assert_array_equal(learner.network.head.bits, frozen.bits ^ 1)
+        np.testing.assert_array_equal(learner.network.head.tables, frozen.tables ^ 1)
+
+    def test_grouped_residual_publishes_the_hidden_path_together(self):
+        cfg = RefinementConfig(inplace_embedding=True, functional_retirement=True, grouped_residuals=True,
+                               restart=0)
+        learner = ICLLearner(9, 3, 1, width=7, hidden_width=4, config=cfg)
+        block = learner.layers[1]
+        mixer, readout = learner.network.projections[1:3]
+        block.candidate_mixer = block.candidate_mixer.revised(bits=1 - mixer.bits)
+        block.candidate = block.candidate.revised(bits=1 - readout.bits, tables=1 - readout.tables)
+        x = np.random.default_rng(29).integers(2, size=(9, 9), dtype=np.uint8)
+        trace = learner.network.forward(x)
+        first, second = trace.projections[1:3]
+        expected = block.candidate.forward(block.candidate_mixer.forward(first.features).counts, 7)
+        np.testing.assert_array_equal(block._candidate_read(block.candidate, second, first.features).outputs,
+                                      expected.features)
+        block.readiness[0] = 4
+        block.retirement_readiness[:2] = 4
+        block.stream_inertia[:] = 4
+        events, *_ = learner.step(x, np.arange(len(x)) % 3)
+        self.assertEqual((events[2].publications, events[2].retirements), (1, 1))
+        self.assertEqual(events[1].receiver_flips, mixer.tables.size)
+        new_mixer, new_readout = learner.network.projections[1:3]
+        np.testing.assert_array_equal(new_mixer.bits[0], 1 - mixer.bits[0])
+        np.testing.assert_array_equal(new_mixer.bits[1:], mixer.bits[1:])
+        np.testing.assert_array_equal(new_readout.bits[:, 0], 1 - readout.bits[:, 0])
+        np.testing.assert_array_equal(new_readout.tables[0], 1 - readout.tables[0])
+        np.testing.assert_array_equal(new_readout.bits[:, 1], block.null.bits[:, 1])
+        np.testing.assert_array_equal(block.mixer_inertia.outgoing[1], 0)
+        np.testing.assert_array_equal(learner.network.forward(x).scores, learner.network.forward(x, packed=True).scores)
+
+    def test_grouped_residuals_with_direct_output_receiver(self):
+        cfg = RefinementConfig(inplace_embedding=True, functional_retirement=True, grouped_residuals=True,
+                               inplace_output_receiver=True, restart=0)
+        learner = ICLLearner(9, 3, 1, width=7, hidden_width=4, config=cfg)
+        self.assertIsNotNone(learner.layers[1].candidate.tables)
+        head = learner.layers[-1]
+        self.assertIsNone(head.candidate.tables)
+        self.assertIsNotNone(head.null)
+        frozen = head.published
+        head.candidate = head.candidate.revised(bits=1 - frozen.bits)
+        head.readiness[0] = 4
+        head.receiver_inertia[:] = 4
+        events, *_ = learner.step(np.zeros((9, 9), np.uint8), np.arange(9) % 3)
+        self.assertEqual(events[-1].publications, 1)
+        self.assertEqual(events[-1].receiver_flips, frozen.tables.size)
+        np.testing.assert_array_equal(learner.network.head.bits[:, 0], 1 - frozen.bits[:, 0])
+        np.testing.assert_array_equal(learner.network.head.tables, frozen.tables ^ 1)
+
+    def test_fully_inplace_icl_has_no_refinement_candidates(self):
+        config = RefinementConfig(fully_inplace=True, bit_threshold=1.0)
+        learner = ICLLearner(9, 3, blocks=3, width=7, hidden_width=4, config=config)
+        self.assertTrue(all(not hasattr(layer, "candidate") for layer in learner.layers))
+        for layer in learner.layers:
+            layer.inertia.outgoing[:] = 4
+        events, *_ = learner.step(np.zeros((8, 9), np.uint8), np.arange(8) % 3)
+        for event, p in zip(events, learner.network.projections, strict=True):
+            self.assertEqual(event.outgoing_flips, p.bits.size)
+            self.assertEqual((event.publications, event.retirements), (0, 0))

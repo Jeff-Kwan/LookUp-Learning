@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .adaptation import observe_module_readiness, reflected_probability, step_bit_readiness
+from .bit_learning import BitReadiness
 from .projection import Projection, balanced_columns
 from .readers import Reader
 
@@ -22,10 +23,18 @@ class RefinementConfig:
     sparse_initialization: bool = False
     inplace_receivers: bool = False
     inplace_embedding: bool = False
+    inplace_output: bool = False
+    inplace_output_receiver: bool = False
     ordinary_embedding: bool = False
     row_refinement: bool = False
+    grouped_residuals: bool = False
+    fully_inplace: bool = False
 
     def __post_init__(self):
+        if self.fully_inplace and (self.grouped_residuals or self.row_refinement or self.inactive_initialization):
+            raise ValueError("fully in-place learning uses ordinary or sparse initialization without grouped or row refinement")
+        if self.grouped_residuals and (self.row_refinement or self.inplace_receivers or self.inactive_initialization):
+            raise ValueError("grouped residuals require paired hidden receivers with ordinary or sparse initialization")
         if self.row_refinement and (not self.inplace_embedding or not self.inplace_receivers
                                     or self.inactive_initialization):
             raise ValueError("row refinement requires in-place embedding and receivers, with ordinary or sparse init")
@@ -55,57 +64,21 @@ class RefinementStep:
     credit_entries: int = 0
 
 
-class BitInertia:
-    """Additive, addressed bit adaptation shared with the experimental control."""
+class BitInertia(BitReadiness):
+    """Fixed-threshold bit readiness for prospective parameters."""
 
-    def __init__(self, projection, config):
-        self.config = config
-        self.outgoing = np.zeros(projection.bits.shape, dtype=np.float32)
-        self.receiving = None if projection.tables is None else np.zeros(projection.tables.shape, dtype=np.float32)
+    def __init__(self, projection, config, *, slot_axis=None):
+        axis = int(not config.row_refinement) if slot_axis is None else slot_axis
+        super().__init__(projection, decay_factor=config.bit_decay_factor, slot_axis=axis)
+        self.threshold = config.bit_threshold
 
     def develop(self, projection, evidence, *, eligible=None):
-        outgoing, receiving = evidence
-        cfg = self.config
-        unary_mask = None
-        if eligible is not None:
-            unary_mask = eligible[:, None, None] if cfg.row_refinement else eligible[None, :, None]
-        self.outgoing, flips = step_bit_readiness(
-            self.outgoing, outgoing, threshold=cfg.bit_threshold, decay_factor=cfg.bit_decay_factor,
-            eligible=unary_mask)
-        outgoing_flips = int(np.count_nonzero(flips))
-        bits = projection.bits ^ flips if outgoing_flips else None
-        receiver_flips = 0
-        tables = None
-        if receiving is not None:
-            mask = None if eligible is None else eligible[:, None]
-            self.receiving, flips = step_bit_readiness(
-                self.receiving, receiving, threshold=cfg.bit_threshold, decay_factor=cfg.bit_decay_factor,
-                eligible=mask)
-            receiver_flips = int(np.count_nonzero(flips))
-            if receiver_flips:
-                tables = projection.tables ^ flips
-        if bits is not None or tables is not None:
-            projection = projection.revised(bits=bits, tables=tables)
-        return projection, (outgoing_flips, receiver_flips)
+        return super().develop(projection, evidence, threshold=self.threshold, eligible=eligible)
 
     def reset(self, slots):
-        np.moveaxis(self.outgoing, int(not self.config.row_refinement), 0)[slots] = 0
+        np.moveaxis(self.outgoing, self.slot_axis, 0)[slots] = 0
         if self.receiving is not None:
             self.receiving[slots] = 0
-
-
-class DirectEmbedding:
-    """Update published embedding bits from the frozen projection credit."""
-
-    def __init__(self, published, config):
-        self.published = published
-        self.inertia = BitInertia(published, config)
-
-    def step(self, trace, credit):
-        evidence = credit.development(self.published, trace.features, None, None)
-        self.published, (flips, _) = self.inertia.develop(self.published, evidence)
-        return RefinementStep(outgoing_flips=flips, nonzero_credit=int(np.count_nonzero(credit.utility)),
-                              credit_entries=credit.utility.size)
 
 
 class Refinement:
@@ -192,15 +165,31 @@ class Refinement:
                     rows[fresh] = np.moveaxis(draw.bits, self.slot_axis, 0)
                     if tables is not None:
                         tables[fresh] = draw.tables
+                self._renew_attached(copied, fresh, rng)
             candidate = candidate.revised(bits=bits, tables=tables)
             self.inertia.reset(renew)
+            self._reset_attached(renew)
             self.age[renew] = 0
         self.readiness[renew | selected] = 0
         return candidate, int(restart.sum()), int(reflected.sum())
 
-    def step(self, trace, credit):
+    def _renew_attached(self, copied, fresh, rng):
+        pass
+
+    def _reset_attached(self, slots):
+        pass
+
+    def _candidate_read(self, candidate, trace, source):
+        return None if candidate.tables is None else candidate.read_again(trace.reader)
+
+    def _develop(self, candidate, features, read, context, credit, survivors, source):
+        evidence = (credit.row_development(candidate, features, context) if self.config.row_refinement else
+                    credit.development(candidate, features, read, context))
+        return self.inertia.develop(candidate, evidence, eligible=survivors)
+
+    def step(self, trace, credit, *, source=None):
         published, candidate = self.published, self.candidate
-        read = None if candidate.tables is None else candidate.read_again(trace.reader)
+        read = self._candidate_read(candidate, trace, source)
         features = trace.features if read is None else read.outputs
         rowwise = self.config.row_refinement
         if rowwise:
@@ -238,9 +227,7 @@ class Refinement:
 
         developed, flips = candidate, (0, 0)
         if not transitioned.all():
-            evidence = (credit.row_development(candidate, features, context) if rowwise else
-                        credit.development(candidate, features, read, context))
-            developed, flips = self.inertia.develop(candidate, evidence, eligible=~transitioned)
+            developed, flips = self._develop(candidate, features, read, context, credit, ~transitioned, source)
 
         if selected.any():
             published = self._publish(published, candidate, selected)

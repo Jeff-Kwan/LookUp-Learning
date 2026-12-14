@@ -58,6 +58,7 @@ reproduction commands, observations, and limitations in the step report.
 ## Integer Count LookUp
 
 - [Step 14 Refinement Learning of Integer Count LookUp Networks](step14-integer-count-lookup.md)
+- [Step 14.1 Direct Bit Learning in ICL](step14-1-direct-bit-learning.md)
 
 The [figure index](figures/README.md) links to the plots used in the reports.
 

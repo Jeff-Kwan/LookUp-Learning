@@ -39,6 +39,7 @@ class ProjectionCredit:
     """Frozen downstream utility for a nonterminal projection."""
 
     utility: np.ndarray
+    published_wish: np.ndarray | None = None
 
     @property
     def backward_credit(self):
@@ -75,6 +76,13 @@ class ProjectionCredit:
         wish = None if read is None else self.utility @ projection.weights
         return bit_evidence(projection, features, read, wish, complement_moments(features, self.utility))
 
+    def direct_evidence(self, published, trace):
+        wish = self.published_wish
+        if trace.reader is not None and wish is None:
+            wish = self.receiver_wish(published)
+        moments = complement_moments(trace.features, self.utility)
+        return bit_evidence(published, trace.features, trace.reader, wish, moments)
+
     def joint_gain(self, delta):
         return float(np.einsum("bi,bi->b", delta, self.utility, dtype=np.float32, casting="unsafe").mean())
 
@@ -92,7 +100,10 @@ class TerminalProjectionCredit:
         if self.hard:
             self.correct = self.scores[np.arange(len(self.scores)), self.targets, None] + 1
             self.words = published.words[self.targets]
-            self.votes = vote_counts(self.features, self.words, published.vote_totals)
+
+    @cached_property
+    def votes(self):
+        return vote_counts(self.features, self.words, self.published.vote_totals)
 
     def _soft_tiles(self):
         # Keep only a bounded tile of the example × class × slot context live.
@@ -203,6 +214,9 @@ class TerminalProjectionCredit:
         else:
             wish, moments = self._soft_development(projection, features, reference=reference)
         return bit_evidence(projection, features, read, wish, moments)
+
+    def direct_evidence(self, published, trace):
+        return self.development(published, trace.features, trace.reader, None)
 
     def joint_gain(self, delta):
         return float(objective_gains(self.scores, self.scores + delta, self.targets).mean())
