@@ -11,9 +11,3 @@ dist/
 !/data/mnist/README.md
 /artifacts/*
 !/artifacts/README.md
-
-# Keep experiment inventories in Git and leave the output files local.
-!/artifacts/results/
-/artifacts/results/**/*
-!/artifacts/results/**/
-!/artifacts/results/**/*.md
