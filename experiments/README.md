@@ -11,7 +11,7 @@ Run these commands from the repository root with NumPy installed.
 | [mnist.py](mnist.py) | Validate and decode MNIST archives and create stratified splits |
 | [epoch_data.py](epoch_data.py) | Prepare binarized MNIST splits and determine minibatch order |
 | [training.py](training.py), [io.py](io.py) | Shared evaluation, bit telemetry, and checkpoint I/O |
-| [results/](results/README.md) | Inventories for historical experiment outputs |
+| [artifacts/results/](../artifacts/results/README.md) | Inventories for historical experiment outputs |
 
 ## MNIST training
 

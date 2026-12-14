@@ -11,4 +11,6 @@ requires-python = ">=3.11"
 dependencies = ["numpy"]
 
 [tool.setuptools]
+# Distribute the ICL library. Experiment runs and inventories live under artifacts/.
 packages = ["icl"]
+include-package-data = false

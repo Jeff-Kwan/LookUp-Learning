@@ -33,7 +33,7 @@ The local Git tag `step05-research` points to
 `1279131272901c59b01a8cd9995991cce856352e`, a checkpoint of the earlier source,
 tests, reports, and result files. The [historical checkout instructions](README.md#historical-checkout)
 recover the earlier runners. Saved outputs are indexed under
-[experiment results](../../experiments/results/README.md).
+[experiment results](../../artifacts/results/README.md).
 
 ## B. Learning algorithm
 

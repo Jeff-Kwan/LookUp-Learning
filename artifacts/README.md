@@ -11,5 +11,6 @@ default. Open a run directory for its file inventory.
 | `examples.npz` | Inference probe arrays by example |
 | `*.log` | Runner output |
 
-Use the [output inventories](../experiments/results/README.md) for
-local checkpoint filenames and the [report index](../docs/reports/README.md) for analysis.
+The [results directory](results/README.md) holds historical run files and their
+Git-tracked inventories. Run files are local. See the
+[report index](../docs/reports/README.md) for analysis.

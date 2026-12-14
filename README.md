@@ -7,9 +7,9 @@ Boolean parameters using signed readiness and deterministic flips.
 | Path | Contents |
 | --- | --- |
 | [icl](icl/README.md) | ICL execution, credit, and direct bit learning |
-| [experiments](experiments/README.md) | MNIST and synthetic training runners, profiling, and result inventories |
+| [experiments](experiments/README.md) | MNIST and synthetic training runners and profiling |
 | [data](data/README.md) | Local dataset cache |
-| [artifacts](artifacts/README.md) | Local run files and formats |
+| [artifacts](artifacts/README.md) | Local run files and historical result inventories |
 | [tests](tests/README.md) | Correctness checks |
 | [docs](docs/README.md) | Investigation reports and research syntheses |
 | [archive](archive/README.md) | Earlier LCL source snapshot and historical checkout instructions |

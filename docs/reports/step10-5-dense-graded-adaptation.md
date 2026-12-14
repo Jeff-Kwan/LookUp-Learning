@@ -1032,7 +1032,7 @@ resumed from these saved epoch states after interruption. If interrupted
 within an epoch, the runner repeats it from the last complete checkpoint.
 A fresh comparison can use a new reproduction directory.
 
-[Seed-42 and cross-seed measurements](../../experiments/results/README.md),
+[Seed-42 and cross-seed measurements](../../artifacts/results/README.md),
 machine-readable one-epoch curves (archive path `experiments/results/step105-loss-curves.json`),
 machine-readable five-epoch curves (archive path `experiments/results/step105-five-epoch-curves.json`),
 saved executable models (archive path `experiments/results/step105-models/README.md`),

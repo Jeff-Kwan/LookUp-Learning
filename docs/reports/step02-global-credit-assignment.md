@@ -342,7 +342,7 @@ python -m experiments.step02_learning --task random9_alt --trials 20 --sweeps 12
 Credit diagnostics use seed 5832 and randomized tree tests use 5831.
 Learning start seeds begin at 20262000, with search seed equal to start
 seed plus 271828. Random teacher seeds are 2041–2045 and the observation
-split seed is 6803. The [machine-readable outputs](../../experiments/results/README.md)
+split seed is 6803. The [machine-readable outputs](../../artifacts/results/README.md)
 retain the task configurations, per-sweep curves, parameter diagnostics, and
 work counters. The exact parameter oracle is bounded to two tables, so the
 larger cuts have activation regret but no measured neighborhood improvement

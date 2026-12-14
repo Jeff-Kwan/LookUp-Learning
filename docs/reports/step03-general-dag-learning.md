@@ -328,7 +328,7 @@ python -m experiments.step03_learning --task shared_reconvergent --task adder4 -
 
 Diagnostic seed is 3302, and the independent scalar oracle test uses
 3301. Training starts use 20262000 through 20262029, with a search
-offset of 271828. The [machine-readable outputs](../../experiments/results/README.md)
+offset of 271828. The [machine-readable outputs](../../artifacts/results/README.md)
 include exact routing and random teacher seeds, split seeds, architecture
 diagnostics, and all update traces. The sampled domain uses seed 30801,
 and the shared-task split uses 30802. Layered teacher filtering uses

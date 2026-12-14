@@ -341,7 +341,7 @@ done
 
 The corrected implementation passed 227 repository tests before the rerun. The trainer also compared packed and affine inference logits on 64 validation examples at every saved epoch.
 
-The [output inventory](../../experiments/results/step12f/README.md) lists the local metrics and checkpoints by configuration.
+The [output inventory](../../artifacts/results/step12f/README.md) lists the local metrics and checkpoints by configuration.
 
 For the sequential long runs, use a fresh destination and change the flags to
 `--epochs 100 --budget 1000000`. For the 100k comparison,

@@ -396,7 +396,7 @@ landscape, and capacity landscape respectively. They were excluded
 from optimizer timing. Seeded replays reproduced non-timing
 trajectory fields, and the audit checked acceptance and checkpoint
 selection from raw records. Capture conditions and outputs are
-indexed in the [results README](../../experiments/results/README.md).
+indexed in the [results README](../../artifacts/results/README.md).
 
 The base initialization seeds were 20264000 for pilot/A/B,
 20265500 for confirmation, 20266000 for capacity and ensemble

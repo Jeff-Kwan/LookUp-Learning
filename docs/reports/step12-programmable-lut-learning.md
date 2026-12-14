@@ -189,6 +189,6 @@ by `--epochs 5 --resume`. Compare the two loaded executables, ordinary
 pressures, and `optimizer_memory` values. The two full seed-42 single-bank
 statistical conditions were also resumed from their exported epoch-one
 files and reproduced all scientific endpoints exactly.
-[Experiment inventory](../../experiments/results/README.md) ·
+[Experiment inventory](../../artifacts/results/README.md) ·
 Portable executables (archive path `experiments/results/step12-models/README.md`) ·
 Optimizer checkpoints (archive path `experiments/results/step12-checkpoints/README.md`)

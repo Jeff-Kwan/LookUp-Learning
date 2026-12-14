@@ -700,6 +700,6 @@ multi-selector enumeration and training, and new wider training. The
 width-512 archive was used in the frozen backward probe. The official
 test remains reserved.
 
-[Experiment archive index](../../experiments/results/README.md) ·
+[Experiment archive index](../../artifacts/results/README.md) ·
 Executable models (archive path `experiments/results/step09-models/README.md`) ·
 [Quest 2 synthesis](../quests/QUEST2.md)

@@ -81,7 +81,7 @@ Replace `step05-research` with the tag for your report, then open the
 report in that checkout to follow its original source links. To read one
 archived file from the current checkout, use
 `git show step05-research:lrp/credit.py`. The
-[experiment archive index](../../experiments/results/README.md) links the
+[experiment archive index](../../artifacts/results/README.md) links the
 saved outputs available here.
 
 | Steps | Research tags, in step order |

@@ -201,4 +201,4 @@ python -m experiments.step127_refactor_figures --capacity "$work/step127-capacit
 python -m unittest discover -s tests
 ```
 
-The archived implementation and results are under `step127-research`. [Experiment inventory](../../experiments/results/README.md) · [Figures](figures/README.md)
+The archived implementation and results are under `step127-research`. [Experiment inventory](../../artifacts/results/README.md) · [Figures](figures/README.md)

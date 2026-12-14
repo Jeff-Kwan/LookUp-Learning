@@ -230,6 +230,6 @@ an interrupted worker process. The `--resume` switch validates configuration
 and the completed data orders before training any remaining epochs. Epoch
 CPU sums include work from both invocations. Control repeated timings by
 isolating the processes when comparing wall time.
-[Raw experiment files](../../experiments/results/README.md) ·
+[Raw experiment files](../../artifacts/results/README.md) ·
 Portable executables (archive path `experiments/results/step11-models/README.md`) ·
 Complete optimizer checkpoints (archive path `experiments/results/step11-checkpoints/README.md`)

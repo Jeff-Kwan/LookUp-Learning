@@ -96,7 +96,7 @@ for depth in 1 2 4; do
 done
 ```
 
-The [output inventory](../../experiments/results/step12g/README.md) lists the local telemetry and packed model filenames.
+The [output inventory](../../artifacts/results/step12g/README.md) lists the local telemetry and packed model filenames.
 
 ## Five-epoch results
 

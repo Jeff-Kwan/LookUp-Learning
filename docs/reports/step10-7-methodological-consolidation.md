@@ -515,7 +515,7 @@ identity control were tested on seed 42. The cross-seed panels
 focused on precision, allocation, two-bank credit, and the
 strongest starting pathways.
 
-[Archive index](../../experiments/results/README.md),
+[Archive index](../../artifacts/results/README.md),
 normalized curves (archive path `experiments/results/step107-curves.json.gz`),
 executable models (archive path `experiments/results/step107-models/README.md`),
 pressure-bearing checkpoints (archive path `experiments/results/step107-checkpoints/README.md`)

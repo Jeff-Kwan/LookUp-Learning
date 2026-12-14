@@ -736,7 +736,7 @@ loads, and the memory figures are whole-process high-water
 marks. CPU timing and within-workload parity are the basis
 for the kernel speed comparison.
 
-[Learning and diagnostic archive index](../../experiments/results/README.md),
+[Learning and diagnostic archive index](../../artifacts/results/README.md),
 machine-readable trajectories (archive path `experiments/results/step106-curves.json.gz`),
 saved models (archive path `experiments/results/step106-models/README.md`),
 complete pressure checkpoints (archive path `experiments/results/step106-checkpoints/README.md`)

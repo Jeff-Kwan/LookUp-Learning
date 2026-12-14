@@ -364,7 +364,7 @@ Start seeds run from 20264000 through 20264029, with search offset
 271828. Routing uses 4041, and perturbation sampling uses 40511.
 The paired intervals use 4,000 bootstrap resamples of the 30
 seed-paired differences with seed 40412. Artifacts are listed
-in the [results index](../../experiments/results/README.md).
+in the [results index](../../artifacts/results/README.md).
 
 ```sh
 python -m unittest discover -s tests -v

@@ -114,4 +114,4 @@ Depth 4 finished 3.80 percentage points above depth 2, while depth 2 finished wi
 
 All 225 repository tests passed. Scalar checks covered affine and packed outputs, grouped RMS statistics, CQLUT endpoints and derivatives, mass and count backpropagation, and lifecycle transitions driven by mass credit. Saved programs gave identical packed and affine logits on every validation example at all three depths.
 
-The [output inventory](../../experiments/results/step12f/README.md) lists the initial run's local metrics and checkpoints.
+The [output inventory](../../artifacts/results/step12f/README.md) lists the initial run's local metrics and checkpoints.

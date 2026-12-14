@@ -917,7 +917,7 @@ width 128, variable head vote budgets, multi-count or higher-order
 receivers, and the optional residual identity initialization.
 It uses no official-test examples.
 
-[Machine-readable records](../../experiments/results/README.md) ·
+[Machine-readable records](../../artifacts/results/README.md) ·
 Saved executables (archive path `experiments/results/step10-models/README.md`) ·
 Optimizer checkpoints (archive path `experiments/results/step10-checkpoints/README.md`) ·
 [Quest 2 synthesis](../quests/QUEST2.md)
